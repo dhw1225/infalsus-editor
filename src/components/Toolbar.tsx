@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { DIFFICULTIES, DIFFICULTY_LABELS } from "../core";
 import { useEditorStore } from "../store/editorStore";
 
@@ -17,14 +17,22 @@ interface ToolbarProps {
 }
 
 export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio, onPortableProject, onOpen, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback }: ToolbarProps) {
+  const toolbarRef = useRef<HTMLElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const projectInput = useRef<HTMLInputElement>(null);
   const state = useEditorStore();
   const { bundle, activeDifficulty, dirty, playing } = state;
+
+  useEffect(() => {
+    // The startup difficulty dialog owns focus. Explicitly hand it back when
+    // the editor replaces that dialog with the main toolbar, including in WebView2.
+    toolbarRef.current?.focus({ preventScroll: true });
+  }, []);
+
   if (!bundle || !activeDifficulty) return null;
   const difficulties = DIFFICULTIES.filter((difficulty) => bundle.charts[difficulty]);
   return (
-    <header className="topbar">
+    <header ref={toolbarRef} className="topbar" tabIndex={-1}>
       <div className="topbar-main">
         <div className="brand-block"><span className="brand-mark">IF</span><div><strong>CHART STUDIO</strong><small>UNOFFICIAL / LOCAL</small></div></div>
         <div className="toolbar-group">

@@ -21,6 +21,7 @@ button { color: inherit; }
 
 .app-shell { width: 100%; height: 100%; display: grid; grid-template-rows: auto 1fr; background: var(--bg); }
 .topbar { background: rgba(17, 21, 32, 0.98); border-bottom: 1px solid var(--line); box-shadow: 0 8px 28px #0007; z-index: 10; }
+.topbar:focus { outline: none; }
 .topbar-main, .topbar-secondary { display: flex; align-items: center; gap: 12px; padding: 7px 12px; min-width: 0; }
 .topbar-secondary { padding-top: 0; padding-bottom: 6px; justify-content: space-between; }
 .brand-block { display: flex; align-items: center; gap: 9px; min-width: 180px; }
