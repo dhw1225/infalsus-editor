@@ -1,0 +1,8 @@
+packages:
+  - .
+
+allowBuilds:
+  esbuild: true
+
+# Installation is explicit; build/test commands must never mutate node_modules.
+verifyDepsBeforeRun: false

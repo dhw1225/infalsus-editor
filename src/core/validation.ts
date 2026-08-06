@@ -1,0 +1,113 @@
+import { rationalToNumber } from "./rational";
+import type {
+  ChartV1,
+  Difficulty,
+  FieldSegment,
+  NoteV1,
+  ValidationIssue,
+} from "./types";
+
+function activeLanesForDifficulty(difficulty: Difficulty): Set<number> {
+  switch (difficulty) {
+    case "minimal":
+      return new Set([1, 2, 3, 4]);
+    case "evolved":
+      return new Set([0, 1, 2, 3, 4]);
+    default:
+      return new Set([0, 1, 2, 3, 4, 5]);
+  }
+}
+
+function validateFieldSegment(segment: FieldSegment, groupId: string): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (segment.endUs <= segment.startUs) {
+    issues.push({ severity: "error", code: "field.duration", message: "Field 段的结束时间必须晚于开始时间。", objectId: groupId });
+  }
+  for (const [label, point] of [["起点", segment.start], ["终点", segment.end]] as const) {
+    const center = rationalToNumber(point.center);
+    const width = rationalToNumber(point.width);
+    if (width <= 0 || width > 1) {
+      issues.push({ severity: "error", code: "field.width", message: `${label}宽度必须在 0 到 1 之间。`, objectId: groupId });
+    }
+    if (center - width / 2 < 0 || center + width / 2 > 1) {
+      issues.push({ severity: "error", code: "field.bounds", message: `${label}边界超出天空轨道。`, objectId: groupId });
+    }
+  }
+  return issues;
+}
+
+function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (note.type === "tap" || note.type === "hold") {
+    const laneEnd = note.laneStart + note.laneSpan - 1;
+    if (note.laneStart < 0 || note.laneStart > 5 || note.laneSpan < 1 || laneEnd > 5) {
+      issues.push({ severity: "error", code: "lane.range", message: "地面音符的轨道范围必须位于 0–5。", objectId: note.id });
+    }
+    if ((note.laneStart === 0 || note.laneStart === 5) && note.laneSpan !== 1) {
+      issues.push({ severity: "error", code: "lane.side-span", message: "侧轨音符不能跨轨。", objectId: note.id });
+    }
+    if (note.laneStart > 0 && laneEnd > 4) {
+      issues.push({ severity: "error", code: "lane.floor-span", message: "中间轨跨轨范围不能延伸到侧轨。", objectId: note.id });
+    }
+    if (chart.difficulty !== "forbidden" && note.laneSpan > 1) {
+      issues.push({ severity: "warning", code: "difficulty.span", message: "官方规则中跨轨音符仅见于 FORBIDDEN。", objectId: note.id });
+    }
+    const active = activeLanesForDifficulty(chart.difficulty);
+    for (let lane = note.laneStart; lane <= laneEnd; lane += 1) {
+      if (!active.has(lane)) {
+        issues.push({ severity: "warning", code: "difficulty.lane", message: `轨道 ${lane} 不在 ${chart.difficulty.toUpperCase()} 的默认有效轨道中。`, objectId: note.id });
+        break;
+      }
+    }
+    if (note.type === "hold" && note.durationUs <= 0) {
+      issues.push({ severity: "error", code: "hold.duration", message: "Hold 时长必须大于 0。", objectId: note.id });
+    }
+  }
+
+  if (note.type === "flick") {
+    const center = rationalToNumber(note.center);
+    const width = rationalToNumber(note.width);
+    if (width <= 0 || center - width / 2 < 0 || center + width / 2 > 1) {
+      issues.push({ severity: "error", code: "flick.bounds", message: "Flick 必须完整位于天空轨道内。", objectId: note.id });
+    }
+    if (note.nativeCode !== undefined && ![4, 16].includes(note.nativeCode)) {
+      issues.push({ severity: "warning", code: "flick.native-code", message: `原生 Flick 值 ${note.nativeCode} 的含义尚未确认。`, objectId: note.id });
+    }
+  }
+
+  if (note.type === "field") {
+    if (note.segments.length === 0) {
+      issues.push({ severity: "error", code: "field.empty", message: "Field 至少需要一个分段。", objectId: note.id });
+    }
+    note.segments.forEach((segment, index) => {
+      issues.push(...validateFieldSegment(segment, note.id));
+      const previous = note.segments[index - 1];
+      if (previous && Math.abs(previous.endUs - segment.startUs) > 2_000) {
+        issues.push({ severity: "warning", code: "field.gap", message: "同组 Field 分段之间存在超过 2 ms 的时间间隙。", objectId: note.id });
+      }
+    });
+  }
+  return issues;
+}
+
+export function validateChart(chart: ChartV1): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  const ids = new Set<string>();
+  for (const item of [...chart.notes, ...chart.events]) {
+    if (ids.has(item.id)) {
+      issues.push({ severity: "error", code: "id.duplicate", message: `对象 ID 重复：${item.id}`, objectId: item.id });
+    }
+    ids.add(item.id);
+  }
+  for (const note of chart.notes) issues.push(...validateNote(note, chart));
+  for (const event of chart.events) {
+    if (event.type === "lane-visibility" && (event.lane < 0 || event.lane > 5)) {
+      issues.push({ severity: "error", code: "lane-event.range", message: "轨道启停事件的轨道必须位于 0–5。", objectId: event.id });
+    }
+    if (event.type === "tempo" && event.bpmMicro <= 0) {
+      issues.push({ severity: "error", code: "tempo.bpm", message: "BPM 必须大于 0。", objectId: event.id });
+    }
+  }
+  return issues;
+}
+

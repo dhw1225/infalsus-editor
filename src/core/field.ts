@@ -1,0 +1,92 @@
+import { rationalToNumber } from "./rational";
+import type { Easing, FieldPoint, FieldSegment } from "./types";
+
+export const FIELD_BOUNDARY_TOLERANCE = 0.02;
+export const FIELD_SAFE_DURATION_US = 300_000;
+export const FIELD_FORCED_MISS_US = 500_000;
+
+export function applyEasing(easing: Easing, progress: number): number {
+  const t = Math.min(1, Math.max(0, progress));
+  switch (easing) {
+    case "ease-out":
+      return Math.sin((t * Math.PI) / 2);
+    case "ease-in":
+      return 1 - Math.cos((t * Math.PI) / 2);
+    default:
+      return t;
+  }
+}
+
+export function fieldPointAt(segment: FieldSegment, timeUs: number): FieldPoint {
+  const durationUs = Math.max(1, segment.endUs - segment.startUs);
+  const progress = (timeUs - segment.startUs) / durationUs;
+  const centerT = applyEasing(segment.centerEasing, progress);
+  const widthT = applyEasing(segment.widthEasing, progress);
+  const startCenter = rationalToNumber(segment.start.center);
+  const endCenter = rationalToNumber(segment.end.center);
+  const startWidth = rationalToNumber(segment.start.width);
+  const endWidth = rationalToNumber(segment.end.width);
+  return {
+    center: {
+      numerator: Math.round((startCenter + (endCenter - startCenter) * centerT) * 1_000_000),
+      denominator: 1_000_000,
+    },
+    width: {
+      numerator: Math.round((startWidth + (endWidth - startWidth) * widthT) * 1_000_000),
+      denominator: 1_000_000,
+    },
+  };
+}
+
+export function fieldBoundsAt(
+  segment: FieldSegment,
+  timeUs: number,
+  withTolerance = false,
+): { left: number; right: number } {
+  const point = fieldPointAt(segment, timeUs);
+  const center = rationalToNumber(point.center);
+  const halfWidth = rationalToNumber(point.width) / 2;
+  const tolerance = withTolerance ? FIELD_BOUNDARY_TOLERANCE : 0;
+  return { left: center - halfWidth - tolerance, right: center + halfWidth + tolerance };
+}
+
+export interface FieldSafetyState {
+  remainingSafeUs: number;
+  remainingForcedMissUs: number;
+  broken: boolean;
+}
+
+export function initialFieldSafetyState(): FieldSafetyState {
+  return {
+    remainingSafeUs: FIELD_SAFE_DURATION_US,
+    remainingForcedMissUs: 0,
+    broken: false,
+  };
+}
+
+export function updateFieldSafety(
+  state: FieldSafetyState,
+  deltaUs: number,
+  inside: boolean,
+  active = true,
+): FieldSafetyState {
+  if (deltaUs <= 0) return state;
+  let forced = Math.max(0, state.remainingForcedMissUs - deltaUs);
+  if (forced > 0) return { ...state, remainingForcedMissUs: forced, broken: true };
+
+  if (!active || inside) {
+    return {
+      remainingSafeUs: Math.min(FIELD_SAFE_DURATION_US, state.remainingSafeUs + deltaUs),
+      remainingForcedMissUs: 0,
+      broken: false,
+    };
+  }
+
+  const remainingSafeUs = Math.max(0, state.remainingSafeUs - deltaUs * 2);
+  if (remainingSafeUs > 0) {
+    return { remainingSafeUs, remainingForcedMissUs: 0, broken: false };
+  }
+  forced = FIELD_FORCED_MISS_US;
+  return { remainingSafeUs: 0, remainingForcedMissUs: forced, broken: true };
+}
+

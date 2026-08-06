@@ -1,0 +1,26 @@
+# Implementation status — 2026-08-06
+
+## Delivered
+
+- Tauri 2 / React 19 / TypeScript / Vite desktop shell with PixiJS 8 WebGL views.
+- Four-difficulty versioned projects, Zod validation, migration entry point, atomic JSON and creator-asset saves, autosave recovery, and browser-portable fallback.
+- AudioContext transport, playback rate, visual speed, BPM/meter grid, arbitrary lead-in offset, snap subdivisions, and worker-generated waveform.
+- Tap/Hold/Flick/Field placement, precise property editing, Field segment chaining with locked adjacent endpoints, control-event placement, native sample markers, validation, delete, keyboard shortcuts, and patch-based undo/redo.
+- Immutable time-bucket visibility index with a 10,000-note synthetic test.
+- Experimental loss-aware SPC parser/exporter and documented unknown values.
+- Original application icon, Windows release executable, NSIS installer, and MSI installer.
+
+## Deferred by roadmap
+
+- Real keyboard/mouse play simulation, scoring, calibration, results, and practice judgement belong to milestone 2.
+- Box selection, drag handles for every geometry, configurable shortcut UI, mirror/quantize/batch transform panels, cover rendering, and a richer interval/waveform performance harness remain milestone 1E refinements.
+- Beam, official-skin parity, automatic charting, cloud collaboration, macros, and community publishing are outside milestone 1.
+
+## Verified toolchain
+
+- Node.js 24.19.0 LTS
+- pnpm 11.16.0
+- Rust/Cargo 1.97.1 stable, MSVC target
+- Tauri CLI 2.11.4
+
+Verification completed with 22 deterministic TypeScript tests, 2 Rust tests, one Playwright creator-flow test, a production web build, a Tauri release build, and both Windows bundle formats.

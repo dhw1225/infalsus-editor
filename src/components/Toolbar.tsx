@@ -1,0 +1,62 @@
+import { useRef } from "react";
+import { DIFFICULTIES, DIFFICULTY_LABELS, type ProjectBundleV1 } from "../core";
+import { useEditorStore } from "../store/editorStore";
+
+interface ToolbarProps {
+  audioName?: string;
+  desktopRuntime: boolean;
+  onAudioFile: (file: File) => void;
+  onDesktopAudio: () => void;
+  onPortableProject: (file: File) => void;
+  onOpen: () => void;
+  onSave: () => void;
+  onTogglePlayback: () => void;
+}
+
+export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio, onPortableProject, onOpen, onSave, onTogglePlayback }: ToolbarProps) {
+  const audioInput = useRef<HTMLInputElement>(null);
+  const projectInput = useRef<HTMLInputElement>(null);
+  const state = useEditorStore();
+  const { bundle, activeDifficulty, dirty, playing } = state;
+  const newProject = () => {
+    if (!dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) state.newProject();
+  };
+  return (
+    <header className="topbar">
+      <div className="topbar-main">
+        <div className="brand-block"><span className="brand-mark">IF</span><div><strong>CHART STUDIO</strong><small>UNOFFICIAL / LOCAL</small></div></div>
+        <div className="toolbar-group">
+          <button type="button" onClick={newProject}>新建</button>
+          <button type="button" onClick={onOpen}>打开</button>
+          <button type="button" className={dirty ? "dirty" : ""} onClick={onSave}>保存{dirty ? " •" : ""}</button>
+          <button type="button" onClick={() => projectInput.current?.click()} title="浏览器模式便携工程">导入 JSON</button>
+          <input hidden ref={projectInput} type="file" accept=".json,.ifproj.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) onPortableProject(file); event.currentTarget.value = ""; }} />
+        </div>
+        <div className="toolbar-group transport-controls">
+          <button type="button" disabled={state.past.length === 0} onClick={state.undo} title="Ctrl+Z">↶</button>
+          <button type="button" disabled={state.future.length === 0} onClick={state.redo} title="Ctrl+Y">↷</button>
+          <button type="button" className="play-button" onClick={onTogglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
+          <label className="time-field"><input type="number" step="0.001" value={(state.currentTimeUs / 1_000_000).toFixed(3)} onChange={(event) => state.setCurrentTimeUs(Number(event.target.value) * 1_000_000)} /><span>s</span></label>
+          <select value={state.playbackRate} onChange={(event) => state.setPlaybackRate(Number(event.target.value))} title="播放倍率"><option value={0.25}>0.25×</option><option value={0.5}>0.5×</option><option value={0.75}>0.75×</option><option value={1}>1.0×</option><option value={1.25}>1.25×</option><option value={1.5}>1.5×</option><option value={2}>2.0×</option></select>
+          <button type="button" onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()}>{audioName ? `♫ ${audioName}` : "导入音频"}</button>
+          <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
+        </div>
+        <div className="toolbar-spacer" />
+        <div className="project-title" title={bundle.manifest.metadata.title}>{bundle.manifest.metadata.title || "未命名工程"}</div>
+      </div>
+      <div className="topbar-secondary">
+        <nav className="difficulty-tabs" aria-label="难度">
+          {DIFFICULTIES.map((difficulty) => <button type="button" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} onClick={() => state.setActiveDifficulty(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
+        </nav>
+        <div className="secondary-controls">
+          <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}><option value={1}>1/1</option><option value={2}>1/2</option><option value={3}>1/3</option><option value={4}>1/4</option><option value={6}>1/6</option><option value={8}>1/8</option><option value={12}>1/12</option><option value={16}>1/16</option><option value={24}>1/24</option><option value={32}>1/32</option><option value={48}>1/48</option><option value={64}>1/64</option></select></label>
+          <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
+          <label>视觉流速<input className="range" type="range" min={0.25} max={3} step={0.05} value={state.visualSpeed} onChange={(event) => state.setVisualSpeed(Number(event.target.value))} /><span>{state.visualSpeed.toFixed(2)}×</span></label>
+          <label className="toggle-label"><input type="checkbox" checked={state.previewVisible} onChange={(event) => state.setPreviewVisible(event.target.checked)} />透视预览</label>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+export type { ProjectBundleV1 };
