@@ -4,7 +4,27 @@ import {
   createPerspectiveLayout,
   depthAtY,
   groundLaneCoordinatePoint,
+  skyPoint,
 } from "../src/core/perspective";
+
+function silentWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
+  const sampleCount = Math.round(durationSeconds * sampleRate);
+  const dataSize = sampleCount * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write("WAVEfmt ", 8);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(dataSize, 40);
+  return buffer;
+}
 
 test("creates and edits a chart entirely in the perspective editor", async ({ page }) => {
   await page.goto("/");
@@ -158,4 +178,153 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");
   await page.screenshot({ path: "test-results/editor-smoke.png", fullPage: true });
+});
+
+test("moves notes, repeats Down, resizes SKY edges, and force-places with right click", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await page.getByText("基础 BPM", { exact: true }).locator("..").locator("input").fill("120");
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const width = box?.width ?? 800;
+  const height = box?.height ?? 500;
+  const layout = createPerspectiveLayout(width, height);
+
+  const tapPoint = groundLaneCoordinatePoint(layout, 2.5, 0.35);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: tapPoint });
+  const noteTime = page.getByText("时间 (ms)", { exact: true }).locator("..").locator("input");
+  const laneStart = page.getByText("起始轨道", { exact: true }).locator("..").locator("input");
+  const initialTime = Number(await noteTime.inputValue());
+  await page.keyboard.press("ArrowUp");
+  expect(Number(await noteTime.inputValue())).toBeGreaterThan(initialTime);
+  await page.keyboard.press("ArrowDown");
+  const firstDown = Number(await noteTime.inputValue());
+  await page.keyboard.press("ArrowDown");
+  const secondDown = Number(await noteTime.inputValue());
+  expect(secondDown).toBeLessThan(firstDown);
+  await page.keyboard.press("ArrowRight");
+  await expect(laneStart).toHaveValue("3");
+
+  const visibleEndUs = Number(await viewport.getAttribute("data-visible-end-us"));
+  const tapDepth = Number(await noteTime.inputValue()) * 1_000 / visibleEndUs;
+  const movedTap = groundLaneCoordinatePoint(layout, 4.5, Math.min(0.8, tapDepth + 0.08));
+  const tapOrigin = groundLaneCoordinatePoint(layout, 3.5, tapDepth);
+  await viewport.hover({ position: tapOrigin });
+  await page.mouse.down();
+  await page.mouse.move((box?.x ?? 0) + movedTap.x, (box?.y ?? 0) + movedTap.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(laneStart).toHaveValue("4");
+
+  const holdPoint = groundLaneCoordinatePoint(layout, 1.5, 0.42);
+  await page.getByText("Hold", { exact: true }).click();
+  await viewport.click({ position: holdPoint });
+  const holdDuration = page.getByText("持续时间 (ms)", { exact: true }).locator("..").locator("input");
+  const originalDuration = await holdDuration.inputValue();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByText("起始轨道", { exact: true }).locator("..").locator("input")).toHaveValue("2");
+  await expect(holdDuration).toHaveValue(originalDuration);
+
+  const fieldStart = skyPoint(layout, 0.5, 0.3);
+  const fieldBody = skyPoint(layout, 0.5, 0.4);
+  await page.getByText("Field", { exact: true }).click();
+  await viewport.click({ position: fieldStart });
+  await expect(viewport).toHaveAttribute("data-active-width-handles", "4");
+  const fieldStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
+  const fieldCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
+  const oldFieldTime = Number(await fieldStartTime.inputValue());
+  const oldFieldCenter = Number(await fieldCenter.inputValue());
+  const movedField = skyPoint(layout, 0.6, 0.48);
+  await viewport.hover({ position: fieldBody });
+  await page.mouse.down();
+  await page.mouse.move((box?.x ?? 0) + movedField.x, (box?.y ?? 0) + movedField.y, { steps: 5 });
+  await page.mouse.up();
+  expect(Number(await fieldStartTime.inputValue())).toBeGreaterThan(oldFieldTime);
+  expect(Number(await fieldCenter.inputValue())).toBeGreaterThan(oldFieldCenter);
+
+  const fieldCount = page.getByText("3 notes", { exact: true });
+  await expect(fieldCount).toBeVisible();
+  await page.getByText("右 Flick", { exact: true }).click();
+  await viewport.click({ position: movedField });
+  await expect(page.getByText("FIELD", { exact: true })).toBeVisible();
+  await viewport.click({ position: movedField, button: "right" });
+  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("FLICK", { exact: true })).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-active-width-handles", "2");
+
+  const flickCenterInput = page.getByText("中心", { exact: true }).locator("..").locator("input");
+  const placedFlickCenter = Number(await flickCenterInput.inputValue());
+  const placedFlickTimeUs = Number(await noteTime.inputValue()) * 1_000;
+  const placedFlickDepth = placedFlickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));
+  const flickOrigin = skyPoint(layout, placedFlickCenter, placedFlickDepth);
+  const movedFlick = skyPoint(layout, placedFlickCenter + 0.08, placedFlickDepth + 0.06);
+  await viewport.hover({ position: flickOrigin });
+  await page.mouse.down();
+  await page.mouse.move((box?.x ?? 0) + movedFlick.x, (box?.y ?? 0) + movedFlick.y, { steps: 5 });
+  await page.mouse.up();
+  expect(Number(await flickCenterInput.inputValue())).toBeGreaterThan(placedFlickCenter);
+  expect(Number(await noteTime.inputValue()) * 1_000).toBeGreaterThan(placedFlickTimeUs);
+
+  await page.getByLabel("吸附").uncheck();
+  await viewport.click({ position: movedFlick });
+  const beforeFreeNudge = Number(await flickCenterInput.inputValue());
+  await page.keyboard.down("ArrowRight");
+  await page.waitForTimeout(80);
+  await page.keyboard.up("ArrowRight");
+  expect(Number(await flickCenterInput.inputValue())).toBeGreaterThan(beforeFreeNudge);
+
+  const flickCenter = Number(await flickCenterInput.inputValue());
+  const flickTimeUs = Number(await noteTime.inputValue()) * 1_000;
+  const flickDepth = flickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));
+  const rightHandle = skyPoint(layout, flickCenter + 0.09, flickDepth);
+  const widerEdge = skyPoint(layout, Math.min(0.9, flickCenter + 0.22), flickDepth);
+  await viewport.hover({ position: rightHandle });
+  await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
+    .toBe("ew-resize");
+  const oldWidth = Number(await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue());
+  await page.mouse.down();
+  await page.mouse.move((box?.x ?? 0) + widerEdge.x, (box?.y ?? 0) + widerEdge.y, { steps: 5 });
+  await page.mouse.up();
+  expect(Number(await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue()))
+    .toBeGreaterThan(oldWidth);
+});
+
+test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
+  const viewport = page.getByTestId("perspective-editor");
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.25) });
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+  const clock = page.locator(".time-field input");
+  await expect(clock).toHaveValue("0.000");
+  await page.locator(".play-button").click();
+  await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0.05);
+  await expect.poll(async () => Number(await viewport.getAttribute("data-visible-note-heads")), {
+    timeout: 3_000,
+  }).toBe(0);
+  await page.locator(".play-button").click();
+  const paused = Number(await clock.inputValue());
+  await page.waitForTimeout(150);
+  expect(Number(await clock.inputValue())).toBeCloseTo(paused, 2);
+
+  await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
+    name: "preview.wav",
+    mimeType: "audio/wav",
+    buffer: silentWav(),
+  });
+  await expect(page.getByRole("button", { name: /preview\.wav/ })).toBeVisible();
+  await page.locator(".play-button").click();
+  await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0.05);
+  await page.locator(".play-button").click();
 });

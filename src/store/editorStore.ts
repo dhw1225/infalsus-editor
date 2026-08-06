@@ -12,8 +12,13 @@ import {
   createId,
   DEFAULT_TRACK_SPEED,
   DIFFICULTIES,
+  clampedSkyTranslation,
+  legalGroundLaneStart,
+  noteSkyBounds,
   normalizeTrackSpeed,
   rationalFromFloat,
+  resizeSkyPoint,
+  translatedSkyCenter,
   TimingMap,
 } from "../core";
 import type {
@@ -34,6 +39,14 @@ interface HistoryEntry {
   activeDifficultyAfter?: Difficulty;
 }
 
+interface NoteEditGesture {
+  label: string;
+  before: ProjectBundleV1;
+  activeDifficulty: Difficulty;
+  patches: Patch[];
+  inversePatches: Patch[];
+}
+
 export interface EditorAlert {
   title: string;
   message: string;
@@ -44,6 +57,8 @@ interface EditorState {
   activeDifficulty?: Difficulty;
   tool: Tool;
   selectedIds: string[];
+  activeFieldSegmentId?: string;
+  noteEditGesture?: NoteEditGesture;
   snapSubdivision: number;
   snapEnabled: boolean;
   currentTimeUs: number;
@@ -70,7 +85,8 @@ interface EditorState {
   markSaved: (projectPath?: string) => void;
   setActiveDifficulty: (difficulty: Difficulty) => void;
   setTool: (tool: Tool) => void;
-  setSelection: (ids: string[]) => void;
+  setSelection: (ids: string[], fieldSegmentId?: string) => void;
+  setActiveFieldSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
   setCurrentTimeUs: (timeUs: number) => void;
@@ -82,10 +98,21 @@ interface EditorState {
   setStatusMessage: (message: string) => void;
   addAt: (timeUs: number, laneOrPosition: number) => string | undefined;
   updateNote: (id: string, updater: (note: Draft<NoteV1>) => void) => void;
-  appendFieldSegment: (noteId: string) => void;
+  appendFieldSegment: (noteId: string) => string | undefined;
   removeFieldSegment: (noteId: string, segmentId: string) => void;
   moveFieldStart: (noteId: string, startUs: number) => void;
   setFieldSegmentDuration: (noteId: string, segmentId: string, durationUs: number) => void;
+  beginNoteEdit: (label: string) => boolean;
+  previewNoteMove: (noteId: string, deltaTimeUs: number, horizontalDelta: number) => void;
+  previewSkyResize: (
+    noteId: string,
+    edge: "left" | "right",
+    requestedEdge: number,
+    segmentId?: string,
+    endpoint?: "start" | "end",
+  ) => void;
+  commitNoteEdit: () => void;
+  cancelNoteEdit: () => void;
   deleteSelected: () => void;
 }
 
@@ -117,6 +144,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeDifficulty: undefined,
   tool: "select",
   selectedIds: [],
+  activeFieldSegmentId: undefined,
+  noteEditGesture: undefined,
   snapSubdivision: 4,
   snapEnabled: true,
   currentTimeUs: 0,
@@ -130,7 +159,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   statusMessage: "请选择新建或打开工程",
 
   execute: (label, recipe, nextActiveDifficulty) => set((state) => {
-    if (!state.bundle) return state;
+    if (!state.bundle || state.noteEditGesture) return state;
     const [bundle, patches, inversePatches] = produceWithPatches(state.bundle, (draft) => {
       recipe(draft);
       draft.manifest.metadata.updatedAt = new Date().toISOString();
@@ -161,6 +190,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bundle,
       activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyBefore),
       selectedIds: [],
+      activeFieldSegmentId: undefined,
       past: state.past.slice(0, -1),
       future: [entry, ...state.future],
       dirty: true,
@@ -176,6 +206,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bundle,
       activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyAfter),
       selectedIds: [],
+      activeFieldSegmentId: undefined,
       past: [...state.past, entry],
       future: state.future.slice(1),
       dirty: true,
@@ -187,6 +218,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bundle: createEmptyProject(difficulty, level),
     activeDifficulty: difficulty,
     selectedIds: [],
+    activeFieldSegmentId: undefined,
+    noteEditGesture: undefined,
     currentTimeUs: 0,
     playing: false,
     past: [],
@@ -210,7 +243,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
       sortChartReferences(draft);
     }, difficulty);
-    set({ selectedIds: [] });
+    set({ selectedIds: [], activeFieldSegmentId: undefined });
     return true;
   },
 
@@ -234,7 +267,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         (reference) => reference.difficulty !== difficulty,
       );
     }, nextDifficulty);
-    set({ selectedIds: [] });
+    set({ selectedIds: [], activeFieldSegmentId: undefined });
     return true;
   },
 
@@ -242,6 +275,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bundle,
     activeDifficulty: firstDifficulty(bundle),
     selectedIds: [],
+    activeFieldSegmentId: undefined,
+    noteEditGesture: undefined,
     currentTimeUs: 0,
     playing: false,
     past: [],
@@ -258,11 +293,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   })),
   setActiveDifficulty: (activeDifficulty) => set((state) => (
     state.bundle?.charts[activeDifficulty]
-      ? { activeDifficulty, selectedIds: [] }
+      ? { activeDifficulty, selectedIds: [], activeFieldSegmentId: undefined }
       : state
   )),
   setTool: (tool) => set({ tool }),
-  setSelection: (selectedIds) => set({ selectedIds }),
+  setSelection: (selectedIds, activeFieldSegmentId) => set({ selectedIds, activeFieldSegmentId }),
+  setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
@@ -351,12 +387,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   appendFieldSegment: (noteId) => {
     const state = get();
-    if (!state.bundle || !state.activeDifficulty) return;
+    if (!state.bundle || !state.activeDifficulty) return undefined;
     const chart = chartOf(state.bundle, state.activeDifficulty);
     const note = chart.notes.find((item) => item.id === noteId);
-    if (note?.type !== "field") return;
+    if (note?.type !== "field") return undefined;
     const last = note.segments.at(-1);
-    if (!last) return;
+    if (!last) return undefined;
     const durationUs = new TimingMap(chart).durationUsForBeats(last.endUs, 1);
     const segmentId = createId();
     state.execute("追加 Field 分段", (draft) => {
@@ -380,6 +416,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         widthEasing: "linear",
       });
     });
+    set({ activeFieldSegmentId: segmentId });
+    return segmentId;
   },
 
   removeFieldSegment: (noteId, segmentId) => {
@@ -433,6 +471,117 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
+  beginNoteEdit: (label) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || state.noteEditGesture) return false;
+    set({
+      noteEditGesture: {
+        label,
+        before: state.bundle,
+        activeDifficulty: state.activeDifficulty,
+        patches: [],
+        inversePatches: [],
+      },
+    });
+    return true;
+  },
+
+  previewNoteMove: (noteId, deltaTimeUs, horizontalDelta) => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture) return state;
+    const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+    if (!source) return state;
+    const safeDeltaTimeUs = Math.round(deltaTimeUs);
+    const skyDelta = source.type === "flick" || source.type === "field"
+      ? clampedSkyTranslation(noteSkyBounds(source), horizontalDelta)
+      : 0;
+    const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
+      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      if (!target || target.type !== source.type) return;
+      if ((target.type === "tap" || target.type === "hold")
+        && (source.type === "tap" || source.type === "hold")) {
+        target.timeUs = source.timeUs + safeDeltaTimeUs;
+        target.laneStart = legalGroundLaneStart(source.laneStart + horizontalDelta, source.laneSpan);
+      } else if (target.type === "flick" && source.type === "flick") {
+        target.timeUs = source.timeUs + safeDeltaTimeUs;
+        target.center = translatedSkyCenter(source.center, skyDelta);
+      } else if (target.type === "field" && source.type === "field") {
+        target.segments.forEach((segment, index) => {
+          const sourceSegment = source.segments[index];
+          if (!sourceSegment) return;
+          segment.startUs = sourceSegment.startUs + safeDeltaTimeUs;
+          segment.endUs = sourceSegment.endUs + safeDeltaTimeUs;
+          segment.start.center = translatedSkyCenter(sourceSegment.start.center, skyDelta);
+          segment.end.center = translatedSkyCenter(sourceSegment.end.center, skyDelta);
+        });
+      }
+    });
+    return {
+      bundle,
+      noteEditGesture: { ...gesture, patches, inversePatches },
+    };
+  }),
+
+  previewSkyResize: (noteId, edge, requestedEdge, segmentId, endpoint) => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture) return state;
+    const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+    if (source?.type !== "flick" && source?.type !== "field") return state;
+    const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
+      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      if (!target || target.type !== source.type) return;
+      if (target.type === "flick" && source.type === "flick") {
+        const resized = resizeSkyPoint(
+          { center: source.center, width: source.width },
+          edge,
+          requestedEdge,
+        );
+        target.center = resized.center;
+        target.width = resized.width;
+        return;
+      }
+      if (target.type !== "field" || source.type !== "field" || !segmentId || !endpoint) return;
+      const sourceSegment = source.segments.find((segment) => segment.id === segmentId);
+      const targetSegment = target.segments.find((segment) => segment.id === segmentId);
+      if (!sourceSegment || !targetSegment) return;
+      targetSegment[endpoint] = resizeSkyPoint(sourceSegment[endpoint], edge, requestedEdge);
+    });
+    return {
+      bundle,
+      noteEditGesture: { ...gesture, patches, inversePatches },
+    };
+  }),
+
+  commitNoteEdit: () => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture || !state.bundle) return state;
+    if (gesture.patches.length === 0) {
+      return { bundle: gesture.before, noteEditGesture: undefined };
+    }
+    const [bundle, metadataPatches, metadataInversePatches] = produceWithPatches(state.bundle, (draft) => {
+      draft.manifest.metadata.updatedAt = new Date().toISOString();
+    });
+    const entry: HistoryEntry = {
+      label: gesture.label,
+      patches: [...gesture.patches, ...metadataPatches],
+      inversePatches: [...metadataInversePatches, ...gesture.inversePatches],
+      activeDifficultyBefore: gesture.activeDifficulty,
+      activeDifficultyAfter: gesture.activeDifficulty,
+    };
+    return {
+      bundle,
+      noteEditGesture: undefined,
+      past: [...state.past, entry].slice(-200),
+      future: [],
+      dirty: true,
+      statusMessage: gesture.label,
+    };
+  }),
+
+  cancelNoteEdit: () => set((state) => state.noteEditGesture
+    ? { bundle: state.noteEditGesture.before, noteEditGesture: undefined, statusMessage: "已取消编辑" }
+    : state),
+
   deleteSelected: () => {
     const { activeDifficulty, selectedIds, execute } = get();
     if (!activeDifficulty || selectedIds.length === 0) return;
@@ -443,7 +592,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       chart.notes = chart.notes.filter((note) => !selected.has(note.id));
       chart.events = chart.events.filter((event) => !selected.has(event.id));
     });
-    set({ selectedIds: [] });
+    set({ selectedIds: [], activeFieldSegmentId: undefined });
   },
 }));
 

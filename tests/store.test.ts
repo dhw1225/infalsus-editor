@@ -142,4 +142,55 @@ describe("command history", () => {
     expect(field.segments[0].id).toBe(secondId);
     expect([field.segments[0].startUs, field.segments[0].endUs]).toEqual([250_000, 750_000]);
   });
+
+  it("coalesces a note gesture into one undo entry and restores it on cancel", () => {
+    const noteId = useEditorStore.getState().addAt(250_000, 2)!;
+    const historyLength = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().beginNoteEdit("移动按键")).toBe(true);
+    useEditorStore.getState().previewNoteMove(noteId, 100_000, 2);
+    useEditorStore.getState().previewNoteMove(noteId, 200_000, 3);
+    useEditorStore.getState().commitNoteEdit();
+
+    let note = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    expect(note).toMatchObject({ type: "tap", timeUs: 450_000, laneStart: 5 });
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+    useEditorStore.getState().undo();
+    note = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    expect(note).toMatchObject({ type: "tap", timeUs: 250_000, laneStart: 2 });
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().beginNoteEdit("移动按键")).toBe(true);
+    useEditorStore.getState().previewNoteMove(noteId, -50_000, -3);
+    useEditorStore.getState().cancelNoteEdit();
+    note = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    expect(note).toMatchObject({ type: "tap", timeUs: 450_000, laneStart: 5 });
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
+  it("moves an entire Field while preserving durations and resizes only one endpoint", () => {
+    useEditorStore.getState().setTool("field");
+    const noteId = useEditorStore.getState().addAt(0, 0.5)!;
+    const segmentId = useEditorStore.getState().appendFieldSegment(noteId)!;
+    expect(useEditorStore.getState().beginNoteEdit("移动 Field")).toBe(true);
+    useEditorStore.getState().previewNoteMove(noteId, 250_000, 0.4);
+    useEditorStore.getState().commitNoteEdit();
+
+    let field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    const durations = field.segments.map((segment) => segment.endUs - segment.startUs);
+    expect(durations[0]).toBeGreaterThan(0);
+    expect(durations[1]).toBe(durations[0]);
+    expect(field.segments[0].startUs).toBe(250_000);
+    expect(field.segments[1].startUs).toBe(250_000 + durations[0]);
+    expect(field.segments[0].start.center).toEqual({ numerator: 7, denominator: 8 });
+
+    const unchanged = structuredClone(field.segments[0].end);
+    expect(useEditorStore.getState().beginNoteEdit("调整 Field 宽度")).toBe(true);
+    useEditorStore.getState().previewSkyResize(noteId, "left", 0.25, segmentId, "start");
+    useEditorStore.getState().commitNoteEdit();
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    expect(field.segments[0].end).toEqual(unchanged);
+    expect(field.segments[1].start.center).not.toEqual(field.segments[0].end.center);
+  });
 });

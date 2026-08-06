@@ -162,11 +162,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!store.dirty || !store.bundle) return;
+    if (!store.dirty || !store.bundle || store.noteEditGesture) return;
     const bundle = store.bundle;
     const timer = window.setTimeout(() => writeAutosave(bundle), 1_000);
     return () => window.clearTimeout(timer);
-  }, [store.bundle, store.dirty]);
+  }, [store.bundle, store.dirty, store.noteEditGesture]);
 
   useEffect(() => {
     if (restoredRef.current) return;

@@ -34,6 +34,19 @@ describe("TimingMap", () => {
     expect(() => timing.snapTimeUs(0, 0)).toThrow(/positive integer/);
   });
 
+  it("moves repeatedly to the previous subdivision across rounded and negative times", () => {
+    const timing = new TimingMap(createEmptyChart("minimal", 170));
+    const start = timing.timeAtBeat(1);
+    const first = timing.adjacentGridTimeUs(start, 4, -1);
+    const second = timing.adjacentGridTimeUs(first, 4, -1);
+    const third = timing.adjacentGridTimeUs(second, 4, -1);
+    expect(first).toBeLessThan(start);
+    expect(second).toBeLessThan(first);
+    expect(third).toBeLessThan(second);
+    const belowZero = timing.adjacentGridTimeUs(0, 4, -1);
+    expect(timing.adjacentGridTimeUs(belowZero, 4, -1)).toBeLessThan(belowZero);
+  });
+
   it("marks bar boundaries using the active meter", () => {
     const timing = new TimingMap(createEmptyChart("minimal", 120));
     const lines = timing.gridLines(0, 2_100_000, 2);

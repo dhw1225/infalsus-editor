@@ -169,6 +169,34 @@ export class TimingMap {
     return this.timeAtBeat(snappedBeat);
   }
 
+  adjacentGridTimeUs(
+    timeUs: number,
+    subdivisionsPerBeat: number,
+    direction: -1 | 1,
+    steps = 1,
+  ): number {
+    if (!Number.isInteger(subdivisionsPerBeat) || subdivisionsPerBeat <= 0) {
+      throw new Error("Subdivision must be a positive integer");
+    }
+    if (!Number.isInteger(steps) || steps <= 0) throw new Error("Grid steps must be positive");
+    const scaledBeat = this.beatAt(timeUs) * subdivisionsPerBeat;
+    const nearestTick = Math.round(scaledBeat);
+    const normalizedTick = Math.abs(scaledBeat - nearestTick) < 1e-6
+      ? nearestTick
+      : scaledBeat;
+    let targetTick = direction > 0
+      ? Math.floor(normalizedTick) + steps
+      : Math.ceil(normalizedTick) - steps;
+    let targetTimeUs = this.timeAtBeat(targetTick / subdivisionsPerBeat);
+    const roundedSource = Math.round(timeUs);
+    while ((direction > 0 && targetTimeUs <= roundedSource)
+      || (direction < 0 && targetTimeUs >= roundedSource)) {
+      targetTick += direction;
+      targetTimeUs = this.timeAtBeat(targetTick / subdivisionsPerBeat);
+    }
+    return targetTimeUs;
+  }
+
   gridLines(startUs: number, endUs: number, subdivisionsPerBeat: number): GridLine[] {
     if (endUs <= startUs) return [];
     const first = Math.ceil(this.beatAt(startUs) * subdivisionsPerBeat);

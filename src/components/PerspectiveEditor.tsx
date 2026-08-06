@@ -88,6 +88,48 @@ interface VisualNode {
   edit: Graphics;
 }
 
+interface NotePointerEdit {
+  kind: "move";
+  noteId: string;
+  layer: "ground" | "sky";
+  startX: number;
+  startY: number;
+  startDepth: number;
+  startHorizontal: number;
+  anchorTimeUs: number;
+  started: boolean;
+}
+
+interface ResizePointerEdit {
+  kind: "resize";
+  noteId: string;
+  edge: "left" | "right";
+  anchorTimeUs: number;
+  segmentId?: string;
+  endpoint?: "start" | "end";
+}
+
+type PointerEdit = NotePointerEdit | ResizePointerEdit;
+
+interface KeyboardEdit {
+  key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
+  noteId: string;
+  noteType: NoteV1["type"];
+  anchorTimeUs: number;
+  snapEnabled: boolean;
+  subdivision: number;
+  startedAt: number;
+  stepCount: number;
+  animationFrame: number;
+  viewTimeUs: number;
+  trackSpeed: number;
+  anchorDepth: number;
+  trackPixelHeight: number;
+  skyPixelWidth: number;
+  timing: TimingMap;
+  visualTiming: VisualTimingMap;
+}
+
 function clearLayer(layer: Container): void {
   layer.removeChildren().forEach((child) => child.destroy({ children: true }));
 }
@@ -162,13 +204,16 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
   const layersRef = useRef<EditorLayers | null>(null);
   const visualsRef = useRef(new Map<string, VisualNode>());
   const gradientsRef = useRef<FillGradient[]>([]);
-  const dragRef = useRef<{ startY: number; startTimeUs: number } | null>(null);
+  const scrubRef = useRef<{ startY: number; startTimeUs: number } | null>(null);
+  const pointerEditRef = useRef<PointerEdit | null>(null);
+  const keyboardEditRef = useRef<KeyboardEdit | null>(null);
   const [rendererReady, setRendererReady] = useState(false);
   const [sizeVersion, setSizeVersion] = useState(0);
   const [hoveredId, setHoveredId] = useState<string>();
   const currentTimeUs = useEditorStore((state) => state.currentTimeUs);
   const trackSpeed = useEditorStore((state) => state.trackSpeed);
   const selectedIds = useEditorStore((state) => state.selectedIds);
+  const activeFieldSegmentId = useEditorStore((state) => state.activeFieldSegmentId);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
@@ -254,6 +299,156 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     return () => host.removeEventListener("wheel", onWheel);
   }, [timing]);
 
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const preventContextMenu = (event: MouseEvent) => event.preventDefault();
+    host.addEventListener("contextmenu", preventContextMenu);
+    return () => host.removeEventListener("contextmenu", preventContextMenu);
+  }, []);
+
+  useEffect(() => {
+    if (!rendererReady) return;
+    const isArrowKey = (key: string): key is KeyboardEdit["key"] => (
+      key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown"
+    );
+    const isContinuous = (edit: KeyboardEdit) => (
+      ((edit.key === "ArrowUp" || edit.key === "ArrowDown") && !edit.snapEnabled)
+      || ((edit.key === "ArrowLeft" || edit.key === "ArrowRight")
+        && (edit.noteType === "flick" || edit.noteType === "field"))
+    );
+    const preview = (edit: KeyboardEdit, timestamp: number) => {
+      const direction = edit.key === "ArrowUp" || edit.key === "ArrowRight" ? 1 : -1;
+      let deltaTimeUs = 0;
+      let horizontalDelta = 0;
+      if (edit.key === "ArrowUp" || edit.key === "ArrowDown") {
+        if (edit.snapEnabled) {
+          deltaTimeUs = edit.timing.adjacentGridTimeUs(
+            edit.anchorTimeUs,
+            edit.subdivision,
+            direction,
+            edit.stepCount,
+          ) - edit.anchorTimeUs;
+        } else {
+          const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
+          const targetDepth = edit.anchorDepth + direction * distance / edit.trackPixelHeight;
+          deltaTimeUs = edit.visualTiming.timeAtDepth(
+            edit.viewTimeUs,
+            targetDepth,
+            edit.trackSpeed,
+          ) - edit.anchorTimeUs;
+        }
+      } else if (edit.noteType === "tap" || edit.noteType === "hold") {
+        horizontalDelta = direction * edit.stepCount;
+      } else {
+        const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
+        horizontalDelta = direction * distance / edit.skyPixelWidth;
+      }
+      useEditorStore.getState().previewNoteMove(edit.noteId, deltaTimeUs, horizontalDelta);
+    };
+    const animate = (timestamp: number) => {
+      const edit = keyboardEditRef.current;
+      if (!edit) return;
+      if (isContinuous(edit)) {
+        preview(edit, timestamp);
+      } else if (timestamp - edit.startedAt >= 300) {
+        const stepCount = 2 + Math.floor((timestamp - edit.startedAt - 300) / 100);
+        if (stepCount !== edit.stepCount) {
+          edit.stepCount = stepCount;
+          preview(edit, timestamp);
+        }
+      }
+      edit.animationFrame = window.requestAnimationFrame(animate);
+    };
+    const finishKeyboardEdit = (cancel = false) => {
+      const edit = keyboardEditRef.current;
+      if (!edit) return;
+      window.cancelAnimationFrame(edit.animationFrame);
+      if (!cancel && isContinuous(edit)) preview(edit, performance.now());
+      keyboardEditRef.current = null;
+      if (cancel) useEditorStore.getState().cancelNoteEdit();
+      else useEditorStore.getState().commitNoteEdit();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editingText = target?.tagName === "INPUT"
+        || target?.tagName === "TEXTAREA"
+        || target?.tagName === "SELECT";
+      if (event.key === "Escape") {
+        if (keyboardEditRef.current) {
+          event.preventDefault();
+          finishKeyboardEdit(true);
+        }
+        if (pointerEditRef.current) {
+          event.preventDefault();
+          const hadGesture = pointerEditRef.current.kind === "resize" || pointerEditRef.current.started;
+          pointerEditRef.current = null;
+          if (hadGesture) useEditorStore.getState().cancelNoteEdit();
+        }
+        return;
+      }
+      if (editingText || !isArrowKey(event.key)) return;
+      event.preventDefault();
+      if (event.repeat || keyboardEditRef.current || pointerEditRef.current) return;
+      const state = useEditorStore.getState();
+      if (state.playing) {
+        state.setStatusMessage("请先暂停播放再移动按键");
+        return;
+      }
+      if (state.selectedIds.length !== 1 || !state.bundle || !state.activeDifficulty) return;
+      const activeChart = state.bundle.charts[state.activeDifficulty];
+      const note = activeChart?.notes.find((item) => item.id === state.selectedIds[0]);
+      const app = appRef.current;
+      if (!activeChart || !note || !app) return;
+      const anchorTimeUs = note.type === "field" ? note.segments[0]?.startUs : note.timeUs;
+      if (anchorTimeUs === undefined || !state.beginNoteEdit("方向键移动按键")) return;
+      const keyboardTiming = new TimingMap(activeChart);
+      const keyboardVisualTiming = new VisualTimingMap(activeChart);
+      const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
+      const anchorDepth = keyboardVisualTiming.depthAt(anchorTimeUs, state.currentTimeUs, state.trackSpeed);
+      const skyPixelWidth = Math.max(
+        1,
+        skyPoint(layout, 1, anchorDepth).x - skyPoint(layout, 0, anchorDepth).x,
+      );
+      const edit: KeyboardEdit = {
+        key: event.key,
+        noteId: note.id,
+        noteType: note.type,
+        anchorTimeUs,
+        snapEnabled: state.snapEnabled,
+        subdivision: Math.max(1, state.snapSubdivision),
+        startedAt: performance.now(),
+        stepCount: 1,
+        animationFrame: 0,
+        viewTimeUs: state.currentTimeUs,
+        trackSpeed: state.trackSpeed,
+        anchorDepth,
+        trackPixelHeight: Math.max(1, layout.groundJudgeY - layout.farGroundY),
+        skyPixelWidth,
+        timing: keyboardTiming,
+        visualTiming: keyboardVisualTiming,
+      };
+      keyboardEditRef.current = edit;
+      preview(edit, edit.startedAt);
+      edit.animationFrame = window.requestAnimationFrame(animate);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (keyboardEditRef.current?.key !== event.key) return;
+      event.preventDefault();
+      finishKeyboardEdit();
+    };
+    const onBlur = () => finishKeyboardEdit();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      finishKeyboardEdit(true);
+    };
+  }, [rendererReady]);
+
   // The calibrated track is static while playing and is rebuilt only after a resize.
   useEffect(() => {
     const app = appRef.current;
@@ -337,7 +532,49 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     const visibleEndUs = visualTiming.timeAtDepth(currentTimeUs, 1, trackSpeed);
     const pulse = playing ? 0.86 + Math.sin(currentTimeUs / 120_000) * 0.12 : 0.94;
     let visibleFieldSegments = 0;
+    let visibleWidthHandles = 0;
+    let visibleNoteHeads = 0;
     const depthFor = (timeUs: number) => visualTiming.depthAt(timeUs, currentTimeUs, trackSpeed);
+
+    const placeAtPointer = (event: FederatedPointerEvent): boolean => {
+      const state = useEditorStore.getState();
+      if (state.tool === "select") return false;
+      const skyTool = state.tool === "flick-left"
+        || state.tool === "flick-right"
+        || state.tool === "field";
+      const groundTool = state.tool === "tap"
+        || state.tool === "hold"
+        || state.tool === "lane"
+        || state.tool === "tempo"
+        || state.tool === "scroll";
+      if (skyTool) {
+        const position = skyPositionAtScreen(layout, event.global.x, event.global.y);
+        if (!position) {
+          state.setStatusMessage("请在抬高的 SKY 轨道内放置");
+          return false;
+        }
+        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
+        state.addAt(
+          state.snapEnabled ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision) : rawTimeUs,
+          position.ratio,
+        );
+        return true;
+      }
+      if (groundTool) {
+        const position = groundPositionAtScreen(layout, event.global.x, event.global.y);
+        if (!position) {
+          state.setStatusMessage("请在 GROUND 轨道范围内放置");
+          return false;
+        }
+        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
+        state.addAt(
+          state.snapEnabled ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision) : rawTimeUs,
+          position.lane,
+        );
+        return true;
+      }
+      return false;
+    };
 
     const acquire = (
       key: string,
@@ -359,14 +596,6 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         container.addChild(glow, body, detail, interaction, edit);
         interaction.eventMode = "static";
         interaction.cursor = "pointer";
-        interaction.on("pointerdown", (event: FederatedPointerEvent) => {
-          event.stopPropagation();
-          const state = useEditorStore.getState();
-          state.setSelection([objectId]);
-          state.setStatusMessage(`已选择 ${label}`);
-        });
-        interaction.on("pointerover", () => setHoveredId(objectId));
-        interaction.on("pointerout", () => setHoveredId((value) => value === objectId ? undefined : value));
         node = { key, objectId, kind, container, glow, body, detail, interaction, edit };
         visualsRef.current.set(key, node);
       }
@@ -376,7 +605,55 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       node.detail.clear();
       node.interaction.clear();
       node.edit.clear();
+      node.interaction.removeAllListeners();
+      node.interaction.eventMode = "static";
+      node.interaction.cursor = "pointer";
       return node;
+    };
+
+    const bindNoteInteraction = (
+      node: VisualNode,
+      note: NoteV1,
+      label: string,
+      fieldSegmentId?: string,
+    ) => {
+      node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
+        event.stopPropagation();
+        const state = useEditorStore.getState();
+        if (event.button === 2) {
+          placeAtPointer(event);
+          return;
+        }
+        if (event.button !== 0) return;
+        state.setSelection([note.id], fieldSegmentId);
+        state.setStatusMessage(`已选择 ${label}`);
+        if (state.playing) {
+          state.setStatusMessage("请先暂停播放再移动按键");
+          return;
+        }
+        const layer = note.type === "tap" || note.type === "hold" ? "ground" : "sky";
+        const groundPosition = layer === "ground"
+          ? groundPositionAtScreen(layout, event.global.x, event.global.y)
+          : undefined;
+        const skyPosition = layer === "sky"
+          ? skyPositionAtScreen(layout, event.global.x, event.global.y)
+          : undefined;
+        const position = groundPosition ?? skyPosition;
+        if (!position) return;
+        pointerEditRef.current = {
+          kind: "move",
+          noteId: note.id,
+          layer,
+          startX: event.global.x,
+          startY: event.global.y,
+          startDepth: position.depth,
+          startHorizontal: groundPosition?.laneCoordinate ?? skyPosition!.ratio,
+          anchorTimeUs: note.type === "field" ? note.segments[0]?.startUs ?? 0 : note.timeUs,
+          started: false,
+        };
+      });
+      node.interaction.on("pointerover", () => setHoveredId(note.id));
+      node.interaction.on("pointerout", () => setHoveredId((value) => value === note.id ? undefined : value));
     };
 
     const decorateSelection = (node: VisualNode, points: PerspectivePoint[], closed = true) => {
@@ -387,6 +664,51 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         color: selected.has(node.objectId) ? THEME.selected : THEME.hovered,
         alpha: selected.has(node.objectId) ? 0.98 : 0.78,
         width: selected.has(node.objectId) ? 2.2 : 1.4,
+      });
+    };
+
+    const renderWidthHandle = (
+      key: string,
+      note: Extract<NoteV1, { type: "flick" | "field" }>,
+      ratio: number,
+      timeUs: number,
+      edge: "left" | "right",
+      segmentId?: string,
+      endpoint?: "start" | "end",
+    ) => {
+      const depth = depthFor(timeUs);
+      if (!inView(depth)) return;
+      const point = skyPoint(layout, ratio, depth);
+      const node = acquire(key, note.id, "width-handle", layers.edit, "宽度手柄");
+      visibleWidthHandles += 1;
+      node.body.roundRect(point.x - 2.5, point.y - 8, 5, 16, 2.5)
+        .fill({ color: THEME.selected, alpha: 0.96 })
+        .stroke({ color: THEME.hovered, alpha: 0.95, width: 1.2 });
+      node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
+        .fill({ color: 0xffffff, alpha: 0.001 });
+      node.interaction.cursor = "ew-resize";
+      node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
+        event.stopPropagation();
+        const state = useEditorStore.getState();
+        if (event.button === 2) {
+          placeAtPointer(event);
+          return;
+        }
+        if (event.button !== 0) return;
+        state.setSelection([note.id], segmentId);
+        if (state.playing) {
+          state.setStatusMessage("请先暂停播放再调整宽度");
+          return;
+        }
+        if (!state.beginNoteEdit(`调整 ${note.type.toUpperCase()} 宽度`)) return;
+        pointerEditRef.current = {
+          kind: "resize",
+          noteId: note.id,
+          edge,
+          anchorTimeUs: timeUs,
+          segmentId,
+          endpoint,
+        };
       });
     };
 
@@ -417,6 +739,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     const renderGroundHead = (note: Extract<NoteV1, { type: "tap" | "hold" }>) => {
       const depth = depthFor(note.timeUs);
       if (!inView(depth)) return;
+      visibleNoteHeads += 1;
       const nearDepth = Math.max(0, depth - 0.0055);
       const farDepth = Math.min(1, depth + 0.0085);
       const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, nearDepth, farDepth);
@@ -436,12 +759,14 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         .stroke({ color: 0x3b8ca8, alpha: 0.9, width: 1.2 });
       node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
       line(node.interaction, crossSection).stroke({ color: 0xffffff, alpha: 0.001, width: 18 });
+      bindNoteInteraction(node, note, note.type.toUpperCase());
       decorateSelection(node, polygon);
     };
 
     const renderFlick = (note: Extract<NoteV1, { type: "flick" }>) => {
       const depth = depthFor(note.timeUs);
       if (!inView(depth)) return;
+      visibleNoteHeads += 1;
       const center = rationalToNumber(note.center);
       const half = rationalToNumber(note.width) / 2;
       const left = skyPoint(layout, center - half, depth);
@@ -460,7 +785,12 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       node.interaction.poly(flatten(shape.terminal)).fill({ color: 0xffffff, alpha: 0.001 });
       line(node.interaction, [shape.tail, shape.terminalCenter])
         .stroke({ color: 0xffffff, alpha: 0.001, width: 24 });
+      bindNoteInteraction(node, note, "FLICK");
       decorateSelection(node, shape.base);
+      if (selected.has(note.id)) {
+        renderWidthHandle(`${note.id}:resize:left`, note, center - half, note.timeUs, "left");
+        renderWidthHandle(`${note.id}:resize:right`, note, center + half, note.timeUs, "right");
+      }
     };
 
     for (const note of chart.notes) {
@@ -491,6 +821,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
           line(node.detail, centerLine).stroke({ color: THEME.holdCore, alpha: 0.96, width: 2.2 });
           node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
           line(node.interaction, centerLine).stroke({ color: 0xffffff, alpha: 0.001, width: 20 });
+          bindNoteInteraction(node, note, "HOLD");
           decorateSelection(node, polygon);
         }
         renderGroundHead(note);
@@ -533,7 +864,38 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
           line(node.detail, [leftPoints.at(-1)!, rightPoints.at(-1)!])
             .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
           node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
+          bindNoteInteraction(node, note, "FIELD", segment.id);
           decorateSelection(node, polygon);
+        }
+        if (selected.has(note.id)) {
+          const activeSegment = note.segments.find((segment) => segment.id === activeFieldSegmentId)
+            ?? note.segments[0];
+          if (activeSegment) {
+            for (const endpoint of ["start", "end"] as const) {
+              const point = activeSegment[endpoint];
+              const timeUs = endpoint === "start" ? activeSegment.startUs : activeSegment.endUs;
+              const center = rationalToNumber(point.center);
+              const half = rationalToNumber(point.width) / 2;
+              renderWidthHandle(
+                `${note.id}:resize:${activeSegment.id}:${endpoint}:left`,
+                note,
+                center - half,
+                timeUs,
+                "left",
+                activeSegment.id,
+                endpoint,
+              );
+              renderWidthHandle(
+                `${note.id}:resize:${activeSegment.id}:${endpoint}:right`,
+                note,
+                center + half,
+                timeUs,
+                "right",
+                activeSegment.id,
+                endpoint,
+              );
+            }
+          }
         }
       }
 
@@ -590,6 +952,11 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       marker.hitArea = new Rectangle(x - 10, y - 10, 20, 20);
       marker.on("pointerdown", (pointerEvent: FederatedPointerEvent) => {
         pointerEvent.stopPropagation();
+        if (pointerEvent.button === 2) {
+          placeAtPointer(pointerEvent);
+          return;
+        }
+        if (pointerEvent.button !== 0) return;
         useEditorStore.getState().setSelection([event.id]);
       });
       layers.events.addChild(marker);
@@ -614,19 +981,19 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     addText(layers.overlay, "SKY", Math.max(8, skyLine[0].x + 12), layout.skyJudgeY - 19, 9, THEME.skyEdge);
     addText(layers.overlay, `${(currentTimeUs / 1_000_000).toFixed(3)} s`, Math.min(width - 78, groundRight.x - 70), layout.groundJudgeY + 9, 9, THEME.lane);
 
-    const finishDrag = () => {
-      if (!dragRef.current) return;
-      dragRef.current = null;
+    const finishScrub = () => {
+      if (!scrubRef.current) return;
+      scrubRef.current = null;
       const state = useEditorStore.getState();
       if (state.snapEnabled) {
         state.setCurrentTimeUs(timing.snapTimeUs(state.currentTimeUs, state.snapSubdivision));
       }
       state.setStatusMessage("已定位编辑时间");
     };
-    const beginDrag = (event: FederatedPointerEvent) => {
+    const beginScrub = (event: FederatedPointerEvent) => {
       if (useEditorStore.getState().playing) return;
       event.stopPropagation();
-      dragRef.current = { startY: event.global.y, startTimeUs: useEditorStore.getState().currentTimeUs };
+      scrubRef.current = { startY: event.global.y, startTimeUs: useEditorStore.getState().currentTimeUs };
     };
     for (const judgeY of [layout.groundJudgeY, layout.skyJudgeY]) {
       const handleX = Math.max(6, layout.leftBottom - 30);
@@ -636,70 +1003,106 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       hit.eventMode = "static";
       hit.cursor = "ns-resize";
       hit.hitArea = new Rectangle(handleX - 4, judgeY - 11, 32, 22);
-      hit.on("pointerdown", beginDrag);
+      hit.on("pointerdown", beginScrub);
       layers.overlay.addChild(hit);
     }
+
+    const finishPointerEdit = (cancel = false) => {
+      const edit = pointerEditRef.current;
+      if (!edit) return;
+      pointerEditRef.current = null;
+      const state = useEditorStore.getState();
+      if (cancel) state.cancelNoteEdit();
+      else if (edit.kind === "resize" || edit.started) state.commitNoteEdit();
+    };
 
     app.stage.removeAllListeners();
     app.stage.eventMode = "static";
     app.stage.hitArea = new Rectangle(0, 0, width, height);
     app.stage.on("pointermove", (event: FederatedPointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag) return;
-      const depth = -(event.global.y - drag.startY)
-        / Math.max(1, layout.groundJudgeY - layout.farGroundY);
-      useEditorStore.getState().setCurrentTimeUs(
-        visualTiming.timeAtDepth(drag.startTimeUs, depth, trackSpeed),
+      const scrub = scrubRef.current;
+      if (scrub) {
+        const depth = -(event.global.y - scrub.startY)
+          / Math.max(1, layout.groundJudgeY - layout.farGroundY);
+        useEditorStore.getState().setCurrentTimeUs(
+          visualTiming.timeAtDepth(scrub.startTimeUs, depth, trackSpeed),
+        );
+        return;
+      }
+      const edit = pointerEditRef.current;
+      if (!edit) return;
+      const state = useEditorStore.getState();
+      if (edit.kind === "resize") {
+        const depth = depthFor(edit.anchorTimeUs);
+        const left = skyPoint(layout, 0, depth).x;
+        const right = skyPoint(layout, 1, depth).x;
+        const ratio = Math.min(1, Math.max(0, (event.global.x - left) / Math.max(1, right - left)));
+        state.previewSkyResize(
+          edit.noteId,
+          edit.edge,
+          ratio,
+          edit.segmentId,
+          edit.endpoint,
+        );
+        return;
+      }
+      if (!edit.started && Math.hypot(event.global.x - edit.startX, event.global.y - edit.startY) < 4) return;
+      if (!edit.started) {
+        if (!state.beginNoteEdit("移动按键")) return;
+        edit.started = true;
+      }
+      const groundPosition = edit.layer === "ground"
+        ? groundPositionAtScreen(layout, event.global.x, event.global.y)
+        : undefined;
+      const skyPosition = edit.layer === "sky"
+        ? skyPositionAtScreen(layout, event.global.x, event.global.y)
+        : undefined;
+      const position = groundPosition ?? skyPosition;
+      if (!position) return;
+      const startPointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, edit.startDepth, trackSpeed);
+      const pointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, position.depth, trackSpeed);
+      const rawTargetTimeUs = edit.anchorTimeUs + pointerTimeUs - startPointerTimeUs;
+      const targetTimeUs = state.snapEnabled
+        ? timing.snapTimeUs(rawTargetTimeUs, state.snapSubdivision)
+        : rawTargetTimeUs;
+      const horizontal = groundPosition?.laneCoordinate ?? skyPosition!.ratio;
+      state.previewNoteMove(
+        edit.noteId,
+        targetTimeUs - edit.anchorTimeUs,
+        horizontal - edit.startHorizontal,
       );
     });
-    app.stage.on("pointerup", finishDrag);
-    app.stage.on("pointerupoutside", finishDrag);
+    app.stage.on("pointerup", () => {
+      finishScrub();
+      finishPointerEdit();
+    });
+    app.stage.on("pointerupoutside", () => {
+      finishScrub();
+      finishPointerEdit();
+    });
+    app.stage.on("pointercancel", () => finishPointerEdit(true));
     app.stage.on("pointerdown", (event: FederatedPointerEvent) => {
       const state = useEditorStore.getState();
+      if (event.button === 2) {
+        placeAtPointer(event);
+        return;
+      }
+      if (event.button !== 0) return;
       if (state.tool === "select") {
         state.setSelection([]);
         return;
       }
-      const skyTool = state.tool === "flick-left"
-        || state.tool === "flick-right"
-        || state.tool === "field";
-      const groundTool = state.tool === "tap"
-        || state.tool === "hold"
-        || state.tool === "lane"
-        || state.tool === "tempo"
-        || state.tool === "scroll";
-      if (skyTool) {
-        const position = skyPositionAtScreen(layout, event.global.x, event.global.y);
-        if (!position) {
-          state.setStatusMessage("请在抬高的 SKY 轨道内放置");
-          return;
-        }
-        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
-        const timeUs = state.snapEnabled
-          ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
-          : rawTimeUs;
-        state.addAt(timeUs, position.ratio);
-        return;
-      }
-      if (groundTool) {
-        const position = groundPositionAtScreen(layout, event.global.x, event.global.y);
-        if (!position) {
-          state.setStatusMessage("请在 GROUND 轨道范围内放置");
-          return;
-        }
-        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
-        const timeUs = state.snapEnabled
-          ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
-          : rawTimeUs;
-        state.addAt(timeUs, position.lane);
-      }
+      placeAtPointer(event);
     });
 
     hostRef.current?.setAttribute("data-visible-end-us", String(visibleEndUs));
     hostRef.current?.setAttribute("data-visible-field-segments", String(visibleFieldSegments));
+    hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
+    hostRef.current?.setAttribute("data-visible-note-heads", String(visibleNoteHeads));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
   }, [
+    activeFieldSegmentId,
     chart,
     currentTimeUs,
     hoveredId,
@@ -722,6 +1125,8 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       data-testid="perspective-editor"
       data-tool={tool}
       role="application"
+      tabIndex={0}
+      onPointerDown={() => hostRef.current?.focus({ preventScroll: true })}
       aria-label="透视制谱区"
     />
   );

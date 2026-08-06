@@ -239,9 +239,14 @@ function FieldSegmentInspector({
   const removeFieldSegment = useEditorStore((state) => state.removeFieldSegment);
   const moveFieldStart = useEditorStore((state) => state.moveFieldStart);
   const setFieldSegmentDuration = useEditorStore((state) => state.setFieldSegmentDuration);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const safeIndex = Math.min(selectedIndex, Math.max(0, note.segments.length - 1));
+  const activeFieldSegmentId = useEditorStore((state) => state.activeFieldSegmentId);
+  const setActiveFieldSegment = useEditorStore((state) => state.setActiveFieldSegment);
+  const requestedIndex = note.segments.findIndex((item) => item.id === activeFieldSegmentId);
+  const safeIndex = requestedIndex >= 0 ? requestedIndex : 0;
   const segment = note.segments[safeIndex];
+  useEffect(() => {
+    if (segment && activeFieldSegmentId !== segment.id) setActiveFieldSegment(segment.id);
+  }, [activeFieldSegmentId, segment, setActiveFieldSegment]);
   if (!segment) return null;
   const updateSegment = (recipe: (target: typeof segment) => void) => updateNote(note.id, (target) => {
     if (target.type !== "field" || !target.segments[safeIndex]) return;
@@ -249,13 +254,13 @@ function FieldSegmentInspector({
     recipe(current);
   });
   const appendSegment = () => {
-    appendFieldSegment(note.id);
-    setSelectedIndex(note.segments.length);
+    const segmentId = appendFieldSegment(note.id);
+    if (segmentId) setActiveFieldSegment(segmentId);
   };
   const removeSegment = () => {
     if (note.segments.length <= 1) return;
     removeFieldSegment(note.id, segment.id);
-    setSelectedIndex(Math.max(0, safeIndex - 1));
+    setActiveFieldSegment(note.segments[Math.max(0, safeIndex - 1)]?.id);
   };
   return (
     <>
@@ -272,7 +277,7 @@ function FieldSegmentInspector({
             type="button"
             className={index === safeIndex ? "active" : ""}
             key={item.id}
-            onClick={() => setSelectedIndex(index)}
+            onClick={() => setActiveFieldSegment(item.id)}
           >
             {index + 1}
           </button>
