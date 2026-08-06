@@ -93,3 +93,26 @@ export function DifficultyDialog({
     </div>
   );
 }
+
+export function AlertDialog({
+  title,
+  message,
+  onClose,
+}: {
+  title: string;
+  message: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="dialog-backdrop">
+      <section className="project-dialog alert-dialog" role="alertdialog" aria-modal="true" aria-labelledby="alert-dialog-title">
+        <p className="panel-kicker">INPUT REJECTED</p>
+        <h2 id="alert-dialog-title">{title}</h2>
+        <p className="dialog-message">{message}</p>
+        <div className="dialog-actions">
+          <button type="button" className="primary" onClick={onClose} autoFocus>知道了</button>
+        </div>
+      </section>
+    </div>
+  );
+}

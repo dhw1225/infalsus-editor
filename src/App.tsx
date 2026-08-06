@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DIFFICULTIES, TimingMap, type Difficulty } from "./core";
 import { audioTransport } from "./audio/AudioTransport";
-import { ChartViewport } from "./components/ChartViewport";
 import { Inspector } from "./components/Inspector";
-import { PerspectivePreview } from "./components/PerspectivePreview";
-import { DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
+import { PerspectiveEditor } from "./components/PerspectiveEditor";
+import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
 import { Toolbar } from "./components/Toolbar";
 import { ToolPalette } from "./components/ToolPalette";
 import {
@@ -101,7 +100,9 @@ export default function App() {
         }
       }
     } catch (error) {
-      store.setStatusMessage(`打开失败：${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      store.setStatusMessage(`打开失败：${message}`);
+      store.showAlert("无法打开工程", message);
     }
   }, [loadAudio, store]);
 
@@ -120,7 +121,9 @@ export default function App() {
       setAudio({ durationUs: 0, waveform: [] });
       store.loadProject(await parsePortableProject(file));
     } catch (error) {
-      store.setStatusMessage(`工程文件无效：${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      store.setStatusMessage(`工程文件无效：${message}`);
+      store.showAlert("工程文件无效", message);
     }
   }, [store]);
 
@@ -252,6 +255,7 @@ export default function App() {
             onSubmit={submitDifficulty}
           />
         )}
+        {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
       </>
     );
   }
@@ -275,9 +279,8 @@ export default function App() {
         />
         <main className="workspace">
           <ToolPalette />
-          <section className={`editor-center ${store.previewVisible ? "with-preview" : ""}`}>
-            {store.previewVisible && <PerspectivePreview chart={chart} />}
-            <ChartViewport chart={chart} waveform={audio.waveform} audioDurationUs={audio.durationUs} />
+          <section className="editor-center">
+            <PerspectiveEditor chart={chart} />
             <footer className="statusbar">
               <span className="status-dot" />
               <span>{store.statusMessage}</span>
@@ -299,6 +302,7 @@ export default function App() {
           onSubmit={submitDifficulty}
         />
       )}
+      {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
     </>
   );
 }

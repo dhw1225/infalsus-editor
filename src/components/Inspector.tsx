@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createId, rationalFromFloat, rationalToNumber, validateChart, type ControlEvent, type NoteV1 } from "../core";
 import { activeChart, useEditorStore } from "../store/editorStore";
 
@@ -27,6 +27,53 @@ function NumberField({
         min={min}
         max={max}
         onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </label>
+  );
+}
+
+function PositiveNumberField({
+  label,
+  value,
+  step,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  step: number;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const showAlert = useEditorStore((state) => state.showAlert);
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = () => {
+    const next = Number(draft);
+    if (!Number.isFinite(next) || next <= 0) {
+      setDraft(String(value));
+      showAlert("无法设置流速倍率", "流速倍率必须是大于 0 的数字；本次修改已被拒绝。");
+      return;
+    }
+    onCommit(next);
+  };
+
+  return (
+    <label className="field-row">
+      <span>{label}</span>
+      <input
+        type="number"
+        value={draft}
+        step={step}
+        min={0.000001}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            setDraft(String(value));
+            event.currentTarget.blur();
+          }
+        }}
       />
     </label>
   );
@@ -195,7 +242,7 @@ function EventInspector({ event }: { event: ControlEvent }) {
       <div className="inspector-title"><span className="note-chip event">{event.type.toUpperCase()}</span></div>
       <NumberField label="时间 (ms)" value={event.timeUs / 1_000} onChange={(value) => update((target) => { target.timeUs = Math.round(value * 1_000); })} />
       {event.type === "tempo" && <NumberField label="BPM" value={event.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => update((target) => { if (target.type === "tempo") target.bpmMicro = Math.round(value * 1_000_000); })} />}
-      {event.type === "scroll-speed" && <NumberField label="流速倍率" value={event.multiplierMicro / 1_000_000} step={0.05} onChange={(value) => update((target) => { if (target.type === "scroll-speed") target.multiplierMicro = Math.round(value * 1_000_000); })} />}
+      {event.type === "scroll-speed" && <PositiveNumberField label="流速倍率" value={event.multiplierMicro / 1_000_000} step={0.05} onCommit={(value) => update((target) => { if (target.type === "scroll-speed") target.multiplierMicro = Math.round(value * 1_000_000); })} />}
       {event.type === "lane-visibility" && <><NumberField label="轨道" value={event.lane} min={0} max={5} onChange={(value) => update((target) => { if (target.type === "lane-visibility") target.lane = Math.round(value); })} /><label className="field-row"><span>启用</span><input type="checkbox" checked={event.enabled} onChange={(change) => update((target) => { if (target.type === "lane-visibility") target.enabled = change.target.checked; })} /></label></>}
     </>
   );

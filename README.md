@@ -7,8 +7,8 @@ An unofficial, local-first Windows chart editor inspired by the keyboard-and-mou
 The repository implements the first authoring milestone:
 
 - projects with one to four creator-selected difficulties, atomic desktop saves, and browser-portable fallback exports;
-- BPM-aware snapping, waveform/audio transport, and independent playback/visual speed;
-- Tap, Hold, left/right Flick, and segmented Field authoring;
+- BPM-aware snapping, audio transport, and a single interactive perspective track with game-style session speed;
+- Tap, Hold, left/right Flick, and segmented Field authoring directly on separated ground/sky perspective planes;
 - hold/field sampling previews, difficulty validation, undo/redo, autosave recovery;
 - an isolated experimental `.spc` parser/exporter using synthetic fixtures only.
 

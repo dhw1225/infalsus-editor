@@ -10,7 +10,9 @@ import {
   createEmptyProject,
   createEmptyChart,
   createId,
+  DEFAULT_TRACK_SPEED,
   DIFFICULTIES,
+  normalizeTrackSpeed,
   rationalFromFloat,
 } from "../core";
 import type {
@@ -31,6 +33,11 @@ interface HistoryEntry {
   activeDifficultyAfter?: Difficulty;
 }
 
+export interface EditorAlert {
+  title: string;
+  message: string;
+}
+
 interface EditorState {
   bundle?: ProjectBundleV1;
   activeDifficulty?: Difficulty;
@@ -40,9 +47,9 @@ interface EditorState {
   snapEnabled: boolean;
   currentTimeUs: number;
   playbackRate: number;
-  visualSpeed: number;
+  trackSpeed: number;
   playing: boolean;
-  previewVisible: boolean;
+  alert?: EditorAlert;
   past: HistoryEntry[];
   future: HistoryEntry[];
   dirty: boolean;
@@ -67,9 +74,10 @@ interface EditorState {
   setSnapEnabled: (enabled: boolean) => void;
   setCurrentTimeUs: (timeUs: number) => void;
   setPlaybackRate: (rate: number) => void;
-  setVisualSpeed: (speed: number) => void;
+  setTrackSpeed: (speed: number) => void;
   setPlaying: (playing: boolean) => void;
-  setPreviewVisible: (visible: boolean) => void;
+  showAlert: (title: string, message: string) => void;
+  dismissAlert: () => void;
   setStatusMessage: (message: string) => void;
   addAt: (timeUs: number, laneOrPosition: number) => string | undefined;
   updateNote: (id: string, updater: (note: Draft<NoteV1>) => void) => void;
@@ -108,9 +116,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   snapEnabled: true,
   currentTimeUs: 0,
   playbackRate: 1,
-  visualSpeed: 1,
+  trackSpeed: DEFAULT_TRACK_SPEED,
   playing: false,
-  previewVisible: true,
+  alert: undefined,
   past: [],
   future: [],
   dirty: false,
@@ -254,9 +262,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
   setPlaybackRate: (playbackRate) => set({ playbackRate }),
-  setVisualSpeed: (visualSpeed) => set({ visualSpeed }),
+  setTrackSpeed: (trackSpeed) => set({ trackSpeed: normalizeTrackSpeed(trackSpeed) }),
   setPlaying: (playing) => set({ playing }),
-  setPreviewVisible: (previewVisible) => set({ previewVisible }),
+  showAlert: (title, message) => set({ alert: { title, message } }),
+  dismissAlert: () => set({ alert: undefined }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
 
   addAt: (timeUs, laneOrPosition) => {

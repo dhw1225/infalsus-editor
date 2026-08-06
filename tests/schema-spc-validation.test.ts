@@ -69,6 +69,17 @@ describe("project JSON", () => {
     future.manifest.schemaVersion = 2;
     expect(() => parseProjectBundle(future)).toThrow(/newer than this editor supports/);
   });
+
+  it("rejects non-positive scroll multipliers", () => {
+    const broken = createEmptyProject();
+    broken.charts.minimal!.events.push({
+      id: "stopped",
+      type: "scroll-speed",
+      timeUs: 250_000,
+      multiplierMicro: 0,
+    });
+    expect(() => parseProjectBundle(broken)).toThrow(/流速倍率必须大于 0/);
+  });
 });
 
 describe("experimental synthetic SPC adapter", () => {
@@ -99,6 +110,11 @@ describe("experimental synthetic SPC adapter", () => {
     expect(second.notes.map((note) => note.type)).toEqual(first.notes.map((note) => note.type));
     expect(second.events.map((event) => event.type)).toEqual(first.events.map((event) => event.type));
     expect(second.baseTiming.bpmMicro).toBe(first.baseTiming.bpmMicro);
+  });
+
+  it("rejects zero and negative native track speeds", () => {
+    expect(() => parseSpc("chart(170,4)\ntrack(1200,0)")).toThrow(/1200 ms：0/);
+    expect(() => parseSpc("chart(170,4)\ntrack(900,-1.5)")).toThrow(/900 ms：-1.5/);
   });
 });
 

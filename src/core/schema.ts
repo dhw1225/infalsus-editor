@@ -79,7 +79,7 @@ const scrollSchema = z.object({
   id: uuidLike,
   type: z.literal("scroll-speed"),
   timeUs: safeInteger,
-  multiplierMicro: safeInteger,
+  multiplierMicro: safeInteger.positive({ error: "流速倍率必须大于 0" }),
 });
 
 const laneSchema = z.object({

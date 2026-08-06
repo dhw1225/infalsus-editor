@@ -107,7 +107,9 @@ export function validateChart(chart: ChartV1): ValidationIssue[] {
     if (event.type === "tempo" && event.bpmMicro <= 0) {
       issues.push({ severity: "error", code: "tempo.bpm", message: "BPM 必须大于 0。", objectId: event.id });
     }
+    if (event.type === "scroll-speed" && event.multiplierMicro <= 0) {
+      issues.push({ severity: "error", code: "scroll.multiplier", message: "流速倍率必须大于 0。", objectId: event.id });
+    }
   }
   return issues;
 }
-

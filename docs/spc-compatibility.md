@@ -12,7 +12,7 @@ SPC is an adapter format, never the editor's source of truth. The implementation
 | `flick(timeMs, centreNum, denominator, widthNum, code)` | `FlickNote` | Codes 16=left and 4=right supported; other codes preserved with a warning |
 | `skyarea(startMs, startCentreNum, startDen, startWidthNum, endCentreNum, endDen, endWidthNum, centreEase, widthEase, durationMs, group?)` | one `FieldSegment` | Supported with optional group preservation |
 | `bpm(timeMs, bpm, meter, mode)` | `TempoEvent` | Supported; fourth-argument name remains provisional |
-| `track(timeMs, multiplier)` | `ScrollSpeedEvent` | Supported |
+| `track(timeMs, multiplier)` | `ScrollSpeedEvent` | Supported for strictly positive multipliers; zero/negative values are rejected |
 | `lane(timeMs, lane, enabled)` | `LaneVisibilityEvent` | Supported |
 | `beam(...)` | none | Recognized in native grammar evidence but deliberately unsupported |
 

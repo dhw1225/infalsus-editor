@@ -170,12 +170,16 @@ export interface ValidationIssue {
 
 export function noteStartUs(note: NoteV1): number {
   return note.type === "field"
-    ? (note.segments[0]?.startUs ?? 0)
+    ? (note.segments.length > 0 ? Math.min(...note.segments.map((segment) => segment.startUs)) : 0)
     : note.timeUs;
 }
 
 export function noteEndUs(note: NoteV1): number {
   if (note.type === "hold") return note.timeUs + note.durationUs;
-  if (note.type === "field") return note.segments.at(-1)?.endUs ?? 0;
+  if (note.type === "field") {
+    return note.segments.length > 0
+      ? Math.max(...note.segments.map((segment) => segment.endUs))
+      : 0;
+  }
   return note.timeUs;
 }

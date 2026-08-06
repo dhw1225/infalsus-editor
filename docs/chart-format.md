@@ -19,7 +19,7 @@ All paths in the manifest are relative to the project directory. Paths containin
 
 - `timeUs`, durations, IDs derived from native timestamps, BPM fixed point, and scroll fixed point are safe JSON integers.
 - `bpmMicro` stores BPM multiplied by 1,000,000.
-- `multiplierMicro` stores a scroll multiplier multiplied by 1,000,000.
+- `multiplierMicro` stores a strictly positive scroll multiplier multiplied by 1,000,000. Zero and negative multipliers are invalid.
 - Sky positions are reduced rational objects: `{ "numerator": 1, "denominator": 3 }`.
 - The visible sky interval is `[0, 1]`. A note is valid when `center ± width / 2` remains inside it.
 

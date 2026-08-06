@@ -4,14 +4,14 @@ See `implementation-status.md` for the exact delivered/deferred boundary of the 
 
 ## Milestone 1 — Authoring
 
-1. Project shell, audio transport, waveform, tempo grid, snap, save/load, undo/redo.
+1. Project shell, audio transport, perspective tempo grid, snap, save/load, undo/redo.
 2. Ground Tap and Hold with lane span editing and sampling markers.
 3. Left/right Flick with normalized position and width.
 4. Segmented Field groups with independent centre/width easing.
 5. Autosave recovery, validation, keyboard shortcuts, performance pass, Windows packaging.
 6. Experimental SPC conversion and a compatibility report based only on synthetic fixtures.
 
-Done means a creator can import their own audio, chart every supported note/control type, preview at different playback and visual speeds, save/reopen without semantic loss, and see actionable validation warnings.
+Done means a creator can import their own audio, chart every supported note/control type directly in the perspective view, preview at different playback and chart speeds, save/reopen without semantic loss, and see actionable validation warnings.
 
 ## Milestone 2 — Play simulation
 

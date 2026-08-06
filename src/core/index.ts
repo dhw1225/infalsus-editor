@@ -9,3 +9,5 @@ export * from "./sampling";
 export * from "./field";
 export * from "./validation";
 export * from "./spc";
+export * from "./visualTiming";
+export * from "./perspective";

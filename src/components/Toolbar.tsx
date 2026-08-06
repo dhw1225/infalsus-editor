@@ -55,8 +55,7 @@ export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio
         <div className="secondary-controls">
           <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}><option value={1}>1/1</option><option value={2}>1/2</option><option value={3}>1/3</option><option value={4}>1/4</option><option value={6}>1/6</option><option value={8}>1/8</option><option value={12}>1/12</option><option value={16}>1/16</option><option value={24}>1/24</option><option value={32}>1/32</option><option value={48}>1/48</option><option value={64}>1/64</option></select></label>
           <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
-          <label>视觉流速<input className="range" type="range" min={0.25} max={3} step={0.05} value={state.visualSpeed} onChange={(event) => state.setVisualSpeed(Number(event.target.value))} /><span>{state.visualSpeed.toFixed(2)}×</span></label>
-          <label className="toggle-label"><input type="checkbox" checked={state.previewVisible} onChange={(event) => state.setPreviewVisible(event.target.checked)} />透视预览</label>
+          <label>谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
         </div>
       </div>
     </header>

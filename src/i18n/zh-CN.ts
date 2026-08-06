@@ -1,6 +1,6 @@
 export const zhCN = {
   appName: "In Falsus Chart Studio",
-  unofficial: "非官方社区制谱器",
+  unofficial: "社区制谱器",
   tools: {
     select: "选择",
     tap: "Tap",

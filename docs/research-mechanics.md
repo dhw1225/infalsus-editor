@@ -22,6 +22,12 @@ The game directory was inspected read-only. No game files are stored in this rep
 | Field bounds have 0.02 horizontal tolerance | Locally confirmed | Sky-area judgement bounds |
 | Field has 300 ms safety, 2x outside drain, and 500 ms forced miss | Locally confirmed | Field state transition IL |
 | Field centre/width use linear, sine ease-out, and cosine ease-in | Locally confirmed | Interpolation IL |
+| Player chart speed ranges from 0.5 to 10.0 in 0.1 steps and defaults to 2.0 | Locally confirmed + community corroborated | Settings slider IL stores 50–1000 in steps of 10 with default 200; community play screen and player settings reports |
+| Full-track visual positioning uses a 3.333333334-second scale before speed multiplication | Locally confirmed | `Track` positioning IL |
+| Player speed and positive `track()` changes jointly scale visual chart distance | Inferred from local structure | Separate player setting, `TrackSpeedChange`, visual-chart-progress fields, and positioning multiplier; exact internal boundary implementation remains obfuscated |
+| Ground and sky use distinct judgement transforms | Locally confirmed | `JUDGEMENT_LINE`, `JUDGEMENT_SKY_START_LINE`, `JUDGEMENT_SKY_END_LINE`, and `JUDGE_SKY` references |
+| Ground and central SKY judgement spans are effectively equal (half-widths 0.81173 and 0.811565 scene units); SKY is raised by about 0.469809 scene units | Locally confirmed + official-media corroborated | Read-only gameplay-scene transforms; official gameplay reel |
+| At 16:9 the composition is approximately: horizon 7.5% height, SKY judgement 63%, ground judgement 88%, near track width 73%, and horizon track width 14% | Locally confirmed + official-media corroborated | Read-only scene pitch/track markers, measured against the 1600×900 official gameplay reel; screen ratios are responsive approximations |
 | Extra Flick raw values and BPM v3 mode naming | Unverified naming | Values exist, but public names are absent after obfuscation |
 
 ## Sampling
@@ -46,5 +52,6 @@ A Hold has a head sample, interval samples, and an exact tail sample when the fi
 
 - Community gameplay guide: <https://wikiwiki.jp/infalsus/%E6%A5%BD%E6%9B%B2%E3%83%97%E3%83%AC%E3%82%A4>
 - Community terminology: <https://wikiwiki.jp/infalsus/%E7%94%A8%E8%AA%9E%E9%9B%86>
+- Community player settings example: <https://weien-l-website.com/diary/post/d20260311/>
+- Official gameplay reel: <https://infalsus.lowiro.com/video/rhythm-gameplay.mp4>
 - ArcCreate interaction reference: <https://github.com/Arcthesia/ArcCreate>
-

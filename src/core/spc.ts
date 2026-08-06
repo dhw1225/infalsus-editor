@@ -161,6 +161,9 @@ export function parseSpc(text: string, difficulty: Difficulty = "forbidden"): Sp
           });
           break;
         case "track":
+          if (!Number.isFinite(args[1]) || args[1] <= 0) {
+            throw new RangeError(`流速倍率必须大于 0（${args[0]} ms：${args[1]}）`);
+          }
           chart.events.push({
             id: createId(), type: "scroll-speed", timeUs: timeMsToUs(args[0]),
             multiplierMicro: Math.round(args[1] * 1_000_000),
@@ -177,14 +180,15 @@ export function parseSpc(text: string, difficulty: Difficulty = "forbidden"): Sp
           warnings.push(`${name} 尚不受支持，已作为原生扩展保留。`);
       }
     } catch (error) {
+      if (name === "track" && error instanceof RangeError) throw error;
       chart.native.unknownLines.push(rawLine);
       warnings.push(`解析失败：${rawLine}（${error instanceof Error ? error.message : String(error)}）`);
     }
   }
   chart.notes.push(...implicitGroups, ...explicitGroups.values());
   chart.notes.sort((a, b) => {
-    const aTime = a.type === "field" ? (a.segments[0]?.startUs ?? 0) : a.timeUs;
-    const bTime = b.type === "field" ? (b.segments[0]?.startUs ?? 0) : b.timeUs;
+    const aTime = a.type === "field" && a.segments.length > 0 ? Math.min(...a.segments.map((segment) => segment.startUs)) : (a.type === "field" ? 0 : a.timeUs);
+    const bTime = b.type === "field" && b.segments.length > 0 ? Math.min(...b.segments.map((segment) => segment.startUs)) : (b.type === "field" ? 0 : b.timeUs);
     return aTime - bTime;
   });
   chart.events.sort((a, b) => a.timeUs - b.timeUs);

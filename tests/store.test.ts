@@ -61,4 +61,16 @@ describe("command history", () => {
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(useEditorStore.getState().selectedIds).toEqual([id]);
   });
+
+  it("keeps normalized track speed as a session-only preference", () => {
+    useEditorStore.getState().setTrackSpeed(7.26);
+    expect(useEditorStore.getState().trackSpeed).toBe(7.3);
+
+    useEditorStore.getState().createProject("forbidden", "12");
+    expect(useEditorStore.getState().trackSpeed).toBe(7.3);
+    expect(useEditorStore.getState().bundle?.charts.forbidden).not.toHaveProperty("trackSpeed");
+
+    useEditorStore.getState().setTrackSpeed(-1);
+    expect(useEditorStore.getState().trackSpeed).toBe(0.5);
+  });
 });
