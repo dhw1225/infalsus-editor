@@ -725,8 +725,8 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       line(target, groundPoints);
       line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
       if (gridLine.major) {
-        const meter = timing.meterAt(gridLine.timeUs);
-        const measure = Math.floor(gridLine.beat / Math.max(1, meter.numerator)) + 1;
+        const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
+        const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
         const marker = groundBoundaryPoint(layout, 0, depth);
         addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 9, THEME.measure);
       }

@@ -99,9 +99,11 @@ function PositiveNumberField({
 
 function BeatCountField({
   value,
+  label = "持续拍数",
   onCommit,
 }: {
   value: string;
+  label?: string;
   onCommit: (value: Rational) => void;
 }) {
   const [draft, setDraft] = useState(value);
@@ -122,7 +124,7 @@ function BeatCountField({
 
   return (
     <label className="field-row">
-      <span>持续拍数</span>
+      <span>{label}</span>
       <input
         type="text"
         inputMode="decimal"
@@ -299,8 +301,8 @@ function FieldSegmentInspector({
       <NumberField label="起点宽度" value={rationalToNumber(segment.start.width)} step={0.01} min={0.01} max={1} onChange={(value) => updateSegment((target) => { target.start.width = rationalFromFloat(value); })} />
       <NumberField label="终点中心" value={rationalToNumber(segment.end.center)} step={0.01} min={0} max={1} onChange={(value) => updateSegment((target) => { target.end.center = rationalFromFloat(value); })} />
       <NumberField label="终点宽度" value={rationalToNumber(segment.end.width)} step={0.01} min={0.01} max={1} onChange={(value) => updateSegment((target) => { target.end.width = rationalFromFloat(value); })} />
-      <label className="field-row"><span>中心曲线</span><select value={segment.centerEasing} onChange={(event) => updateSegment((target) => { target.centerEasing = event.target.value as typeof target.centerEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
-      <label className="field-row"><span>宽度曲线</span><select value={segment.widthEasing} onChange={(event) => updateSegment((target) => { target.widthEasing = event.target.value as typeof target.widthEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
+      <label className="field-row"><span>左边界曲线</span><select value={segment.leftEasing} onChange={(event) => updateSegment((target) => { target.leftEasing = event.target.value as typeof target.leftEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
+      <label className="field-row"><span>右边界曲线</span><select value={segment.rightEasing} onChange={(event) => updateSegment((target) => { target.rightEasing = event.target.value as typeof target.rightEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
     </>
   );
 }
@@ -317,7 +319,7 @@ function EventInspector({ event }: { event: ControlEvent }) {
     <>
       <div className="inspector-title"><span className="note-chip event">{event.type.toUpperCase()}</span></div>
       <NumberField label="时间 (ms)" value={event.timeUs / 1_000} onChange={(value) => update((target) => { target.timeUs = Math.round(value * 1_000); })} />
-      {event.type === "tempo" && <NumberField label="BPM" value={event.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => update((target) => { if (target.type === "tempo") target.bpmMicro = Math.round(value * 1_000_000); })} />}
+      {event.type === "tempo" && <><NumberField label="BPM" value={event.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => update((target) => { if (target.type === "tempo") target.bpmMicro = Math.round(value * 1_000_000); })} /><BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(event.beats))} onCommit={(beats) => update((target) => { if (target.type === "tempo") target.beats = beats; })} /></>}
       {event.type === "scroll-speed" && <PositiveNumberField label="流速倍率" value={event.multiplierMicro / 1_000_000} step={0.05} onCommit={(value) => update((target) => { if (target.type === "scroll-speed") target.multiplierMicro = Math.round(value * 1_000_000); })} />}
       {event.type === "lane-visibility" && <><NumberField label="轨道" value={event.lane} min={0} max={5} onChange={(value) => update((target) => { if (target.type === "lane-visibility") target.lane = Math.round(value); })} /><label className="field-row"><span>启用</span><input type="checkbox" checked={event.enabled} onChange={(change) => update((target) => { if (target.type === "lane-visibility") target.enabled = change.target.checked; })} /></label></>}
     </>
@@ -348,6 +350,7 @@ export function Inspector() {
           <label className="field-row"><span>谱师</span><input value={bundle.manifest.metadata.charter} onChange={(event) => execute("修改谱师", (draft) => { draft.manifest.metadata.charter = event.target.value; })} /></label>
           <label className="field-row"><span>定数</span><input value={chart.level} placeholder="可留空" onChange={(event) => execute("修改定数", (draft) => { const target = draft.charts[difficulty]; if (target) target.level = event.target.value; })} /></label>
           <NumberField label="基础 BPM" value={chart.baseTiming.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => execute("修改基础 BPM", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.bpmMicro = Math.round(value * 1_000_000); })} />
+          <BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(chart.baseTiming.beats))} onCommit={(beats) => execute("修改基础 beats", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.beats = beats; })} />
           <NumberField label="音频偏移 (ms)" value={chart.baseTiming.offsetUs / 1_000} step={1} onChange={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = Math.round(value * 1_000); })} />
         </>
       )}

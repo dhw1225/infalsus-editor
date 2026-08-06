@@ -42,8 +42,8 @@ describe("native sampling preview", () => {
           endUs: 500_000,
           start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
           end: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
-          centerEasing: "linear",
-          widthEasing: "linear",
+          leftEasing: "linear",
+          rightEasing: "linear",
         },
         {
           id: "b",
@@ -51,8 +51,8 @@ describe("native sampling preview", () => {
           endUs: 1_000_000,
           start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
           end: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
-          centerEasing: "linear",
-          widthEasing: "linear",
+          leftEasing: "linear",
+          rightEasing: "linear",
         },
       ],
     };
@@ -67,9 +67,7 @@ describe("native sampling preview", () => {
       type: "tempo",
       timeUs: 300_000,
       bpmMicro: 240_000_000,
-      meterNumerator: 4,
-      meterDenominator: 4,
-      phaseMode: "continue",
+      beats: { numerator: 4, denominator: 1 },
     });
     const note: HoldNote = {
       id: "cross-tempo",

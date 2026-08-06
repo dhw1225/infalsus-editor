@@ -9,9 +9,9 @@ function manifestVersion(input: unknown): number | undefined {
 }
 
 /**
- * Single entry point for future on-disk upgrades. V1 is returned untouched so
- * Zod can retain precise path diagnostics. New migrations must clone input and
- * never mutate the parsed source object.
+ * Single entry point for future on-disk upgrades. The native project rollout
+ * intentionally has no v1 JSON migration; future migrations must clone input
+ * and never mutate the parsed source object.
  */
 export function migrateProjectBundle(input: unknown): unknown {
   const version = manifestVersion(input);

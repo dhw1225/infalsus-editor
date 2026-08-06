@@ -15,7 +15,7 @@ const FORBIDDEN_GAME_PATH_FRAGMENT: &str = "steamlibrary\\steamapps\\common\\in 
 #[serde(rename_all = "camelCase")]
 struct ChartPayload {
     relative_path: String,
-    json: String,
+    text: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -68,24 +68,21 @@ fn safe_relative_chart_path(value: &str) -> Result<PathBuf, String> {
     if path.is_absolute() {
         return Err("Chart path must be relative".into());
     }
-    if path.components().any(|component| !matches!(component, Component::Normal(_))) {
-        return Err("Chart path contains an unsafe component".into());
+    let components: Vec<Component<'_>> = path.components().collect();
+    if components.len() != 1 || !matches!(components[0], Component::Normal(_)) {
+        return Err("Chart files must be direct children of the project directory".into());
     }
-    if path.components().next().and_then(|item| item.as_os_str().to_str()) != Some("charts") {
-        return Err("Chart files must stay under the charts directory".into());
+    if path.extension().and_then(|extension| extension.to_str()).map(|extension| extension.to_ascii_lowercase()) != Some("spc".into()) {
+        return Err("Chart files must use the .spc extension".into());
     }
     Ok(path.to_path_buf())
 }
 
 fn safe_relative_asset_path(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
-    if path.is_absolute()
-        || path.components().any(|component| !matches!(component, Component::Normal(_)))
-    {
-        return Err("Asset path contains an unsafe component".into());
-    }
-    if path.components().next().and_then(|item| item.as_os_str().to_str()) != Some("assets") {
-        return Err("Creator assets must stay under the assets directory".into());
+    let components: Vec<Component<'_>> = path.components().collect();
+    if path.is_absolute() || components.len() != 1 || !matches!(components[0], Component::Normal(_)) {
+        return Err("Creator assets must be direct children of the project directory".into());
     }
     Ok(path.to_path_buf())
 }
@@ -163,13 +160,11 @@ fn save_project(payload: SavePayload) -> Result<SaveResult, String> {
         .map_err(|error| format!("Invalid manifest JSON: {error}"))?;
     let mut validated_charts = Vec::with_capacity(payload.charts.len());
     for chart in &payload.charts {
-        serde_json::from_str::<Value>(&chart.json)
-            .map_err(|error| format!("Invalid chart JSON: {error}"))?;
         let relative = safe_relative_chart_path(&chart.relative_path)?;
         validated_charts.push((relative, chart));
     }
     for (relative, chart) in &validated_charts {
-        write_atomic(&root.join(relative), chart.json.as_bytes())?;
+        write_atomic(&root.join(relative), chart.text.as_bytes())?;
     }
     for asset in &payload.assets {
         let source = canonical_creator_asset(Path::new(&asset.source_path))?;
@@ -229,20 +224,40 @@ fn load_project(project_dir: String) -> Result<Value, String> {
         .map_err(|error| format!("Invalid project manifest: {error}"))?;
     let references = manifest.get("charts").and_then(Value::as_array)
         .ok_or_else(|| "Manifest has no chart references".to_string())?;
-    let mut charts = serde_json::Map::new();
+    let mut charts = Vec::new();
     for reference in references {
         let difficulty = reference.get("difficulty").and_then(Value::as_str)
             .ok_or_else(|| "Chart reference has no difficulty".to_string())?;
         let relative = reference.get("chartFile").and_then(Value::as_str)
             .ok_or_else(|| "Chart reference has no chartFile".to_string())?;
         let relative = safe_relative_chart_path(relative)?;
-        let chart_text = fs::read_to_string(root.join(relative))
+        let chart_text = fs::read_to_string(root.join(&relative))
             .map_err(|error| format!("Unable to read {difficulty} chart: {error}"))?;
-        let chart = serde_json::from_str(&chart_text)
-            .map_err(|error| format!("Invalid {difficulty} chart: {error}"))?;
-        charts.insert(difficulty.to_string(), chart);
+        charts.push(json!({
+            "difficulty": difficulty,
+            "relativePath": relative.to_string_lossy(),
+            "text": chart_text,
+        }));
     }
-    Ok(json!({ "manifest": manifest, "charts": charts }))
+    Ok(json!({ "manifestJson": manifest_text, "charts": charts }))
+}
+
+#[tauri::command]
+fn read_native_chart(path: String) -> Result<String, String> {
+    let source = Path::new(&path).canonicalize().map_err(|error| error.to_string())?;
+    if !source.is_file() {
+        return Err("Native chart path is not a file".into());
+    }
+    let extension = source.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    if extension != "spc" && extension != "txt" {
+        return Err("Only UTF-8 .spc/.txt native chart text is supported; hashed sam containers are unsupported".into());
+    }
+    let metadata = fs::metadata(&source).map_err(|error| error.to_string())?;
+    if metadata.len() > 16 * 1024 * 1024 {
+        return Err("Native chart text exceeds the 16 MiB safety limit".into());
+    }
+    fs::read_to_string(source)
+        .map_err(|error| format!("Native chart must be UTF-8 text; hashed sam containers are unsupported: {error}"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -253,7 +268,8 @@ pub fn run() {
             save_project,
             load_project,
             read_creator_asset,
-            read_project_asset
+            read_project_asset,
+            read_native_chart
         ])
         .run(tauri::generate_context!())
         .expect("error while running In Falsus Chart Studio");
@@ -266,40 +282,42 @@ mod tests {
 
     #[test]
     fn rejects_traversal_in_chart_paths() {
-        assert!(safe_relative_chart_path("charts/forbidden.ifchart.json").is_ok());
+        assert!(safe_relative_chart_path("forbidden.spc").is_ok());
         assert!(safe_relative_chart_path("../outside.json").is_err());
-        assert!(safe_relative_chart_path("assets/chart.json").is_err());
-        assert!(safe_relative_asset_path("assets/song.ogg").is_ok());
+        assert!(safe_relative_chart_path("charts/forbidden.spc").is_err());
+        assert!(safe_relative_chart_path("forbidden.ifchart.json").is_err());
+        assert!(safe_relative_asset_path("song.ogg").is_ok());
+        assert!(safe_relative_asset_path("assets/song.ogg").is_err());
         assert!(safe_relative_asset_path("charts/song.ogg").is_err());
-        assert!(safe_relative_asset_path("assets/../song.ogg").is_err());
+        assert!(safe_relative_asset_path("../song.ogg").is_err());
         assert!(rejects_game_install(Path::new(
             r"D:\SteamLibrary\steamapps\common\In Falsus Demo\asset.ogg"
         )).is_err());
     }
 
     #[test]
-    fn atomically_saves_json_and_creator_assets() {
+    fn atomically_saves_native_text_and_creator_assets() {
         let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("infalsus-editor-test-{suffix}"));
         let source = std::env::temp_dir().join(format!("infalsus-editor-source-{suffix}.ogg"));
         fs::write(&source, b"synthetic creator audio").unwrap();
         let payload = SavePayload {
             project_dir: root.to_string_lossy().into_owned(),
-            manifest_json: r#"{"schemaVersion":1,"charts":[]}"#.into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[]}"#.into(),
             charts: vec![ChartPayload {
-                relative_path: "charts/minimal.ifchart.json".into(),
-                json: r#"{"schemaVersion":1}"#.into(),
+                relative_path: "minimal.spc".into(),
+                text: "chart(170,4)\ntap(100,1,1)\n".into(),
             }],
             assets: vec![AssetPayload {
                 source_path: source.to_string_lossy().into_owned(),
-                relative_path: "assets/song.ogg".into(),
+                relative_path: "song.ogg".into(),
             }],
         };
 
         save_project(payload).unwrap();
-        assert_eq!(fs::read(root.join("assets/song.ogg")).unwrap(), b"synthetic creator audio");
+        assert_eq!(fs::read(root.join("song.ogg")).unwrap(), b"synthetic creator audio");
         assert!(root.join("project.ifproj.json").is_file());
-        assert!(root.join("charts/minimal.ifchart.json").is_file());
+        assert_eq!(fs::read_to_string(root.join("minimal.spc")).unwrap(), "chart(170,4)\ntap(100,1,1)\n");
 
         fs::remove_file(source).unwrap();
         fs::remove_dir_all(root).unwrap();
@@ -309,30 +327,49 @@ mod tests {
     fn removes_only_chart_files_dropped_from_the_manifest() {
         let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("infalsus-editor-cleanup-{suffix}"));
-        fs::create_dir_all(root.join("charts")).unwrap();
+        fs::create_dir_all(&root).unwrap();
         fs::write(
             root.join("project.ifproj.json"),
-            r#"{"schemaVersion":1,"charts":[{"difficulty":"minimal","chartFile":"charts/minimal.ifchart.json"},{"difficulty":"forbidden","chartFile":"charts/forbidden.ifchart.json"}]}"#,
+            r#"{"schemaVersion":2,"charts":[{"difficulty":"minimal","chartFile":"minimal.spc"},{"difficulty":"forbidden","chartFile":"forbidden.spc"}]}"#,
         ).unwrap();
-        fs::write(root.join("charts/minimal.ifchart.json"), b"old minimal").unwrap();
-        fs::write(root.join("charts/forbidden.ifchart.json"), b"old forbidden").unwrap();
-        fs::write(root.join("charts/creator-notes.txt"), b"keep me").unwrap();
+        fs::write(root.join("minimal.spc"), b"old minimal").unwrap();
+        fs::write(root.join("forbidden.spc"), b"old forbidden").unwrap();
+        fs::write(root.join("creator-notes.txt"), b"keep me").unwrap();
 
         let payload = SavePayload {
             project_dir: root.to_string_lossy().into_owned(),
-            manifest_json: r#"{"schemaVersion":1,"charts":[{"difficulty":"minimal","chartFile":"charts/minimal.ifchart.json"}]}"#.into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[{"difficulty":"minimal","chartFile":"minimal.spc"}]}"#.into(),
             charts: vec![ChartPayload {
-                relative_path: "charts/minimal.ifchart.json".into(),
-                json: r#"{"schemaVersion":1,"difficulty":"minimal"}"#.into(),
+                relative_path: "minimal.spc".into(),
+                text: "chart(170,4)\n".into(),
             }],
             assets: vec![],
         };
 
         let result = save_project(payload).unwrap();
         assert!(result.warnings.is_empty());
-        assert!(root.join("charts/minimal.ifchart.json").is_file());
-        assert!(!root.join("charts/forbidden.ifchart.json").exists());
-        assert!(root.join("charts/creator-notes.txt").is_file());
+        assert!(root.join("minimal.spc").is_file());
+        assert!(!root.join("forbidden.spc").exists());
+        assert!(root.join("creator-notes.txt").is_file());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn loads_native_text_and_manifest_from_one_directory() {
+        let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("infalsus-editor-load-{suffix}"));
+        fs::create_dir_all(&root).unwrap();
+        let manifest = r#"{"schemaVersion":2,"charts":[{"difficulty":"minimal","chartFile":"minimal.spc"}]}"#;
+        let chart_text = "chart(170,0.5)\nunknown(1)\n";
+        fs::write(root.join("project.ifproj.json"), manifest).unwrap();
+        fs::write(root.join("minimal.spc"), chart_text).unwrap();
+
+        let loaded = load_project(root.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(loaded["manifestJson"], manifest);
+        assert_eq!(loaded["charts"][0]["difficulty"], "minimal");
+        assert_eq!(loaded["charts"][0]["relativePath"], "minimal.spc");
+        assert_eq!(loaded["charts"][0]["text"], chart_text);
 
         fs::remove_dir_all(root).unwrap();
     }

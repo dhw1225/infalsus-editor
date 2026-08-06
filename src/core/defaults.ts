@@ -27,16 +27,20 @@ export function createId(): string {
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+export function titleFromNativeFileName(fileName: string): string {
+  const baseName = fileName.split(/[\\/]/).at(-1) ?? fileName;
+  return baseName.replace(/\.(?:spc|txt)$/i, "") || "Untitled chart";
+}
+
 export function createEmptyChart(difficulty: Difficulty, bpm = 170, level = ""): ChartV1 {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     chartId: createId(),
     difficulty,
     level,
     baseTiming: {
       bpmMicro: Math.round(bpm * 1_000_000),
-      meterNumerator: 4,
-      meterDenominator: 4,
+      beats: rational(4),
       offsetUs: 0,
     },
     events: [],
@@ -51,7 +55,7 @@ export function createEmptyProject(
 ): ProjectBundleV1 {
   const now = new Date().toISOString();
   const manifest: ProjectManifestV1 = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     projectId: createId(),
     metadata: {
       title,
@@ -62,7 +66,12 @@ export function createEmptyProject(
       updatedAt: now,
     },
     assets: {},
-    charts: [{ difficulty, chartFile: `charts/${difficulty}.ifchart.json` }],
+    charts: [{
+      difficulty,
+      chartFile: `${difficulty}.spc`,
+      level,
+      editorExtensions: { offsetUs: 0, laneVisibility: [] },
+    }],
   };
   return {
     manifest,
@@ -94,8 +103,8 @@ export function createDemoProject(): ProjectBundleV1 {
         endUs: 5_500_000,
         start: { center: rational(1, 3), width: rational(1, 4) },
         end: { center: rational(2, 3), width: rational(2, 5) },
-        centerEasing: "ease-in",
-        widthEasing: "ease-out",
+        leftEasing: "ease-in",
+        rightEasing: "ease-out",
       }],
     },
   ];

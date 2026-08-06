@@ -1,12 +1,20 @@
 import { z } from "zod";
 import { migrateProjectBundle } from "./migrations";
-import type { ProjectBundleV1 } from "./types";
+import type { ProjectBundleV1, ProjectManifestV2 } from "./types";
 
 const safeInteger = z.number().int().safe();
 const uuidLike = z.string().min(1);
+const siblingFileName = z.string().min(1).refine(
+  (value) => !/[\\/]/.test(value) && value !== "." && value !== "..",
+  { message: "File paths must refer to a direct child of the project directory" },
+);
+const siblingChartFileName = siblingFileName.regex(/\.spc$/i, "Chart files must use the .spc extension");
 const rationalSchema = z.object({
   numerator: safeInteger,
   denominator: safeInteger.positive(),
+});
+const positiveRationalSchema = rationalSchema.extend({
+  numerator: safeInteger.positive(),
 });
 
 const fieldPointSchema = z.object({
@@ -47,8 +55,8 @@ const fieldSegmentSchema = z.object({
   endUs: safeInteger,
   start: fieldPointSchema,
   end: fieldPointSchema,
-  centerEasing: z.enum(["linear", "ease-in", "ease-out"]),
-  widthEasing: z.enum(["linear", "ease-in", "ease-out"]),
+  leftEasing: z.enum(["linear", "ease-in", "ease-out"]),
+  rightEasing: z.enum(["linear", "ease-in", "ease-out"]),
 });
 
 const fieldSchema = z.object({
@@ -70,16 +78,14 @@ const tempoSchema = z.object({
   type: z.literal("tempo"),
   timeUs: safeInteger,
   bpmMicro: safeInteger.positive(),
-  meterNumerator: safeInteger.positive(),
-  meterDenominator: safeInteger.positive(),
-  phaseMode: z.enum(["reset", "continue"]),
+  beats: positiveRationalSchema,
 });
 
 const scrollSchema = z.object({
   id: uuidLike,
   type: z.literal("scroll-speed"),
   timeUs: safeInteger,
-  multiplierMicro: safeInteger.positive({ error: "流速倍率必须大于 0" }),
+  multiplierMicro: safeInteger.positive(),
 });
 
 const laneSchema = z.object({
@@ -91,14 +97,13 @@ const laneSchema = z.object({
 });
 
 const chartSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   chartId: uuidLike,
   difficulty: z.enum(["minimal", "evolved", "ultimate", "forbidden"]),
   level: z.string(),
   baseTiming: z.object({
     bpmMicro: safeInteger.positive(),
-    meterNumerator: safeInteger.positive(),
-    meterDenominator: safeInteger.positive(),
+    beats: positiveRationalSchema,
     offsetUs: safeInteger,
   }),
   events: z.array(z.discriminatedUnion("type", [tempoSchema, scrollSchema, laneSchema])),
@@ -110,7 +115,7 @@ const chartSchema = z.object({
 });
 
 export const projectManifestSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   projectId: uuidLike,
   metadata: z.object({
     title: z.string(),
@@ -121,21 +126,30 @@ export const projectManifestSchema = z.object({
     updatedAt: z.string(),
   }),
   assets: z.object({
-    audio: z.string().optional(),
-    jacket: z.string().optional(),
+    audio: siblingFileName.optional(),
+    jacket: siblingFileName.optional(),
   }),
   charts: z.array(z.object({
     difficulty: z.enum(["minimal", "evolved", "ultimate", "forbidden"]),
-    chartFile: z.string().min(1),
+    chartFile: siblingChartFileName,
+    level: z.string(),
+    editorExtensions: z.object({
+      offsetUs: safeInteger,
+      laneVisibility: z.array(z.object({
+        timeUs: safeInteger,
+        lane: safeInteger,
+        enabled: z.boolean(),
+      })),
+    }).optional(),
   })).min(1).max(4),
 });
 
 const projectChartsSchema = z.object({
-  minimal: chartSchema,
-  evolved: chartSchema,
-  ultimate: chartSchema,
-  forbidden: chartSchema,
-}).partial().strict();
+  minimal: chartSchema.optional(),
+  evolved: chartSchema.optional(),
+  ultimate: chartSchema.optional(),
+  forbidden: chartSchema.optional(),
+}).strict();
 
 export const projectBundleSchema = z.object({
   manifest: projectManifestSchema,
@@ -148,14 +162,14 @@ export const projectBundleSchema = z.object({
       context.addIssue({
         code: "custom",
         path: ["manifest", "charts", index, "difficulty"],
-        message: `难度 ${reference.difficulty} 被重复引用`,
+        message: `Duplicate chart reference for ${reference.difficulty}`,
       });
     }
     if (paths.has(reference.chartFile)) {
       context.addIssue({
         code: "custom",
         path: ["manifest", "charts", index, "chartFile"],
-        message: `谱面文件 ${reference.chartFile} 被重复引用`,
+        message: `Duplicate chart path ${reference.chartFile}`,
       });
     }
     referenced.add(reference.difficulty);
@@ -169,14 +183,22 @@ export const projectBundleSchema = z.object({
       context.addIssue({
         code: "custom",
         path: ["charts", difficulty],
-        message: `谱面 ${difficulty} 未在 manifest 中引用`,
+        message: `Manifest references no chart for ${difficulty}`,
       });
     }
     if (chart && chart.difficulty !== difficulty) {
       context.addIssue({
         code: "custom",
         path: ["charts", difficulty, "difficulty"],
-        message: `谱面 difficulty 必须与键 ${difficulty} 一致`,
+        message: `Chart difficulty must match its map key ${difficulty}`,
+      });
+    }
+    const reference = bundle.manifest.charts.find((item) => item.difficulty === difficulty);
+    if (chart && reference && chart.level !== reference.level) {
+      context.addIssue({
+        code: "custom",
+        path: ["charts", difficulty, "level"],
+        message: `Chart level must match the manifest for ${difficulty}`,
       });
     }
   }
@@ -185,14 +207,41 @@ export const projectBundleSchema = z.object({
       context.addIssue({
         code: "custom",
         path: ["charts", difficulty],
-        message: `manifest 引用了缺失的谱面 ${difficulty}`,
+        message: `Manifest references a missing chart ${difficulty}`,
       });
     }
   }
 });
 
+const portableChartsSchema = z.object({
+  minimal: z.string().optional(),
+  evolved: z.string().optional(),
+  ultimate: z.string().optional(),
+  forbidden: z.string().optional(),
+}).strict();
+
+/** Browser-transfer format: a v2 manifest plus native chart source text. */
+export const portableProjectSchema = z.object({
+  schemaVersion: z.literal(2),
+  format: z.literal("infalsus-portable-v2"),
+  manifest: projectManifestSchema,
+  charts: portableChartsSchema,
+}).superRefine((project, context) => {
+  if (Object.values(project.charts).every((source) => source === undefined)) {
+    context.addIssue({
+      code: "custom",
+      path: ["charts"],
+      message: "Portable project must contain at least one native chart source",
+    });
+  }
+});
+
 export function parseProjectBundle(input: unknown): ProjectBundleV1 {
   return projectBundleSchema.parse(migrateProjectBundle(input)) as ProjectBundleV1;
+}
+
+export function parseProjectManifest(input: unknown): ProjectManifestV2 {
+  return projectManifestSchema.parse(input) as ProjectManifestV2;
 }
 
 export function stringifyProjectBundle(bundle: ProjectBundleV1): string {

@@ -1,14 +1,14 @@
-# Testing baseline
+# 测试基线
 
-The first implementation uses three verification layers:
+验证分为三层：
 
-- Vitest covers deterministic musical/visual timing, repeated adjacent-grid movement, finite-depth floor/side/SKY projection and inversion, legal note translation and fixed-opposite-edge resizing, rational values, native sampling thresholds, hit-sound asset fallback and event mapping, rolling schedule cursors, persistent-loop scheduling, device preference fallback, Field interpolation/ranges, JSON validation boundaries, synthetic SPC round trips, and coalesced undo/redo gestures.
-- Playwright covers the Chromium creator workflow entirely in the perspective editor: startup focus/menu interaction, audio timeline visibility, endpoint clamping and paused scrubbing, centre/left-side/right-side/SKY placement, mouse and keyboard note movement, repeated Down movement, unsnapped continuous nudging, Field/Flick edge handles, right-click force placement, synchronized durations, independent Field joins, identical hit-sound scheduling with and without synthetic WAV audio, persisted volume and mute, difficulty operations, portable reopen, and a synthetic gameplay-visual screenshot.
-- Cargo tests enforce project-path containment in the privileged persistence layer.
+- Vitest 覆盖 v2 schema、native 文本解析/导出、tap width/key 映射、`beats=0.5/3/4/7`、左右 Field 边界缓动、分组 Field、未知/非法行警告、便携工程往返和 manifest 扩展往返；同时覆盖时间、视觉、采样、命中音效、撤销/重做等核心逻辑。
+- Playwright 使用仓库内合成 `.spc` 文本测试欢迎页导入、难度/定数选择、Tap/Hold/Flick/Field/BPM/Track 显示，以及便携工程保存与重新导入。测试不读取用户下载的 chart 示例，也不使用游戏安装文件。
+- Cargo 测试验证 `.spc` 明文原子保存/加载、路径遍历防护、工程目录约束和原生文本读取边界。
 
-No official chart, audio, image, assembly, or extracted asset is used as a fixture. SPC tests are generated from short synthetic strings.
+不使用官方谱面、音频、图片、程序集、shader、字体或解包资源作为 fixture。用户提供的真实 `chart.txt` 只用于研究，不复制进仓库。
 
-## Commands
+## 命令
 
 ```powershell
 pnpm test
@@ -17,8 +17,4 @@ pnpm test:e2e
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-The performance acceptance fixture uses 10,000 indexed note records. The production canvas and waveform worker are connected to the optimized paths; a 1920×1080, 60 FPS GPU timing harness remains to be automated.
-
-## Current result
-
-As of 2026-08-06, the automated suite contains 61 TypeScript tests, 3 Rust tests, and five Playwright tests. The project tests cover selected-difficulty consistency, free-form constants, difficulty history, safe stale-chart cleanup, game-style visual distance integration, positive scroll-speed enforcement, finite floor/side/SKY projection, legal gesture bounds and single-entry undo, repeated previous-subdivision movement, bounded mirrored Flick geometry, fractional BPM-aware duration conversion without floating-point display tails, independent Field joins, hit-sound asset loading/mapping/scheduling, device volume persistence, timeline display clamping, and complete Field ranges. The 10,000-note fixture verifies indexed visible-range correctness; a repeatable GPU frame-time harness is still a milestone 1E refinement.
+当前环境已用绝对路径工具链验证 `pnpm test`（59 个测试）、`pnpm build`、Playwright（7 个 Chromium 流程）和 Cargo（4 个测试）。GPU 性能基准仍是后续工作。

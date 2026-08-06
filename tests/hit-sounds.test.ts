@@ -30,8 +30,8 @@ describe("hit-sound event mapping", () => {
           endUs: 500_000,
           start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
           end: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
-          centerEasing: "linear",
-          widthEasing: "linear",
+          leftEasing: "linear",
+          rightEasing: "linear",
         }],
       },
     );

@@ -159,8 +159,8 @@ describe("双层透视几何", () => {
           endUs: 3_000_000,
           start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
           end: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
-          centerEasing: "linear",
-          widthEasing: "linear",
+          leftEasing: "linear",
+          rightEasing: "linear",
         },
         {
           id: "early",
@@ -168,8 +168,8 @@ describe("双层透视几何", () => {
           endUs: 1_000_000,
           start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
           end: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
-          centerEasing: "linear",
-          widthEasing: "linear",
+          leftEasing: "linear",
+          rightEasing: "linear",
         },
       ],
     };

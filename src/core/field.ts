@@ -1,4 +1,4 @@
-import { rationalToNumber } from "./rational";
+import { rationalFromFloat, rationalToNumber } from "./rational";
 import type { Easing, FieldPoint, FieldSegment } from "./types";
 
 export const FIELD_BOUNDARY_TOLERANCE = 0.02;
@@ -20,21 +20,15 @@ export function applyEasing(easing: Easing, progress: number): number {
 export function fieldPointAt(segment: FieldSegment, timeUs: number): FieldPoint {
   const durationUs = Math.max(1, segment.endUs - segment.startUs);
   const progress = (timeUs - segment.startUs) / durationUs;
-  const centerT = applyEasing(segment.centerEasing, progress);
-  const widthT = applyEasing(segment.widthEasing, progress);
-  const startCenter = rationalToNumber(segment.start.center);
-  const endCenter = rationalToNumber(segment.end.center);
-  const startWidth = rationalToNumber(segment.start.width);
-  const endWidth = rationalToNumber(segment.end.width);
+  const startLeft = rationalToNumber(segment.start.center) - rationalToNumber(segment.start.width) / 2;
+  const startRight = rationalToNumber(segment.start.center) + rationalToNumber(segment.start.width) / 2;
+  const endLeft = rationalToNumber(segment.end.center) - rationalToNumber(segment.end.width) / 2;
+  const endRight = rationalToNumber(segment.end.center) + rationalToNumber(segment.end.width) / 2;
+  const left = startLeft + (endLeft - startLeft) * applyEasing(segment.leftEasing, progress);
+  const right = startRight + (endRight - startRight) * applyEasing(segment.rightEasing, progress);
   return {
-    center: {
-      numerator: Math.round((startCenter + (endCenter - startCenter) * centerT) * 1_000_000),
-      denominator: 1_000_000,
-    },
-    width: {
-      numerator: Math.round((startWidth + (endWidth - startWidth) * widthT) * 1_000_000),
-      denominator: 1_000_000,
-    },
+    center: rationalFromFloat((left + right) / 2),
+    width: rationalFromFloat(right - left),
   };
 }
 
@@ -43,11 +37,17 @@ export function fieldBoundsAt(
   timeUs: number,
   withTolerance = false,
 ): { left: number; right: number } {
-  const point = fieldPointAt(segment, timeUs);
-  const center = rationalToNumber(point.center);
-  const halfWidth = rationalToNumber(point.width) / 2;
+  const durationUs = Math.max(1, segment.endUs - segment.startUs);
+  const progress = (timeUs - segment.startUs) / durationUs;
+  const startLeft = rationalToNumber(segment.start.center) - rationalToNumber(segment.start.width) / 2;
+  const startRight = rationalToNumber(segment.start.center) + rationalToNumber(segment.start.width) / 2;
+  const endLeft = rationalToNumber(segment.end.center) - rationalToNumber(segment.end.width) / 2;
+  const endRight = rationalToNumber(segment.end.center) + rationalToNumber(segment.end.width) / 2;
   const tolerance = withTolerance ? FIELD_BOUNDARY_TOLERANCE : 0;
-  return { left: center - halfWidth - tolerance, right: center + halfWidth + tolerance };
+  return {
+    left: startLeft + (endLeft - startLeft) * applyEasing(segment.leftEasing, progress) - tolerance,
+    right: startRight + (endRight - startRight) * applyEasing(segment.rightEasing, progress) + tolerance,
+  };
 }
 
 export interface FieldSafetyState {
@@ -89,4 +89,3 @@ export function updateFieldSafety(
   forced = FIELD_FORCED_MISS_US;
   return { remainingSafeUs: 0, remainingForcedMissUs: forced, broken: true };
 }
-

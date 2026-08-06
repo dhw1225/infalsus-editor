@@ -87,15 +87,13 @@ export class TimingMap {
     return bpm;
   }
 
-  meterAt(timeUs: number): { numerator: number; denominator: number } {
-    let numerator = this.base.meterNumerator;
-    let denominator = this.base.meterDenominator;
+  barBeatsAt(timeUs: number): Rational {
+    let beats = this.base.beats;
     for (const event of this.tempoEvents) {
       if (event.timeUs > timeUs) break;
-      numerator = event.meterNumerator;
-      denominator = event.meterDenominator;
+      beats = event.beats;
     }
-    return { numerator, denominator };
+    return beats;
   }
 
   private integrateForward(startUs: number, endUs: number): number {
@@ -205,12 +203,13 @@ export class TimingMap {
     for (let tick = first; tick <= last; tick += 1) {
       const beat = tick / subdivisionsPerBeat;
       const timeUs = this.timeAtBeat(beat);
-      const meter = this.meterAt(timeUs);
-      const beatInBar = ((Math.round(beat) % meter.numerator) + meter.numerator) % meter.numerator;
+      const barBeats = rationalToNumber(this.barBeatsAt(timeUs));
+      const barPosition = beat / barBeats;
       lines.push({
         timeUs,
         beat,
-        major: Number.isInteger(beat) && beatInBar === 0,
+        major: Number.isFinite(barPosition)
+          && Math.abs(barPosition - Math.round(barPosition)) < 1e-6,
       });
     }
     return lines;

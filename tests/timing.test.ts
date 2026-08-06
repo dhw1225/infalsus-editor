@@ -14,9 +14,7 @@ describe("TimingMap", () => {
       type: "tempo",
       timeUs: 1_000_000,
       bpmMicro: 60_000_000,
-      meterNumerator: 3,
-      meterDenominator: 4,
-      phaseMode: "continue",
+      beats: { numerator: 3, denominator: 1 },
     });
     const timing = new TimingMap(chart);
 
@@ -63,9 +61,7 @@ describe("TimingMap", () => {
       type: "tempo",
       timeUs: 1_000_000,
       bpmMicro: 60_000_000,
-      meterNumerator: 4,
-      meterDenominator: 4,
-      phaseMode: "continue",
+      beats: { numerator: 4, denominator: 1 },
     });
     const timing = new TimingMap(chart);
 

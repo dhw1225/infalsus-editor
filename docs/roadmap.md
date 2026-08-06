@@ -7,9 +7,9 @@ See `implementation-status.md` for the exact delivered/deferred boundary of the 
 1. Project shell, audio transport, perspective tempo grid, snap, save/load, undo/redo.
 2. Ground Tap and Hold with lane span editing and sampling markers.
 3. Left/right Flick with normalized position and width.
-4. Segmented Field groups with independent centre/width easing.
+4. Segmented Field groups with independent left/right boundary easing.
 5. Autosave recovery, validation, keyboard shortcuts, performance pass, Windows packaging.
-6. Experimental SPC conversion and a compatibility report based only on synthetic fixtures.
+6. Native `.spc` text storage/import, v2 portable envelope, compatibility warnings, and a report based only on synthetic fixtures.
 
 Done means a creator can import their own audio, chart every supported note/control type directly in the perspective view, preview at different playback and chart speeds, save/reopen without semantic loss, and see actionable validation warnings.
 

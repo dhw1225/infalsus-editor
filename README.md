@@ -1,44 +1,52 @@
 # In Falsus Chart Studio
 
-An unofficial, local-first Windows chart editor inspired by the keyboard-and-mouse play style of **In Falsus**. The editor uses an original visual skin and a documented, versioned JSON project format. It does not contain or redistribute game assets.
+一个非官方、本地优先的 Windows 社区制谱器。项目使用原创界面与合成测试数据。
 
-## Current milestone
+## 当前里程碑
 
-The repository implements the first authoring milestone:
+- Tauri 2 / React 19 / TypeScript / Vite / PixiJS 8 编辑器；
+- 原生谱面文本 `<difficulty>.spc` 与创作者音频都和 `project.ifproj.json` 放在用户选定的同一工程目录，manifest 保存曲名、难度、定数、资源和编辑器扩展；
+- 欢迎页可导入明文 `.spc/.txt`，选择难度与定数后创建独立新工程；
+- Tap、Hold、Flick、分段 Field、BPM、Track、撤销/重做、自动保存和浏览器便携工程；
+- 原生 `beats` 以精确 Rational 保存，Field 使用左右边界独立缓动；
+- 对未知或无法表达的原生行保留原文并显示警告。
 
-- projects with one to four creator-selected difficulties, atomic desktop saves, and browser-portable fallback exports;
-- BPM-aware snapping, audio transport, and a single interactive perspective track with game-style session speed;
-- Tap, Hold, left/right Flick, and segmented Field authoring directly on separated ground/sky perspective planes;
-- hold/field sampling previews, difficulty validation, undo/redo, autosave recovery;
-- an isolated experimental `.spc` parser/exporter using synthetic fixtures only.
+## 开发
 
-Gameplay scoring and exact input simulation are deliberately deferred to the second milestone.
-
-## Development
-
-Requirements for the web/core workflow are Node.js 22+ and pnpm. Tauri desktop builds additionally require the current stable Rust toolchain, WebView2, and the Microsoft C++ build tools.
-
-The reference workstation is verified with Node.js 24.19.0 LTS, pnpm 11.16.0, and Rust/Cargo 1.97.1 stable.
+需要 Node.js 22+ 和 pnpm。桌面构建还需要稳定版 Rust、WebView2 与 Microsoft C++ build tools。
 
 ```powershell
 pnpm install
 pnpm test
+pnpm build
 pnpm dev
 ```
 
-For a desktop build:
+桌面开发与打包：
 
 ```powershell
 pnpm tauri dev
 pnpm tauri build
 ```
 
-`pnpm tauri build` produces the standalone executable plus NSIS and MSI bundles under `src-tauri/target/release/` (the build directory is intentionally ignored by version control).
+## 项目格式
 
-## Project format
+工程目录结构：
 
-A shareable project is a normal directory containing `project.ifproj.json`, one to four selected `charts/*.ifchart.json` files, and creator-provided files under `assets/`. Each chart stores its difficulty and a free-form, optional level/constant label. Desktop imports copy creator audio into that directory through a restricted Rust command; reads and writes inside the game installation are rejected. See `docs/chart-format.md` for the normative schema.
+```text
+project-folder/
+├── project.ifproj.json
+├── minimal.spc
+├── ultimate.spc
+└── creator-audio.ogg
+```
 
-## Disclaimer
+`project.ifproj.json` 是 v2 manifest。原生 `.spc` 没有曲名、难度、定数或音频引用，这些信息由 manifest 或导入对话框提供。桌面保存会在选定目录同级原子写入谱面，并把创作者音频复制到同一目录；浏览器便携工程是包含 manifest 与原生谱面文本的 `infalsus-portable-v2` JSON envelope。旧 JSON 谱面格式不迁移。
 
-This is an independent community tool. It is not affiliated with or endorsed by lowiro or the developers of In Falsus. Users are responsible for the rights to music and artwork they import. No open-source licence has been selected yet.
+原生文本的主要命令为 `chart(bpm,beats)`、`bpm(timeMs,bpm,beats)`、`track(timeMs,multiplier)`、`tap(timeMs,width,key)`、`hold(timeMs,key,width,lengthMs)`、`flick(...)` 和 `skyarea(...)`。时间以毫秒读写，内部持久化为整数微秒；`beats` 支持 `0.5` 等非整数十进制。
+
+规范细节见 [`docs/chart-format.md`](docs/chart-format.md) 与 [`docs/spc-compatibility.md`](docs/spc-compatibility.md)。
+
+## 声明
+
+这是独立的社区工具，与 lowiro 或 In Falsus 开发者无隶属、授权或背书关系。用户应自行确认导入音乐与图片的使用权。

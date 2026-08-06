@@ -13,6 +13,10 @@ The game directory was inspected read-only. No game files are stored in this rep
 
 | Finding | Confidence | Basis |
 |---|---|---|
+| Player-provided native grammar uses `tap(time,width,key)` and `hold(time,key,width,length)` | Community corroborated | `grammar.txt` and synthetic edge-case fixtures; the non-equal tap width/key mapping is covered by tests |
+| Player-provided native grammar uses decimal `chart/bpm` beats, including non-integer values | Community corroborated; runtime meaning unverified | `grammar.txt` and the supplied chart sample; exact game phase semantics remain open |
+| Native `skyarea` shape_l/shape_r represent left/right boundary easing | Community corroborated; runtime meaning unverified | `grammar.txt` names both shapes and the sample contains asymmetric pairs; editor interpolation follows this mapping |
+| The installed Demo contains hashed `sam` files but no plaintext chart fixture was found | Locally confirmed | Read-only directory inspection; no container was copied or unpacked |
 | Six ground lanes; side lanes are 0 and 5 | Locally confirmed | Parser plane mapping and six keyboard input slots |
 | Tap/Hold use start lane plus span, not an end-lane index | Locally confirmed | Parser and logical lane range calculation |
 | Any covered key sustains a spanning Hold | Locally confirmed + community corroborated | Input loop ORs covered lanes; community gameplay guide |

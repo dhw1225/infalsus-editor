@@ -1,48 +1,93 @@
-# Project and chart format v1
+# 项目与谱面格式 v2
 
-## Layout
+## 目录布局
 
 ```text
 project-folder/
 ├── project.ifproj.json
-├── charts/
-│   ├── minimal.ifchart.json      (if selected)
-│   └── ultimate.ifchart.json     (if selected)
-└── assets/
-    ├── creator-audio.ogg
-    └── creator-jacket.png
+├── minimal.spc
+├── ultimate.spc
+└── creator-audio.ogg
 ```
 
-All paths in the manifest are relative to the project directory. Paths containing traversal components are invalid. The desktop application refuses to save inside the researched game installation.
+路径相对于工程目录，必须是直接子文件，不能包含 `..` 或绝对路径。桌面端会把谱面文本和创作者资源都写到 manifest 所在的工程目录。游戏安装目录是只读研究输入，保存目标会被拒绝落在那里。
 
-## Numeric rules
-
-- `timeUs`, durations, IDs derived from native timestamps, BPM fixed point, and scroll fixed point are safe JSON integers.
-- `bpmMicro` stores BPM multiplied by 1,000,000.
-- `multiplierMicro` stores a strictly positive scroll multiplier multiplied by 1,000,000. Zero and negative multipliers are invalid.
-- Sky positions are reduced rational objects: `{ "numerator": 1, "denominator": 3 }`.
-- The visible sky interval is `[0, 1]`. A note is valid when `center ± width / 2` remains inside it.
-- Beat-based duration entry is an editor view over integer microseconds. Beat counts are not persisted, and later BPM edits do not retime existing Hold or Field data.
+当前只读取 schema v2；没有旧 JSON 谱面迁移路径。自动保存使用独立的 v2 key。
 
 ## Manifest
 
-`ProjectManifestV1` contains `schemaVersion`, a stable project UUID, metadata, creator-owned asset references, and one unique chart reference for every selected difficulty. A project must contain at least one chart and may contain at most one of each difficulty. Manifest timestamps use ISO 8601 strings.
+`project.ifproj.json` 保存工程元数据和每个难度的引用：
 
-## Chart
+```json
+{
+  "schemaVersion": 2,
+  "projectId": "...",
+  "metadata": {
+    "title": "曲名",
+    "artist": "",
+    "charter": "",
+    "illustrator": "",
+    "createdAt": "2026-08-07T00:00:00.000Z",
+    "updatedAt": "2026-08-07T00:00:00.000Z"
+  },
+  "assets": {},
+  "charts": [{
+    "difficulty": "ultimate",
+    "chartFile": "ultimate.spc",
+    "level": "10+",
+    "editorExtensions": {
+      "offsetUs": 0,
+      "laneVisibility": []
+    }
+  }]
+}
+```
 
-`ChartV1` contains:
+`level` 是自由文本，可以为空。`editorExtensions.offsetUs` 和 `laneVisibility` 是原生文本没有表达能力的编辑器数据；它们留在 manifest，不写入 `.spc`。保存时会报告兼容性警告。
 
-- `difficulty`: `minimal`, `evolved`, `ultimate`, or `forbidden`;
-- `level`: a free-form constant label which may be empty;
-- `baseTiming`: fixed-point BPM, meter, and the chart time corresponding to beat zero;
-- `events`: tempo, scroll-speed, and lane-visibility events;
-- `notes`: the discriminated `tap`, `hold`, `flick`, and `field` union;
-- optional `native`: unsupported SPC source lines and adapter version information.
+## 原生谱面文本
 
-Ground notes store `laneStart` plus `laneSpan`. Side lanes 0 and 5 have span 1. A Field is a group containing ordered segments; editor-authored chains stay time-contiguous, while each segment owns start/end centre and width plus independent easing modes, including independent geometry on both sides of a segment join. Imported time gaps remain loss-aware validation warnings rather than being silently rewritten.
+每个 `.spc` 是 UTF-8 明文。原生文件不包含曲名、难度、定数、音频或图片引用。
 
-## Evolution
+```text
+chart(170,4)
+bpm(1000,200,0.5)
+track(1200,1.25)
+tap(1500,1,3)
+hold(2000,2,1,600)
+flick(3000,16,32,8,4)
+skyarea(4000,16,32,8,20,32,8,1,2,600,0)
+```
 
-Readers must inspect `schemaVersion` before accessing data. Unknown native text is not silently discarded, but its presence makes native export explicitly experimental.
+参数约定：
 
-During the current pre-release phase there is no persistent user dataset to migrate. Format changes rebuild fixtures and local recovery data directly unless migration is explicitly requested.
+- `chart(bpm,beats)` 保存基础 BPM 和每小节的原生 `beats`；`bpm(timeMs,bpm,beats)` 保存同样的节拍字段。十进制 `beats` 会在 TypeScript 中按十进制 token 转成精确 Rational，例如 `0.5 = 1/2`；导出时若分母无法由有限十进制表示，会警告并输出有限精度近似。
+- 原生时间单位是毫秒。内部和 manifest 扩展使用安全整数微秒；导出保留到微秒对应的 3 位毫秒小数。
+- `tap(timeMs,width,key)` 的第二个参数是宽度，第三个是起始轨道/按键；`hold(timeMs,key,width,lengthMs)` 的顺序不同，长度仍是毫秒。
+- `flick` 的位置和宽度使用共同分母；方向码 `16` 映射为左，`4` 映射为右，其他码保留并警告。
+- `skyarea` 的 `shape_l` 和 `shape_r` 分别是左、右边界缓动，而不是中心和宽度缓动。`0/1/2` 分别为 linear/ease-out/ease-in。可选 group ID 用于连接 Field 分段。
+- 缺失 group ID 的 Field 分段按相邻时间连接；导出时会按稳定遍历顺序分配确定性的非负 group ID。
+
+已知、格式错误或无法表达的行不会静默丢失：原文放入 `chart.native.unknownLines`，重新导出时追加到文件末尾并报告警告。未知行并不保证游戏接受导出的文件。
+
+## 数值与模型
+
+- 所有时间、持续时间、固定点 BPM、Track 倍率和 Rational 分子/分母均为安全整数；
+- `bpmMicro = BPM × 1,000,000`，`multiplierMicro = multiplier × 1,000,000`；
+- SKY 坐标仍以 `[0,1]` 中的 Rational 中心/宽度保存，但 Field 采样先求左、右边界，再分别使用两侧缓动，最后还原中心/宽度；
+- 轨道可见性事件和 offset 只属于编辑器扩展，不属于原生 `.spc`。
+
+## 浏览器便携工程
+
+浏览器下载一个 JSON envelope：
+
+```json
+{
+  "schemaVersion": 2,
+  "format": "infalsus-portable-v2",
+  "manifest": { "...": "同上" },
+  "charts": { "ultimate": "chart(170,4)\n...\n" }
+}
+```
+
+重新导入时，manifest 先验证，再把每个原生文本交给 TypeScript 解析。Rust/Tauri 只负责安全地读写 manifest 和文本，不解释谱面语义。

@@ -1,4 +1,5 @@
-export const SCHEMA_VERSION = 1 as const;
+export const SCHEMA_VERSION = 2 as const;
+export const NATIVE_CHART_FORMAT_VERSION = "native-v1" as const;
 export const SKY_TRACK_MIN = 0;
 export const SKY_TRACK_MAX = 1;
 
@@ -32,16 +33,34 @@ export interface ProjectMetadata {
 }
 
 export interface ProjectAssetRefs {
+  /** Direct sibling filename in the project directory. */
   audio?: string;
+  /** Direct sibling filename in the project directory. */
   jacket?: string;
 }
 
 export interface ChartReference {
   difficulty: Difficulty;
+  /** Direct sibling filename, normally `<difficulty>.spc`. */
   chartFile: string;
+  level: string;
+  editorExtensions?: ChartEditorExtensions;
 }
 
-export interface ProjectManifestV1 {
+export interface LaneVisibilityExtension {
+  timeUs: number;
+  lane: number;
+  enabled: boolean;
+}
+
+export interface ChartEditorExtensions {
+  /** Native chart text has no audio/beat-zero offset field. */
+  offsetUs: number;
+  /** Native grammar does not document lane visibility commands. */
+  laneVisibility: LaneVisibilityExtension[];
+}
+
+export interface ProjectManifestV2 {
   schemaVersion: typeof SCHEMA_VERSION;
   projectId: string;
   metadata: ProjectMetadata;
@@ -52,8 +71,8 @@ export interface ProjectManifestV1 {
 export interface BaseTiming {
   /** BPM multiplied by one million. */
   bpmMicro: number;
-  meterNumerator: number;
-  meterDenominator: number;
+  /** Native chart `beats` value, retained as an exact rational. */
+  beats: Rational;
   /** Chart time corresponding to beat zero. */
   offsetUs: number;
 }
@@ -63,10 +82,8 @@ export interface TempoEvent {
   type: "tempo";
   timeUs: number;
   bpmMicro: number;
-  meterNumerator: number;
-  meterDenominator: number;
-  /** Native v3's fourth parameter; naming remains provisional. */
-  phaseMode: "reset" | "continue";
+  /** Native chart `beats` value, retained as an exact rational. */
+  beats: Rational;
 }
 
 export interface ScrollSpeedEvent {
@@ -127,8 +144,10 @@ export interface FieldSegment {
   endUs: number;
   start: FieldPoint;
   end: FieldPoint;
-  centerEasing: Easing;
-  widthEasing: Easing;
+  /** Native skyarea shape_l easing for the left boundary. */
+  leftEasing: Easing;
+  /** Native skyarea shape_r easing for the right boundary. */
+  rightEasing: Easing;
 }
 
 export interface SkyAreaGroup extends NoteBase {
@@ -145,7 +164,7 @@ export interface NativeSpcExtensions {
   unknownLines: string[];
 }
 
-export interface ChartV1 {
+export interface ChartV2 {
   schemaVersion: typeof SCHEMA_VERSION;
   chartId: string;
   difficulty: Difficulty;
@@ -156,10 +175,19 @@ export interface ChartV1 {
   native?: NativeSpcExtensions;
 }
 
-export interface ProjectBundleV1 {
-  manifest: ProjectManifestV1;
-  charts: Partial<Record<Difficulty, ChartV1>>;
+export interface ProjectBundleV2 {
+  manifest: ProjectManifestV2;
+  charts: Partial<Record<Difficulty, ChartV2>>;
 }
+
+/**
+ * Internal aliases retained while the editor code moves from the JSON-only
+ * naming to the native-text project model. They do not enable v1 on-disk
+ * parsing; schema validation is exclusively v2.
+ */
+export type ProjectManifestV1 = ProjectManifestV2;
+export type ChartV1 = ChartV2;
+export type ProjectBundleV1 = ProjectBundleV2;
 
 export interface ValidationIssue {
   severity: "error" | "warning";

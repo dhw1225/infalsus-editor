@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   createEmptyProject,
-  createEmptyChart,
-  exportSpc,
+  exportNativeChart,
+  parseNativeChart,
+  parsePortableProject,
   parseProjectBundle,
-  parseSpc,
+  serializePortableProject,
   stringifyProjectBundle,
   validateChart,
 } from "../src/core";
 
-describe("project JSON", () => {
-  it("round-trips a selected-difficulty bundle", () => {
+describe("v2 project schema", () => {
+  it("round-trips a selected-difficulty internal bundle", () => {
     const original = createEmptyProject("ultimate", "10+", "Round trip");
     original.charts.ultimate!.notes.push({
       id: "tap",
@@ -26,95 +27,144 @@ describe("project JSON", () => {
     expect(reopened.charts.ultimate?.level).toBe("10+");
   });
 
-  it("supports multiple selected difficulties and an empty level", () => {
-    const project = createEmptyProject("minimal", "");
-    project.charts.forbidden = createEmptyChart("forbidden", 170, "任意文本");
-    project.manifest.charts.push({
-      difficulty: "forbidden",
-      chartFile: "charts/forbidden.ifchart.json",
-    });
+  it("requires v2 manifest levels and rejects future schemas", () => {
+    const future = createEmptyProject() as unknown as { manifest: { schemaVersion: number } };
+    future.manifest.schemaVersion = 3;
+    expect(() => parseProjectBundle(future)).toThrow(/newer than this editor supports/);
 
-    const reopened = parseProjectBundle(JSON.parse(stringifyProjectBundle(project)));
-    expect(reopened.charts.minimal?.level).toBe("");
-    expect(reopened.charts.forbidden?.level).toBe("任意文本");
-    expect(reopened.charts.evolved).toBeUndefined();
+    const missingLevel = createEmptyProject();
+    const reference = missingLevel.manifest.charts[0] as unknown as Record<string, unknown>;
+    delete reference.level;
+    expect(() => parseProjectBundle(missingLevel)).toThrow(/level/);
   });
 
-  it("reports the exact invalid field path through Zod", () => {
-    const broken = createEmptyProject();
-    broken.charts.minimal!.baseTiming.bpmMicro = 0;
-    expect(() => parseProjectBundle(broken)).toThrow(/bpmMicro/);
-  });
-
-  it("rejects empty, duplicate, and inconsistent chart collections", () => {
-    const empty = createEmptyProject();
-    empty.manifest.charts = [];
-    empty.charts = {};
-    expect(() => parseProjectBundle(empty)).toThrow();
-
+  it("rejects invalid chart collections and non-positive values", () => {
     const duplicate = createEmptyProject();
     duplicate.manifest.charts.push({
       difficulty: "minimal",
-      chartFile: "charts/duplicate.ifchart.json",
+      chartFile: "duplicate.spc",
+      level: "",
+      editorExtensions: { offsetUs: 0, laneVisibility: [] },
     });
-    expect(() => parseProjectBundle(duplicate)).toThrow(/重复引用/);
+    expect(() => parseProjectBundle(duplicate)).toThrow(/Duplicate chart reference/);
 
-    const mismatch = createEmptyProject();
-    mismatch.charts.minimal!.difficulty = "evolved";
-    expect(() => parseProjectBundle(mismatch)).toThrow(/必须与键/);
-  });
-
-  it("rejects future schemas before interpreting their fields", () => {
-    const future = createEmptyProject() as unknown as { manifest: { schemaVersion: number } };
-    future.manifest.schemaVersion = 2;
-    expect(() => parseProjectBundle(future)).toThrow(/newer than this editor supports/);
-  });
-
-  it("rejects non-positive scroll multipliers", () => {
     const broken = createEmptyProject();
-    broken.charts.minimal!.events.push({
+    broken.charts.minimal!.baseTiming.bpmMicro = 0;
+    expect(() => parseProjectBundle(broken)).toThrow(/bpmMicro/);
+
+    const stopped = createEmptyProject();
+    stopped.charts.minimal!.events.push({
       id: "stopped",
       type: "scroll-speed",
       timeUs: 250_000,
       multiplierMicro: 0,
     });
-    expect(() => parseProjectBundle(broken)).toThrow(/流速倍率必须大于 0/);
+    expect(() => parseProjectBundle(stopped)).toThrow(/multiplierMicro/);
   });
 });
 
-describe("experimental synthetic SPC adapter", () => {
+describe("native chart text", () => {
   const synthetic = [
-    "chart(170,4)",
-    "tap(100,1,1)",
+    "chart(170,0.5)",
+    "tap(100,2,3)",
     "hold(200,2,2,600)",
     "flick(300,1,2,1,16)",
     "skyarea(400,2,4,1,3,4,1,1,2,600,7)",
-    "bpm(1000,200,3,1)",
-    "track(1200,1.25)",
-    "lane(1400,5,0)",
+    "bpm(1000,200,3)",
+    "bpm(1200,210,4)",
+    "bpm(1400,220,7)",
+    "track(1600,1.25)",
   ].join("\n");
 
-  it("parses all supported command families", () => {
-    const { chart, warnings } = parseSpc(synthetic);
+  it("maps tap width/key and parses every supported native command", () => {
+    const { chart, warnings } = parseNativeChart(synthetic);
     expect(warnings).toEqual([]);
     expect(chart.notes.map((note) => note.type)).toEqual(["tap", "hold", "flick", "field"]);
-    expect(chart.events.map((event) => event.type)).toEqual(["tempo", "scroll-speed", "lane-visibility"]);
+    expect(chart.events.map((event) => event.type)).toEqual(["tempo", "tempo", "tempo", "scroll-speed"]);
+    expect(chart.notes[0]).toMatchObject({ laneStart: 3, laneSpan: 2 });
+    expect(chart.baseTiming.beats).toEqual({ numerator: 1, denominator: 2 });
+    expect(chart.events.filter((event) => event.type === "tempo").map((event) => event.beats)).toEqual([
+      { numerator: 3, denominator: 1 },
+      { numerator: 4, denominator: 1 },
+      { numerator: 7, denominator: 1 },
+    ]);
+    const field = chart.notes.find((note) => note.type === "field");
+    expect(field?.type === "field" && field.segments[0]).toMatchObject({
+      leftEasing: "ease-out",
+      rightEasing: "ease-in",
+    });
   });
 
-  it("exports and reparses without losing chart semantics", () => {
-    const first = parseSpc(synthetic).chart;
-    const exported = exportSpc(first);
-    const second = parseSpc(exported.text).chart;
-
+  it("exports exact decimal beats and reparses native text", () => {
+    const first = parseNativeChart(synthetic).chart;
+    const exported = exportNativeChart(first);
     expect(exported.warnings).toEqual([]);
+    expect(exported.text).toContain("chart(170,0.5)");
+    expect(exported.text).toContain("bpm(1000,200,3)");
+    expect(exported.text).toContain("bpm(1200,210,4)");
+    expect(exported.text).toContain("bpm(1400,220,7)");
+    expect(exported.text).toContain("tap(100,2,3)");
+
+    const second = parseNativeChart(exported.text).chart;
+    expect(second.baseTiming.beats).toEqual(first.baseTiming.beats);
+    expect(second.events.filter((event) => event.type === "tempo").map((event) => event.beats))
+      .toEqual(first.events.filter((event) => event.type === "tempo").map((event) => event.beats));
     expect(second.notes.map((note) => note.type)).toEqual(first.notes.map((note) => note.type));
-    expect(second.events.map((event) => event.type)).toEqual(first.events.map((event) => event.type));
-    expect(second.baseTiming.bpmMicro).toBe(first.baseTiming.bpmMicro);
   });
 
-  it("rejects zero and negative native track speeds", () => {
-    expect(() => parseSpc("chart(170,4)\ntrack(1200,0)")).toThrow(/1200 ms：0/);
-    expect(() => parseSpc("chart(170,4)\ntrack(900,-1.5)")).toThrow(/900 ms：-1.5/);
+  it("preserves unknown, malformed, and unsupported rows with warnings", () => {
+    const input = [
+      "chart(170,4)",
+      "unknown(1,2)",
+      "tap(100,not-a-number,2)",
+      "lane(120,1,0)",
+      "not a command",
+    ].join("\n");
+    const parsed = parseNativeChart(input);
+    expect(parsed.warnings).toHaveLength(4);
+    expect(parsed.chart.native?.unknownLines).toEqual([
+      "unknown(1,2)",
+      "tap(100,not-a-number,2)",
+      "lane(120,1,0)",
+      "not a command",
+    ]);
+    const exported = exportNativeChart(parsed.chart);
+    expect(exported.text).toContain("unknown(1,2)");
+    expect(exported.text).toContain("tap(100,not-a-number,2)");
+    expect(exported.warnings).toContain("4 unknown or unsupported native lines were appended unchanged");
+  });
+});
+
+describe("portable native project envelope", () => {
+  it("keeps offset and lane visibility in the manifest while excluding them from SPC", () => {
+    const project = createEmptyProject("minimal", "9", "Portable");
+    const chart = project.charts.minimal!;
+    project.manifest.assets.audio = "creator-audio.ogg";
+    chart.baseTiming.offsetUs = 12_345;
+    chart.events.push({ id: "lane", type: "lane-visibility", timeUs: 500_000, lane: 2, enabled: false });
+
+    const portable = serializePortableProject(project);
+    expect(portable.warnings).toEqual(expect.arrayContaining([
+      expect.stringContaining("offsetUs"),
+      expect.stringContaining("Lane visibility event lane"),
+    ]));
+    const envelope = JSON.parse(portable.text);
+    expect(envelope.charts.minimal).not.toContain("lane(");
+    expect(envelope.manifest.charts[0].editorExtensions).toEqual({
+      offsetUs: 12_345,
+      laneVisibility: [{ timeUs: 500_000, lane: 2, enabled: false }],
+    });
+    expect(envelope.manifest.assets.audio).toBe("creator-audio.ogg");
+
+    const reopened = parsePortableProject(envelope).bundle;
+    expect(reopened.charts.minimal?.baseTiming.offsetUs).toBe(12_345);
+    expect(reopened.charts.minimal?.events).toContainEqual({
+      id: expect.any(String),
+      type: "lane-visibility",
+      timeUs: 500_000,
+      lane: 2,
+      enabled: false,
+    });
   });
 });
 

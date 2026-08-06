@@ -16,8 +16,8 @@ const segment: FieldSegment = {
   endUs: 1_000_000,
   start: { center: { numerator: 1, denominator: 4 }, width: { numerator: 1, denominator: 5 } },
   end: { center: { numerator: 3, denominator: 4 }, width: { numerator: 2, denominator: 5 } },
-  centerEasing: "ease-in",
-  widthEasing: "ease-out",
+  leftEasing: "ease-in",
+  rightEasing: "ease-out",
 };
 
 describe("Field interpolation and safety", () => {
@@ -27,10 +27,12 @@ describe("Field interpolation and safety", () => {
     expect(applyEasing("ease-in", 0.5)).toBeCloseTo(1 - Math.SQRT1_2);
   });
 
-  it("interpolates centre and width independently", () => {
+  it("interpolates left and right boundaries independently", () => {
     const point = fieldPointAt(segment, 500_000);
-    expect(rationalToNumber(point.center)).toBeCloseTo(0.25 + 0.5 * (1 - Math.SQRT1_2), 5);
-    expect(rationalToNumber(point.width)).toBeCloseTo(0.2 + 0.2 * Math.SQRT1_2, 5);
+    const left = 0.15 + 0.4 * (1 - Math.SQRT1_2);
+    const right = 0.35 + 0.6 * Math.SQRT1_2;
+    expect(rationalToNumber(point.center)).toBeCloseTo((left + right) / 2, 5);
+    expect(rationalToNumber(point.width)).toBeCloseTo(right - left, 5);
   });
 
   it("adds the confirmed 0.02 boundary tolerance", () => {

@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { chartHitSoundEvents, DIFFICULTIES, TimingMap, type Difficulty } from "./core";
+import {
+  chartHitSoundEvents,
+  createProjectFromNativeChart,
+  DIFFICULTIES,
+  parseNativeChart,
+  titleFromNativeFileName,
+  TimingMap,
+  type ChartV1,
+  type Difficulty,
+} from "./core";
 import { audioTransport } from "./audio/AudioTransport";
 import { Inspector } from "./components/Inspector";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
@@ -12,10 +21,13 @@ import {
   isTauriRuntime,
   openDesktopProject,
   openDesktopAudio,
-  parsePortableProject,
+  openDesktopNativeChart,
+  parsePortableProjectWithWarnings,
+  readNativeChartFile,
   readDesktopProjectAudio,
   readAutosave,
   saveProject,
+  type NativeChartSource,
   writeAutosave,
 } from "./persistence/projectPersistence";
 import { activeChart, useEditorStore } from "./store/editorStore";
@@ -31,7 +43,8 @@ export default function App() {
   const store = useEditorStore();
   const chart = activeChart(store);
   const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: [] });
-  const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | undefined>();
+  const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
+  const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const restoredRef = useRef(false);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
 
@@ -56,7 +69,7 @@ export default function App() {
       store.setPlaying(false);
       if (updateProject) {
         const safeName = file.name.replace(/[\\/]/g, "-");
-        store.execute("设置工程音频", (draft) => { draft.manifest.assets.audio = `assets/${safeName}`; });
+        store.execute("设置工程音频", (draft) => { draft.manifest.assets.audio = safeName; });
       }
       store.setCurrentTimeUs(0);
       store.setStatusMessage(`音频已载入：${file.name}`);
@@ -106,6 +119,9 @@ export default function App() {
         audioTransport.unload();
         setAudio({ durationUs: 0, waveform: [] });
         store.loadProject(result.bundle, result.path);
+        if (result.warnings.length > 0) {
+          store.setStatusMessage(`工程已打开，发现 ${result.warnings.length} 条原生谱面警告`);
+        }
         const audioPath = result.bundle.manifest.assets.audio;
         if (audioPath) {
           const asset = await readDesktopProjectAudio(result.path, audioPath);
@@ -130,11 +146,54 @@ export default function App() {
     }
   }, [loadAudio, store]);
 
+  const importNativeSource = useCallback(async (source: NativeChartSource) => {
+    if (store.bundle && store.dirty && !window.confirm("当前工程有未保存修改，仍要导入并创建新工程吗？")) return;
+    try {
+      const parsed = parseNativeChart(source.text, "forbidden");
+      setNativeImport({
+        chart: parsed.chart,
+        title: titleFromNativeFileName(source.fileName),
+        warnings: parsed.warnings,
+      });
+      setDifficultyDialog("native");
+      if (parsed.warnings.length > 0) {
+        store.setStatusMessage(`原生谱面已读取，发现 ${parsed.warnings.length} 条警告`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.setStatusMessage(`原生谱面导入失败：${message}`);
+      store.showAlert("不支持的谱面文件", message);
+    }
+  }, [store]);
+
+  const importNativeFile = useCallback(async (file: File) => {
+    try {
+      await importNativeSource(await readNativeChartFile(file));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.showAlert("不支持的谱面文件", message);
+    }
+  }, [importNativeSource, store]);
+
+  const pickDesktopNativeChart = useCallback(async () => {
+    try {
+      const source = await openDesktopNativeChart();
+      if (source) await importNativeSource(source);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.showAlert("不支持的谱面文件", message);
+    }
+  }, [importNativeSource, store]);
+
   const loadPortable = useCallback(async (file: File) => {
     try {
       audioTransport.unload();
       setAudio({ durationUs: 0, waveform: [] });
-      store.loadProject(await parsePortableProject(file));
+      const parsed = await parsePortableProjectWithWarnings(file);
+      store.loadProject(parsed.bundle);
+      if (parsed.warnings.length > 0) {
+        store.setStatusMessage(`工程已打开，发现 ${parsed.warnings.length} 条原生谱面警告`);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       store.setStatusMessage(`工程文件无效：${message}`);
@@ -227,6 +286,7 @@ export default function App() {
 
   const requestNewProject = useCallback(() => {
     if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
+      setNativeImport(undefined);
       setDifficultyDialog("create");
     }
   }, [store.bundle, store.dirty]);
@@ -246,9 +306,18 @@ export default function App() {
       store.createProject(difficulty, level);
     } else if (difficultyDialog === "add") {
       store.addDifficulty(difficulty, level);
+    } else if (difficultyDialog === "native" && nativeImport) {
+      audioTransport.unload();
+      setAudio({ durationUs: 0, waveform: [] });
+      const bundle = createProjectFromNativeChart(nativeImport.chart, difficulty, level, nativeImport.title);
+      store.createImportedProject(bundle);
+      if (nativeImport.warnings.length > 0) {
+        store.setStatusMessage(`原生谱面已导入，发现 ${nativeImport.warnings.length} 条警告`);
+      }
     }
+    setNativeImport(undefined);
     setDifficultyDialog(undefined);
-  }, [difficultyDialog, store]);
+  }, [difficultyDialog, nativeImport, store]);
 
   const dialogDifficulties = difficultyDialog === "add" && store.bundle
     ? DIFFICULTIES.filter((difficulty) => !store.bundle?.charts[difficulty])
@@ -259,9 +328,11 @@ export default function App() {
       <>
         <WelcomeScreen
           desktopRuntime={isTauriRuntime()}
-          onNew={() => setDifficultyDialog("create")}
+          onNew={() => { setNativeImport(undefined); setDifficultyDialog("create"); }}
           onOpen={doOpen}
           onPortableProject={loadPortable}
+          onNativeChartFile={importNativeFile}
+          onDesktopNativeChart={pickDesktopNativeChart}
         />
         {difficultyDialog && (
           <DifficultyDialog

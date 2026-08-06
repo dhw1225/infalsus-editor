@@ -92,6 +92,9 @@ function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
 
 export function validateChart(chart: ChartV1): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  if (chart.baseTiming.beats.numerator <= 0 || chart.baseTiming.beats.denominator <= 0) {
+    issues.push({ severity: "error", code: "timing.beats", message: "Chart beats must be positive" });
+  }
   const ids = new Set<string>();
   for (const item of [...chart.notes, ...chart.events]) {
     if (ids.has(item.id)) {
@@ -106,6 +109,9 @@ export function validateChart(chart: ChartV1): ValidationIssue[] {
     }
     if (event.type === "tempo" && event.bpmMicro <= 0) {
       issues.push({ severity: "error", code: "tempo.bpm", message: "BPM 必须大于 0。", objectId: event.id });
+    }
+    if (event.type === "tempo" && (event.beats.numerator <= 0 || event.beats.denominator <= 0)) {
+      issues.push({ severity: "error", code: "tempo.beats", message: "Tempo beats must be positive", objectId: event.id });
     }
     if (event.type === "scroll-speed" && event.multiplierMicro <= 0) {
       issues.push({ severity: "error", code: "scroll.multiplier", message: "流速倍率必须大于 0。", objectId: event.id });

@@ -84,6 +84,7 @@ interface EditorState {
   undo: () => void;
   redo: () => void;
   createProject: (difficulty: Difficulty, level: string) => void;
+  createImportedProject: (bundle: ProjectBundleV1) => void;
   addDifficulty: (difficulty: Difficulty, level: string) => boolean;
   removeDifficulty: (difficulty: Difficulty) => boolean;
   loadProject: (bundle: ProjectBundleV1, projectPath?: string) => void;
@@ -236,6 +237,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     statusMessage: "已新建工程",
   }),
 
+  createImportedProject: (bundle) => set({
+    bundle,
+    activeDifficulty: firstDifficulty(bundle),
+    selectedIds: [],
+    activeFieldSegmentId: undefined,
+    noteEditGesture: undefined,
+    currentTimeUs: 0,
+    playing: false,
+    past: [],
+    future: [],
+    dirty: true,
+    projectPath: undefined,
+    statusMessage: "Imported native chart as a new project",
+  }),
+
   addDifficulty: (difficulty, level) => {
     const state = get();
     if (!state.bundle || !state.activeDifficulty || state.bundle.charts[difficulty]) return false;
@@ -246,7 +262,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       draft.charts[difficulty] = chart;
       draft.manifest.charts.push({
         difficulty,
-        chartFile: `charts/${difficulty}.ifchart.json`,
+        chartFile: `${difficulty}.spc`,
+        level,
+        editorExtensions: { offsetUs: chart.baseTiming.offsetUs, laneVisibility: [] },
       });
       sortChartReferences(draft);
     }, difficulty);
@@ -357,8 +375,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               endUs: timeUs + defaultDurationUs,
               start: { center: rationalFromFloat(center), width: rationalFromFloat(0.25) },
               end: { center: rationalFromFloat(center), width: rationalFromFloat(0.25) },
-              centerEasing: "linear",
-              widthEasing: "linear",
+              leftEasing: "linear",
+              rightEasing: "linear",
             }],
           });
           break;
@@ -367,9 +385,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           chart.events.push({
             id, type: "tempo", timeUs,
             bpmMicro: chart.baseTiming.bpmMicro,
-            meterNumerator: chart.baseTiming.meterNumerator,
-            meterDenominator: chart.baseTiming.meterDenominator,
-            phaseMode: "reset",
+            beats: { ...chart.baseTiming.beats },
           });
           break;
         case "scroll":
@@ -422,8 +438,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           center: { ...previous.end.center },
           width: { ...previous.end.width },
         },
-        centerEasing: "linear",
-        widthEasing: "linear",
+        leftEasing: "linear",
+        rightEasing: "linear",
       });
     });
     set({ activeFieldSegmentId: segmentId });

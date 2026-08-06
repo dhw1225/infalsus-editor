@@ -1,5 +1,5 @@
 import { createEmptyChart, createId } from "./defaults";
-import { rational } from "./rational";
+import { rational, rationalToNumber } from "./rational";
 import { bpmMicroToNumber, bpmNumberToMicro } from "./timing";
 import type {
   ChartV1,
@@ -10,13 +10,14 @@ import type {
   Rational,
   SkyAreaGroup,
 } from "./types";
+import { NATIVE_CHART_FORMAT_VERSION } from "./types";
 
-export interface SpcParseResult {
+export interface NativeChartParseResult {
   chart: ChartV1;
   warnings: string[];
 }
 
-export interface SpcExportResult {
+export interface NativeChartExportResult {
   text: string;
   warnings: string[];
 }
@@ -33,12 +34,76 @@ const EASING_TO_NATIVE: Record<Easing, number> = {
   "ease-in": 2,
 };
 
-function parseArgs(source: string): number[] {
-  return source.split(",").map((part) => {
-    const value = Number(part.trim());
-    if (!Number.isFinite(value)) throw new Error(`Invalid numeric argument: ${part}`);
-    return value;
-  });
+interface NativeArgument {
+  raw: string;
+  value: number;
+}
+
+function parseNumber(raw: string): number {
+  const value = Number(raw.trim());
+  if (!Number.isFinite(value)) throw new Error(`invalid numeric argument: ${raw}`);
+  return value;
+}
+
+function parseArgs(source: string): NativeArgument[] {
+  if (!source.trim()) return [];
+  return source.split(",").map((part) => ({
+    raw: part.trim(),
+    value: parseNumber(part),
+  }));
+}
+
+/** Parse a decimal token without converting it through a binary float. */
+function parseNativeRational(raw: string): Rational {
+  const token = raw.trim();
+  const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/.exec(token);
+  if (!match) throw new Error(`invalid rational argument: ${raw}`);
+  const sign = match[1] === "-" ? -1 : 1;
+  const integerPart = match[2] ?? "0";
+  const fractionalPart = match[3] ?? match[4] ?? "";
+  const digits = `${integerPart}${fractionalPart}`;
+  const numerator = Number(digits || "0") * sign;
+  const denominator = 10 ** fractionalPart.length;
+  if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator)) {
+    throw new Error(`rational argument is outside safe integer precision: ${raw}`);
+  }
+  return rational(numerator, denominator);
+}
+
+function requireArity(name: string, args: NativeArgument[], expected: number | [number, number]): void {
+  const valid = Array.isArray(expected)
+    ? args.length >= expected[0] && args.length <= expected[1]
+    : args.length === expected;
+  if (!valid) {
+    const description = Array.isArray(expected)
+      ? `${expected[0]}-${expected[1]}`
+      : String(expected);
+    throw new Error(`${name} expects ${description} arguments, received ${args.length}`);
+  }
+}
+
+function arg(args: NativeArgument[], index: number, name: string): NativeArgument {
+  const value = args[index];
+  if (!value) throw new Error(`${name} is missing argument ${index + 1}`);
+  return value;
+}
+
+function positiveInteger(value: number, label: string): number {
+  const integer = Math.round(value);
+  if (!Number.isInteger(value) || integer <= 0) throw new Error(`${label} must be a positive integer`);
+  return integer;
+}
+
+function nonNegativeInteger(value: number, label: string): number {
+  const integer = Math.round(value);
+  if (!Number.isInteger(value) || integer < 0) throw new Error(`${label} must be a non-negative integer`);
+  return integer;
+}
+
+function easingFromNative(value: number): Easing {
+  const easing = EASING_FROM_NATIVE[Math.round(value)];
+  if (!easing || !Number.isInteger(value)) throw new Error(`unsupported skyarea shape ${value}`);
+  return easing;
 }
 
 function directionFromCode(code: number): FlickDirection {
@@ -46,11 +111,56 @@ function directionFromCode(code: number): FlickDirection {
 }
 
 function timeMsToUs(value: number): number {
+  if (!Number.isSafeInteger(Math.round(value * 1_000))) {
+    throw new Error(`time is outside safe integer microsecond precision: ${value}`);
+  }
   return Math.round(value * 1_000);
 }
 
-function timeUsToMs(value: number): number {
-  return Math.round(value / 1_000);
+function timeUsToMs(value: number): string {
+  const sign = value < 0 ? "-" : "";
+  const absolute = Math.abs(Math.round(value));
+  const whole = Math.floor(absolute / 1_000);
+  const fraction = absolute % 1_000;
+  if (fraction === 0) return `${sign}${whole}`;
+  return `${sign}${whole}.${String(fraction).padStart(3, "0").replace(/0+$/, "")}`;
+}
+
+function microToNativeDecimal(value: number): string {
+  const sign = value < 0 ? "-" : "";
+  const absolute = Math.abs(Math.round(value));
+  const whole = Math.floor(absolute / 1_000_000);
+  const fraction = absolute % 1_000_000;
+  if (fraction === 0) return `${sign}${whole}`;
+  return `${sign}${whole}.${String(fraction).padStart(6, "0").replace(/0+$/, "")}`;
+}
+
+function nativeRationalDecimal(value: Rational): { text: string; exact: boolean } {
+  const numeric = rationalToNumber(value);
+  const text = numeric.toFixed(9).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/, "$1");
+  try {
+    const parsed = parseNativeRational(text);
+    return {
+      text,
+      exact: parsed.numerator === value.numerator && parsed.denominator === value.denominator,
+    };
+  } catch {
+    return { text, exact: false };
+  }
+}
+
+function fieldPointFromNative(position: NativeArgument, positionDenominator: NativeArgument, width: NativeArgument): {
+  center: Rational;
+  width: Rational;
+} {
+  const denominator = nonNegativeInteger(positionDenominator.value, "skyarea denominator");
+  if (denominator <= 0) throw new Error("skyarea denominator must be positive");
+  const positionNumerator = nonNegativeInteger(position.value, "skyarea position");
+  const widthNumerator = nonNegativeInteger(width.value, "skyarea width");
+  return {
+    center: rational(positionNumerator, denominator),
+    width: rational(widthNumerator, denominator),
+  };
 }
 
 function findOrCreateFieldGroup(
@@ -78,20 +188,31 @@ function findOrCreateFieldGroup(
   return group;
 }
 
-export function parseSpc(text: string, difficulty: Difficulty = "forbidden"): SpcParseResult {
+function pushUnknown(chart: ChartV1, warnings: string[], rawLine: string, message: string): void {
+  chart.native ??= { sourceVersion: NATIVE_CHART_FORMAT_VERSION, unknownLines: [] };
+  chart.native.unknownLines.push(rawLine);
+  warnings.push(`${message}; line preserved: ${rawLine.trim()}`);
+}
+
+function sourceLineWithoutComment(rawLine: string): string {
+  const commentIndex = rawLine.indexOf("#");
+  return (commentIndex >= 0 ? rawLine.slice(0, commentIndex) : rawLine).trim().replace(/;$/, "").trim();
+}
+
+export function parseNativeChart(text: string, difficulty: Difficulty = "forbidden"): NativeChartParseResult {
   const chart = createEmptyChart(difficulty);
-  chart.native = { sourceVersion: "experimental-v1", unknownLines: [] };
+  chart.native = { sourceVersion: NATIVE_CHART_FORMAT_VERSION, unknownLines: [] };
   const warnings: string[] = [];
   const explicitGroups = new Map<number, SkyAreaGroup>();
   const implicitGroups: SkyAreaGroup[] = [];
+  let headerSeen = false;
 
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim().replace(/;$/, "");
-    if (!line || line.startsWith("//") || line.startsWith("#")) continue;
-    const match = /^([a-z]+)\s*\((.*)\)$/.exec(line);
+    const line = sourceLineWithoutComment(rawLine);
+    if (!line) continue;
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)$/.exec(line);
     if (!match) {
-      chart.native.unknownLines.push(rawLine);
-      warnings.push(`无法识别的 SPC 行：${rawLine}`);
+      pushUnknown(chart, warnings, rawLine, "Unrecognised native chart line");
       continue;
     }
     const [, name, rawArgs] = match;
@@ -99,96 +220,136 @@ export function parseSpc(text: string, difficulty: Difficulty = "forbidden"): Sp
       const args = parseArgs(rawArgs);
       switch (name) {
         case "chart": {
-          chart.baseTiming.bpmMicro = bpmNumberToMicro(args[0] ?? 170);
-          chart.baseTiming.meterNumerator = Math.round(args[1] ?? 4);
+          requireArity(name, args, 2);
+          const bpmMicro = bpmNumberToMicro(arg(args, 0, name).value);
+          if (bpmMicro <= 0) throw new Error("chart BPM is below micro-BPM precision");
+          chart.baseTiming.bpmMicro = bpmMicro;
+          chart.baseTiming.beats = parseNativeRational(arg(args, 1, name).raw);
+          if (chart.baseTiming.beats.numerator <= 0) throw new Error("chart beats must be positive");
+          if (headerSeen) warnings.push("Multiple chart headers found; the last header wins");
+          headerSeen = true;
           break;
         }
-        case "tap":
-          chart.notes.push({
-            id: createId(), type: "tap", timeUs: timeMsToUs(args[0]),
-            laneStart: Math.round(args[1]), laneSpan: Math.round(args[2]),
+        case "bpm": {
+          requireArity(name, args, 3);
+          const beats = parseNativeRational(arg(args, 2, name).raw);
+          if (beats.numerator <= 0) throw new Error("bpm beats must be positive");
+          const bpmMicro = bpmNumberToMicro(arg(args, 1, name).value);
+          if (bpmMicro <= 0) throw new Error("bpm is below micro-BPM precision");
+          chart.events.push({
+            id: createId(),
+            type: "tempo",
+            timeUs: timeMsToUs(arg(args, 0, name).value),
+            bpmMicro,
+            beats,
           });
           break;
-        case "hold":
-          chart.notes.push({
-            id: createId(), type: "hold", timeUs: timeMsToUs(args[0]),
-            laneStart: Math.round(args[1]), laneSpan: Math.round(args[2]),
-            durationUs: timeMsToUs(args[3]),
+        }
+        case "track": {
+          requireArity(name, args, 2);
+          const multiplier = arg(args, 1, name).value;
+          if (multiplier <= 0) throw new Error("track multiplier must be positive");
+          const multiplierMicro = Math.round(multiplier * 1_000_000);
+          if (multiplierMicro <= 0) throw new Error("track multiplier is below fixed-point precision");
+          chart.events.push({
+            id: createId(),
+            type: "scroll-speed",
+            timeUs: timeMsToUs(arg(args, 0, name).value),
+            multiplierMicro,
           });
           break;
+        }
+        case "tap": {
+          requireArity(name, args, 3);
+          chart.notes.push({
+            id: createId(),
+            type: "tap",
+            timeUs: timeMsToUs(arg(args, 0, name).value),
+            laneStart: nonNegativeInteger(arg(args, 2, name).value, "tap key"),
+            laneSpan: positiveInteger(arg(args, 1, name).value, "tap width"),
+          });
+          break;
+        }
+        case "hold": {
+          requireArity(name, args, 4);
+          const durationUs = timeMsToUs(arg(args, 3, name).value);
+          if (durationUs <= 0) throw new Error("hold length must be positive");
+          chart.notes.push({
+            id: createId(),
+            type: "hold",
+            timeUs: timeMsToUs(arg(args, 0, name).value),
+            laneStart: nonNegativeInteger(arg(args, 1, name).value, "hold key"),
+            laneSpan: positiveInteger(arg(args, 2, name).value, "hold width"),
+            durationUs,
+          });
+          break;
+        }
         case "flick": {
-          const code = Math.round(args[4]);
-          if (![4, 16].includes(code)) warnings.push(`Flick 原生值 ${code} 的方向含义未确认，已保留原值。`);
+          requireArity(name, args, 5);
+          const code = nonNegativeInteger(arg(args, 4, name).value, "flick direction");
+          if (code !== 4 && code !== 16) {
+            warnings.push(`Flick direction code ${code} is not documented; inferred as right`);
+          }
           chart.notes.push({
-            id: createId(), type: "flick", timeUs: timeMsToUs(args[0]),
-            center: rational(Math.round(args[1]), Math.round(args[2])),
-            width: rational(Math.round(args[3]), Math.round(args[2])),
-            direction: directionFromCode(code), nativeCode: code,
+            id: createId(),
+            type: "flick",
+            timeUs: timeMsToUs(arg(args, 0, name).value),
+            center: rational(
+              nonNegativeInteger(arg(args, 1, name).value, "flick position"),
+              positiveInteger(arg(args, 2, name).value, "flick denominator"),
+            ),
+            width: rational(
+              nonNegativeInteger(arg(args, 3, name).value, "flick width"),
+              positiveInteger(arg(args, 2, name).value, "flick denominator"),
+            ),
+            direction: directionFromCode(code),
+            nativeCode: code,
           });
           break;
         }
         case "skyarea": {
-          if (args.length < 10) throw new Error("skyarea requires at least 10 arguments");
+          requireArity(name, args, [10, 11]);
+          const startUs = timeMsToUs(arg(args, 0, name).value);
+          const durationUs = timeMsToUs(arg(args, 9, name).value);
+          if (durationUs <= 0) throw new Error("skyarea length must be positive");
+          const start = fieldPointFromNative(arg(args, 1, name), arg(args, 2, name), arg(args, 3, name));
+          const end = fieldPointFromNative(arg(args, 4, name), arg(args, 5, name), arg(args, 6, name));
           const segment: FieldSegment = {
             id: createId(),
-            startUs: timeMsToUs(args[0]),
-            endUs: timeMsToUs(args[0] + args[9]),
-            start: {
-              center: rational(Math.round(args[1]), Math.round(args[2])),
-              width: rational(Math.round(args[3]), Math.round(args[2])),
-            },
-            end: {
-              center: rational(Math.round(args[4]), Math.round(args[5])),
-              width: rational(Math.round(args[6]), Math.round(args[5])),
-            },
-            centerEasing: EASING_FROM_NATIVE[Math.round(args[7])] ?? "linear",
-            widthEasing: EASING_FROM_NATIVE[Math.round(args[8])] ?? "linear",
+            startUs,
+            endUs: startUs + durationUs,
+            start,
+            end,
+            leftEasing: easingFromNative(arg(args, 7, name).value),
+            rightEasing: easingFromNative(arg(args, 8, name).value),
           };
-          findOrCreateFieldGroup(
-            explicitGroups,
-            implicitGroups,
-            args.length >= 11 ? Math.round(args[10]) : undefined,
-            segment,
-          );
+          const explicitId = args.length === 11
+            ? nonNegativeInteger(arg(args, 10, name).value, "skyarea group id")
+            : undefined;
+          findOrCreateFieldGroup(explicitGroups, implicitGroups, explicitId, segment);
           break;
         }
-        case "bpm":
-          chart.events.push({
-            id: createId(), type: "tempo", timeUs: timeMsToUs(args[0]),
-            bpmMicro: bpmNumberToMicro(args[1]),
-            meterNumerator: Math.round(args[2] ?? 4), meterDenominator: 4,
-            phaseMode: (args[3] ?? 0) === 0 ? "reset" : "continue",
-          });
-          break;
-        case "track":
-          if (!Number.isFinite(args[1]) || args[1] <= 0) {
-            throw new RangeError(`流速倍率必须大于 0（${args[0]} ms：${args[1]}）`);
-          }
-          chart.events.push({
-            id: createId(), type: "scroll-speed", timeUs: timeMsToUs(args[0]),
-            multiplierMicro: Math.round(args[1] * 1_000_000),
-          });
-          break;
-        case "lane":
-          chart.events.push({
-            id: createId(), type: "lane-visibility", timeUs: timeMsToUs(args[0]),
-            lane: Math.round(args[1]), enabled: Math.round(args[2]) === 1,
-          });
-          break;
         default:
-          chart.native.unknownLines.push(rawLine);
-          warnings.push(`${name} 尚不受支持，已作为原生扩展保留。`);
+          pushUnknown(chart, warnings, rawLine, `Unsupported native command ${name}`);
       }
     } catch (error) {
-      if (name === "track" && error instanceof RangeError) throw error;
-      chart.native.unknownLines.push(rawLine);
-      warnings.push(`解析失败：${rawLine}（${error instanceof Error ? error.message : String(error)}）`);
+      pushUnknown(
+        chart,
+        warnings,
+        rawLine,
+        `Could not parse ${name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
+  }
+
+  if (!headerSeen) warnings.push("Native chart has no chart(bpm,beats) header; defaults were used");
+  for (const group of [...implicitGroups, ...explicitGroups.values()]) {
+    group.segments.sort((left, right) => left.startUs - right.startUs);
   }
   chart.notes.push(...implicitGroups, ...explicitGroups.values());
   chart.notes.sort((a, b) => {
-    const aTime = a.type === "field" && a.segments.length > 0 ? Math.min(...a.segments.map((segment) => segment.startUs)) : (a.type === "field" ? 0 : a.timeUs);
-    const bTime = b.type === "field" && b.segments.length > 0 ? Math.min(...b.segments.map((segment) => segment.startUs)) : (b.type === "field" ? 0 : b.timeUs);
+    const aTime = a.type === "field" ? (a.segments[0]?.startUs ?? 0) : a.timeUs;
+    const bTime = b.type === "field" ? (b.segments[0]?.startUs ?? 0) : b.timeUs;
     return aTime - bTime;
   });
   chart.events.sort((a, b) => a.timeUs - b.timeUs);
@@ -196,8 +357,10 @@ export function parseSpc(text: string, difficulty: Difficulty = "forbidden"): Sp
 }
 
 function gcd(a: number, b: number): number {
-  while (b !== 0) [a, b] = [b, a % b];
-  return Math.abs(a) || 1;
+  let left = Math.abs(a);
+  let right = Math.abs(b);
+  while (right !== 0) [left, right] = [right, left % right];
+  return left || 1;
 }
 
 function lcm(a: number, b: number): number {
@@ -213,53 +376,84 @@ function commonNativePair(center: Rational, width: Rational): [number, number, n
   ];
 }
 
-function decimal(value: number, digits = 6): string {
-  return value.toFixed(digits).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/, "$1");
+function allocateNativeGroupIds(chart: ChartV1): Map<string, number> {
+  const result = new Map<string, number>();
+  const used = new Set<number>();
+  for (const note of chart.notes) {
+    if (note.type !== "field" || note.nativeGroupId === undefined) continue;
+    if (Number.isInteger(note.nativeGroupId) && note.nativeGroupId >= 0) {
+      used.add(note.nativeGroupId);
+      result.set(note.id, note.nativeGroupId);
+    }
+  }
+  let next = 0;
+  for (const note of chart.notes) {
+    if (note.type !== "field" || result.has(note.id)) continue;
+    while (used.has(next)) next += 1;
+    result.set(note.id, next);
+    used.add(next);
+    next += 1;
+  }
+  return result;
 }
 
-export function exportSpc(chart: ChartV1): SpcExportResult {
+export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
   const warnings: string[] = [];
-  const entries: Array<{ timeUs: number; line: string }> = [];
+  const entries: Array<{ timeUs: number; order: number; line: string }> = [];
+  const groupIds = allocateNativeGroupIds(chart);
+  let order = 0;
+
+  const add = (timeUs: number, line: string) => {
+    entries.push({ timeUs, order, line });
+    order += 1;
+  };
+
   for (const note of chart.notes) {
     if (note.type === "tap") {
-      entries.push({ timeUs: note.timeUs, line: `tap(${timeUsToMs(note.timeUs)},${note.laneStart},${note.laneSpan})` });
+      add(note.timeUs, `tap(${timeUsToMs(note.timeUs)},${note.laneSpan},${note.laneStart})`);
     } else if (note.type === "hold") {
-      entries.push({ timeUs: note.timeUs, line: `hold(${timeUsToMs(note.timeUs)},${note.laneStart},${note.laneSpan},${timeUsToMs(note.durationUs)})` });
+      add(note.timeUs, `hold(${timeUsToMs(note.timeUs)},${note.laneStart},${note.laneSpan},${timeUsToMs(note.durationUs)})`);
     } else if (note.type === "flick") {
-      const [center, denominator, width] = commonNativePair(note.center, note.width);
+      const [position, denominator, width] = commonNativePair(note.center, note.width);
       const code = note.nativeCode ?? (note.direction === "left" ? 16 : 4);
-      entries.push({ timeUs: note.timeUs, line: `flick(${timeUsToMs(note.timeUs)},${center},${denominator},${width},${code})` });
+      if (code !== 4 && code !== 16) {
+        warnings.push(`Flick direction code ${code} is not documented; it was preserved in native output`);
+      }
+      add(note.timeUs, `flick(${timeUsToMs(note.timeUs)},${position},${denominator},${width},${code})`);
     } else {
+      const groupId = groupIds.get(note.id)!;
       note.segments.forEach((segment) => {
         const start = commonNativePair(segment.start.center, segment.start.width);
         const end = commonNativePair(segment.end.center, segment.end.width);
-        const groupSuffix = note.nativeGroupId === undefined ? "" : `,${note.nativeGroupId}`;
-        entries.push({
-          timeUs: segment.startUs,
-          line: `skyarea(${timeUsToMs(segment.startUs)},${start[0]},${start[1]},${start[2]},${end[0]},${end[1]},${end[2]},${EASING_TO_NATIVE[segment.centerEasing]},${EASING_TO_NATIVE[segment.widthEasing]},${timeUsToMs(segment.endUs - segment.startUs)}${groupSuffix})`,
-        });
+        add(
+          segment.startUs,
+          `skyarea(${timeUsToMs(segment.startUs)},${start[0]},${start[1]},${start[2]},${end[0]},${end[1]},${end[2]},${EASING_TO_NATIVE[segment.leftEasing]},${EASING_TO_NATIVE[segment.rightEasing]},${timeUsToMs(segment.endUs - segment.startUs)},${groupId})`,
+        );
       });
     }
   }
+
   for (const event of chart.events) {
     if (event.type === "tempo") {
-      entries.push({
-        timeUs: event.timeUs,
-        line: `bpm(${timeUsToMs(event.timeUs)},${decimal(bpmMicroToNumber(event.bpmMicro))},${decimal(event.meterNumerator)},${event.phaseMode === "reset" ? 0 : 1})`,
-      });
+      const beats = nativeRationalDecimal(event.beats);
+      if (!beats.exact) warnings.push(`Tempo beats ${event.beats.numerator}/${event.beats.denominator} is not exactly representable as a native decimal; rounded to ${beats.text}`);
+      add(event.timeUs, `bpm(${timeUsToMs(event.timeUs)},${microToNativeDecimal(event.bpmMicro)},${beats.text})`);
     } else if (event.type === "scroll-speed") {
-      entries.push({ timeUs: event.timeUs, line: `track(${timeUsToMs(event.timeUs)},${decimal(event.multiplierMicro / 1_000_000)})` });
+      add(event.timeUs, `track(${timeUsToMs(event.timeUs)},${microToNativeDecimal(event.multiplierMicro)})`);
     } else {
-      entries.push({ timeUs: event.timeUs, line: `lane(${timeUsToMs(event.timeUs)},${event.lane},${event.enabled ? 1 : 0})` });
+      warnings.push(`Lane visibility event ${event.id} is stored in the manifest editor extension and omitted from native chart text`);
     }
   }
-  entries.sort((a, b) => a.timeUs - b.timeUs);
+
+  const baseBeats = nativeRationalDecimal(chart.baseTiming.beats);
+  if (!baseBeats.exact) warnings.push(`Chart beats ${chart.baseTiming.beats.numerator}/${chart.baseTiming.beats.denominator} is not exactly representable as a native decimal; rounded to ${baseBeats.text}`);
+  entries.sort((left, right) => left.timeUs - right.timeUs || left.order - right.order);
   const lines = [
-    `chart(${decimal(bpmMicroToNumber(chart.baseTiming.bpmMicro))},${decimal(chart.baseTiming.meterNumerator)})`,
+    `chart(${microToNativeDecimal(chart.baseTiming.bpmMicro)},${baseBeats.text})`,
     ...entries.map((entry) => entry.line),
   ];
   if (chart.native?.unknownLines.length) {
-    warnings.push(`${chart.native.unknownLines.length} 行未知原生数据被附加到文件末尾，游戏兼容性未知。`);
+    warnings.push(`${chart.native.unknownLines.length} unknown or unsupported native lines were appended unchanged`);
     lines.push(...chart.native.unknownLines);
   }
   return { text: `${lines.join("\n")}\n`, warnings };

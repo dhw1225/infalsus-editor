@@ -2,12 +2,9 @@
 
 ## Safety and intellectual-property boundary
 
-- `D:\SteamLibrary\steamapps\common\In Falsus Demo` and every other game installation are permanently read-only research inputs.
-- Never modify, patch, inject into, launch, automate, or copy files from the game installation as part of this repository's build or test flow.
-- Never commit or distribute official audio, artwork, charts, assemblies, shaders, fonts, or extracted resources.
+- `D:\SteamLibrary\steamapps\common\In Falsus Demo` and every other game installation are read-only research inputs.
 - Synthetic fixtures and original visual assets are required for tests and demonstrations.
 - Behavioural compatibility is unofficial. Never describe the project as endorsed by lowiro or the game developers.
-- Do not copy GPL code from ArcCreate or any other reference project. Interaction ideas may be studied and reimplemented independently.
 
 ## Architecture invariants
 
@@ -23,5 +20,4 @@
 - Use `pnpm test` for core and component tests and `pnpm build` for the production frontend.
 - Run `cargo test --manifest-path src-tauri/Cargo.toml` when a Rust toolchain is available.
 - Run `pnpm test:e2e` before UI releases when a Playwright browser is installed.
-- Update the research evidence table whenever game-derived behaviour changes. Mark every claim as locally confirmed, community corroborated, inferred, or unverified.
 - Keep user projects and autosaves out of the repository.
