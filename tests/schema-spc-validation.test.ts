@@ -129,4 +129,15 @@ describe("chart validation", () => {
     expect(codes).toContain("difficulty.span");
     expect(codes).toContain("difficulty.lane");
   });
+
+  it("accepts a single-width note on the right side lane", () => {
+    const bundle = createEmptyProject("ultimate");
+    const chart = bundle.charts.ultimate!;
+    chart.notes.push({ id: "right-side", type: "tap", timeUs: 0, laneStart: 5, laneSpan: 1 });
+    const codes = validateChart(chart).map((issue) => issue.code);
+
+    expect(codes).not.toContain("lane.range");
+    expect(codes).not.toContain("lane.side-span");
+    expect(codes).not.toContain("lane.floor-span");
+  });
 });

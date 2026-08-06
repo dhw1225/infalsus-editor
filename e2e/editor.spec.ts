@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { createPerspectiveLayout, depthAtY } from "../src/core/perspective";
+import {
+  createPerspectiveLayout,
+  depthAtY,
+  groundLaneCoordinatePoint,
+} from "../src/core/perspective";
 
 test("creates and edits a chart entirely in the perspective editor", async ({ page }) => {
   await page.goto("/");
@@ -56,6 +60,17 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await expect(page.getByText("5 notes", { exact: true })).toBeVisible();
   await expect(page.getByText("TAP", { exact: true })).toBeVisible();
 
+  const leftSide = groundLaneCoordinatePoint(layout, 0.5, 0.42);
+  const rightSide = groundLaneCoordinatePoint(layout, 5.5, 0.42);
+  await viewport.click({ position: leftSide });
+  await expect(page.getByText("6 notes", { exact: true })).toBeVisible();
+  await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input"))
+    .toHaveValue("0");
+  await viewport.click({ position: rightSide });
+  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
+  await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input"))
+    .toHaveValue("5");
+
   const initialVisibleEnd = Number(await viewport.getAttribute("data-visible-end-us"));
   const speed = page.locator(".secondary-controls label").filter({ hasText: "谱面流速" }).locator('input[type="range"]');
   await speed.fill("4");
@@ -83,7 +98,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await page.getByRole("button", { name: "移除当前" }).click();
   await expect(page.getByRole("button", { name: "MINIMAL" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
-  await expect(page.getByText("5 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
   await expect(page.getByText("1 events", { exact: true })).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
@@ -97,7 +112,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   expect(portable.charts.ultimate).not.toHaveProperty("trackSpeed");
   await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(projectPath!);
   await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
-  await expect(page.getByText("5 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");
   await page.screenshot({ path: "test-results/editor-smoke.png", fullPage: true });

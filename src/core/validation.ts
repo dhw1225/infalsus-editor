@@ -46,7 +46,7 @@ function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
     if ((note.laneStart === 0 || note.laneStart === 5) && note.laneSpan !== 1) {
       issues.push({ severity: "error", code: "lane.side-span", message: "侧轨音符不能跨轨。", objectId: note.id });
     }
-    if (note.laneStart > 0 && laneEnd > 4) {
+    if (note.laneStart > 0 && note.laneStart < 5 && laneEnd > 4) {
       issues.push({ severity: "error", code: "lane.floor-span", message: "中间轨跨轨范围不能延伸到侧轨。", objectId: note.id });
     }
     if (chart.difficulty !== "forbidden" && note.laneSpan > 1) {

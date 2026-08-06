@@ -3,52 +3,67 @@ import {
   Application,
   Container,
   FederatedPointerEvent,
+  FillGradient,
   Graphics,
   Rectangle,
   Text,
 } from "pixi.js";
 import {
   createPerspectiveLayout,
-  depthAtY,
+  createFlickVisualShape,
   fieldBoundsAt,
-  laneAtX,
-  leftAt,
+  groundBoundaryPoint,
+  groundLaneCoordinatePoint,
+  groundPositionAtScreen,
+  groundSpanPoints,
   noteSamples,
-  progressAtDepth,
-  ratioAtX,
+  projectTrackPoint,
   rationalToNumber,
-  rightAt,
+  skyJudgementPoint,
+  skyPoint,
+  skyPositionAtScreen,
   TimingMap,
   VisualTimingMap,
-  xAt,
-  yAt,
   type ChartV1,
   type NoteV1,
-  type PerspectiveLayer,
+  type PerspectivePoint,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
 
-const COLORS = {
-  background: 0x070911,
-  ground: 0x111827,
-  sky: 0x18142b,
-  trackEdge: 0x586783,
-  lane: 0x2b3851,
-  subdivision: 0x34405a,
-  beat: 0x687692,
-  measure: 0xa4b2cc,
-  judgement: 0x80f3ff,
-  skyJudgement: 0xb273ff,
-  tap: 0xe9f7ff,
-  hold: 0x72d8ff,
-  flickLeft: 0xffd257,
-  flickRight: 0x76f1a3,
-  field: 0xa864ff,
+const THEME = {
+  background: 0x050912,
+  floorNear: 0x0b2536,
+  floorFar: 0x07111e,
+  floorInset: 0x102f42,
+  lane: 0x56c7ee,
+  laneDim: 0x28627d,
+  leftSideNear: 0x3c326d,
+  leftSideFar: 0x17152e,
+  leftEdge: 0xc4a5ff,
+  rightSideNear: 0x5a1f38,
+  rightSideFar: 0x21101e,
+  rightEdge: 0xff7f9d,
+  skyNear: 0x3f4d99,
+  skyFar: 0x17152e,
+  skyEdge: 0xb58aff,
+  subdivision: 0x376079,
+  beat: 0x6da3b9,
+  measure: 0xc4eaff,
+  tapBody: 0x76cfe9,
+  tapCore: 0xdaf8ff,
+  hold: 0x45c9f1,
+  holdCore: 0xf4ffff,
+  flickLeft: 0xb884ff,
+  flickRight: 0x73efb4,
+  field: 0xc3acff,
+  fieldEdge: 0xf8efff,
+  fieldGlow: 0x7247e1,
   tempo: 0xff668e,
   scroll: 0xffa55e,
   laneEvent: 0x84e0ff,
   selected: 0xffffff,
-};
+  hovered: 0x91efff,
+} as const;
 
 interface EditorLayers {
   track: Container;
@@ -57,11 +72,28 @@ interface EditorLayers {
   field: Container;
   notes: Container;
   events: Container;
+  edit: Container;
   overlay: Container;
+}
+
+interface VisualNode {
+  key: string;
+  objectId: string;
+  kind: string;
+  container: Container;
+  glow: Graphics;
+  body: Graphics;
+  detail: Graphics;
+  interaction: Graphics;
+  edit: Graphics;
 }
 
 function clearLayer(layer: Container): void {
   layer.removeChildren().forEach((child) => child.destroy({ children: true }));
+}
+
+function flatten(points: PerspectivePoint[]): number[] {
+  return points.flatMap((point) => [point.x, point.y]);
 }
 
 function addText(
@@ -74,52 +106,73 @@ function addText(
 ): void {
   const label = new Text({
     text,
-    style: { fill: color, fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif", fontSize: size, fontWeight: "600" },
+    style: {
+      fill: color,
+      fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
+      fontSize: size,
+      fontWeight: "600",
+    },
   });
   label.position.set(x, y);
   layer.addChild(label);
-}
-
-function makeSelectable(
-  graphic: Graphics,
-  objectId: string,
-  label: string,
-  hitArea?: Rectangle,
-  interactionLayer: PerspectiveLayer | "event" = "event",
-): void {
-  graphic.eventMode = "static";
-  graphic.cursor = "pointer";
-  if (hitArea) graphic.hitArea = hitArea;
-  graphic.on("pointerdown", (event: FederatedPointerEvent) => {
-    const state = useEditorStore.getState();
-    if (state.tool !== "select" && interactionLayer !== "event") {
-      const skyTool = state.tool === "flick-left" || state.tool === "flick-right" || state.tool === "field";
-      const groundTool = state.tool === "tap" || state.tool === "hold" || state.tool === "lane";
-      if ((interactionLayer === "sky" && !skyTool) || (interactionLayer === "ground" && !groundTool)) return;
-    }
-    event.stopPropagation();
-    state.setSelection([objectId]);
-    state.setStatusMessage(`已选择 ${label}`);
-  });
 }
 
 function inView(depth: number): boolean {
   return depth >= 0 && depth <= 1;
 }
 
+function groundRibbon(
+  layout: ReturnType<typeof createPerspectiveLayout>,
+  laneStart: number,
+  laneSpan: number,
+  nearDepth: number,
+  farDepth: number,
+): PerspectivePoint[] {
+  return [
+    ...groundSpanPoints(layout, laneStart, laneSpan, nearDepth),
+    ...groundSpanPoints(layout, laneStart, laneSpan, farDepth).reverse(),
+  ];
+}
+
+function line(graphic: Graphics, points: PerspectivePoint[]): Graphics {
+  if (points.length === 0) return graphic;
+  graphic.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index += 1) {
+    graphic.lineTo(points[index].x, points[index].y);
+  }
+  return graphic;
+}
+
+function makeGradient(start: number, end: number): FillGradient {
+  return new FillGradient({
+    type: "linear",
+    start: { x: 0, y: 1 },
+    end: { x: 0, y: 0 },
+    colorStops: [
+      { offset: 0, color: start },
+      { offset: 1, color: end },
+    ],
+    textureSpace: "local",
+  });
+}
+
 export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const layersRef = useRef<EditorLayers | null>(null);
+  const visualsRef = useRef(new Map<string, VisualNode>());
+  const gradientsRef = useRef<FillGradient[]>([]);
   const dragRef = useRef<{ startY: number; startTimeUs: number } | null>(null);
   const [rendererReady, setRendererReady] = useState(false);
   const [sizeVersion, setSizeVersion] = useState(0);
+  const [hoveredId, setHoveredId] = useState<string>();
   const currentTimeUs = useEditorStore((state) => state.currentTimeUs);
   const trackSpeed = useEditorStore((state) => state.trackSpeed);
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
+  const playing = useEditorStore((state) => state.playing);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
 
@@ -135,7 +188,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       resizeTo: host,
       preference: "webgl",
       antialias: true,
-      backgroundColor: COLORS.background,
+      backgroundColor: THEME.background,
       resolution: window.devicePixelRatio,
       autoDensity: true,
     }).then(() => {
@@ -151,6 +204,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         field: new Container(),
         notes: new Container(),
         events: new Container(),
+        edit: new Container(),
         overlay: new Container(),
       };
       app.stage.addChild(
@@ -160,6 +214,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         layers.field,
         layers.notes,
         layers.events,
+        layers.edit,
         layers.overlay,
       );
       host.appendChild(app.canvas);
@@ -171,6 +226,9 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     return () => {
       disposed = true;
       observer.disconnect();
+      visualsRef.current.clear();
+      gradientsRef.current.forEach((gradient) => gradient.destroy());
+      gradientsRef.current = [];
       appRef.current = null;
       layersRef.current = null;
       if (initialized) app.destroy(true, { children: true });
@@ -188,111 +246,225 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       const direction = event.deltaY > 0 ? 1 : -1;
       const targetBeat = timing.beatAt(state.currentTimeUs) + beatStep * direction;
       state.setCurrentTimeUs(timing.timeAtBeat(targetBeat));
-      state.setStatusMessage(event.shiftKey ? "按整拍移动时间" : `按 1/${state.snapSubdivision} 分音移动时间`);
+      state.setStatusMessage(
+        event.shiftKey ? "按整拍移动时间" : `按 1/${state.snapSubdivision} 分音移动时间`,
+      );
     };
     host.addEventListener("wheel", onWheel, { passive: false });
     return () => host.removeEventListener("wheel", onWheel);
   }, [timing]);
 
+  // The calibrated track is static while playing and is rebuilt only after a resize.
   useEffect(() => {
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
-    Object.values(layers).forEach(clearLayer);
+    clearLayer(layers.track);
+    gradientsRef.current.forEach((gradient) => gradient.destroy());
+    gradientsRef.current = [];
+    const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
+    const floorGradient = makeGradient(THEME.floorNear, THEME.floorFar);
+    const leftGradient = makeGradient(THEME.leftSideNear, THEME.leftSideFar);
+    const rightGradient = makeGradient(THEME.rightSideNear, THEME.rightSideFar);
+    const skyGradient = makeGradient(THEME.skyNear, THEME.skyFar);
+    gradientsRef.current.push(floorGradient, leftGradient, rightGradient, skyGradient);
 
+    for (let lane = 1; lane <= 4; lane += 1) {
+      const polygon = groundRibbon(layout, lane, 1, 0, 1);
+      const floor = new Graphics().poly(flatten(polygon)).fill(floorGradient);
+      floor.stroke({ color: THEME.floorInset, alpha: 0.9, width: 1 });
+      layers.track.addChild(floor);
+    }
+    const leftSide = new Graphics().poly(flatten(groundRibbon(layout, 0, 1, 0, 1)))
+      .fill(leftGradient)
+      .stroke({ color: THEME.leftEdge, alpha: 0.75, width: 1.4 });
+    const rightSide = new Graphics().poly(flatten(groundRibbon(layout, 5, 1, 0, 1)))
+      .fill(rightGradient)
+      .stroke({ color: THEME.rightEdge, alpha: 0.75, width: 1.4 });
+    layers.track.addChild(leftSide, rightSide);
+
+    const longitudinal = new Graphics();
+    for (let boundary = 1; boundary <= 5; boundary += 1) {
+      line(longitudinal, [
+        groundBoundaryPoint(layout, boundary, 0),
+        groundBoundaryPoint(layout, boundary, 1),
+      ]);
+    }
+    for (const coordinate of [0.2, 0.4, 0.6, 0.8, 5.2, 5.4, 5.6, 5.8]) {
+      line(longitudinal, [
+        groundLaneCoordinatePoint(layout, coordinate, 0),
+        groundLaneCoordinatePoint(layout, coordinate, 1),
+      ]);
+    }
+    longitudinal.stroke({ color: THEME.laneDim, alpha: 0.74, width: 1 });
+    layers.track.addChild(longitudinal);
+
+    const skyPlane = new Graphics().poly(flatten([
+      skyPoint(layout, 0, 0),
+      skyPoint(layout, 1, 0),
+      skyPoint(layout, 1, 1),
+      skyPoint(layout, 0, 1),
+    ])).fill({ fill: skyGradient, alpha: 0.18 });
+    skyPlane.stroke({ color: THEME.skyEdge, alpha: 0.26, width: 1.2 });
+    layers.track.addChild(skyPlane);
+
+    const frontGlow = new Graphics();
+    const frontCore = new Graphics();
+    const leftFront = [groundBoundaryPoint(layout, 0, 0), groundBoundaryPoint(layout, 1, 0)];
+    const mainFront = [groundBoundaryPoint(layout, 1, 0), groundBoundaryPoint(layout, 5, 0)];
+    const rightFront = [groundBoundaryPoint(layout, 5, 0), groundBoundaryPoint(layout, 6, 0)];
+    line(frontGlow, leftFront).stroke({ color: THEME.leftEdge, alpha: 0.3, width: 10 });
+    line(frontGlow, mainFront).stroke({ color: THEME.lane, alpha: 0.32, width: 10 });
+    line(frontGlow, rightFront).stroke({ color: THEME.rightEdge, alpha: 0.3, width: 10 });
+    line(frontCore, leftFront).stroke({ color: THEME.leftEdge, alpha: 1, width: 3 });
+    line(frontCore, mainFront).stroke({ color: 0x9ff5ff, alpha: 1, width: 3 });
+    line(frontCore, rightFront).stroke({ color: THEME.rightEdge, alpha: 1, width: 3 });
+    layers.track.addChild(frontGlow, frontCore);
+  }, [rendererReady, sizeVersion]);
+
+  useEffect(() => {
+    const app = appRef.current;
+    const layers = layersRef.current;
+    if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
+    clearLayer(layers.grid);
+    clearLayer(layers.events);
+    clearLayer(layers.overlay);
     const width = app.screen.width;
     const height = app.screen.height;
     const layout = createPerspectiveLayout(width, height);
     const selected = new Set(selectedIds);
+    const visibleKeys = new Set<string>();
     const visibleEndUs = visualTiming.timeAtDepth(currentTimeUs, 1, trackSpeed);
+    const pulse = playing ? 0.86 + Math.sin(currentTimeUs / 120_000) * 0.12 : 0.94;
     let visibleFieldSegments = 0;
     const depthFor = (timeUs: number) => visualTiming.depthAt(timeUs, currentTimeUs, trackSpeed);
-    const screenPoint = (timeUs: number, ratio: number, layer: PerspectiveLayer) => {
-      const depth = depthFor(timeUs);
-      const progress = progressAtDepth(depth);
-      return { depth, progress, x: xAt(layout, ratio, progress), y: yAt(layout, layer, progress) };
+
+    const acquire = (
+      key: string,
+      objectId: string,
+      kind: string,
+      parent: Container,
+      label: string,
+    ): VisualNode => {
+      visibleKeys.add(key);
+      let node = visualsRef.current.get(key);
+      if (!node || node.kind !== kind) {
+        node?.container.destroy({ children: true });
+        const container = new Container();
+        const glow = new Graphics();
+        const body = new Graphics();
+        const detail = new Graphics();
+        const interaction = new Graphics();
+        const edit = new Graphics();
+        container.addChild(glow, body, detail, interaction, edit);
+        interaction.eventMode = "static";
+        interaction.cursor = "pointer";
+        interaction.on("pointerdown", (event: FederatedPointerEvent) => {
+          event.stopPropagation();
+          const state = useEditorStore.getState();
+          state.setSelection([objectId]);
+          state.setStatusMessage(`已选择 ${label}`);
+        });
+        interaction.on("pointerover", () => setHoveredId(objectId));
+        interaction.on("pointerout", () => setHoveredId((value) => value === objectId ? undefined : value));
+        node = { key, objectId, kind, container, glow, body, detail, interaction, edit };
+        visualsRef.current.set(key, node);
+      }
+      if (node.container.parent !== parent) parent.addChild(node.container);
+      node.glow.clear();
+      node.body.clear();
+      node.detail.clear();
+      node.interaction.clear();
+      node.edit.clear();
+      return node;
     };
 
-    const ground = new Graphics()
-      .poly([
-        layout.leftTop, layout.horizonY,
-        layout.rightTop, layout.horizonY,
-        layout.rightBottom, layout.groundJudgeY,
-        layout.leftBottom, layout.groundJudgeY,
-      ])
-      .fill({ color: COLORS.ground, alpha: 0.98 })
-      .stroke({ color: COLORS.trackEdge, width: 1.5 });
-    for (let lane = 1; lane < 6; lane += 1) {
-      ground.moveTo(xAt(layout, lane / 6, 0), layout.horizonY)
-        .lineTo(xAt(layout, lane / 6, 1), layout.groundJudgeY);
-    }
-    ground.stroke({ color: COLORS.lane, width: 1 });
-    layers.track.addChild(ground);
-
-    const sky = new Graphics()
-      .poly([
-        layout.leftTop, layout.horizonY,
-        layout.rightTop, layout.horizonY,
-        layout.rightBottom, layout.skyJudgeY,
-        layout.leftBottom, layout.skyJudgeY,
-      ])
-      .fill({ color: COLORS.sky, alpha: 0.44 })
-      .stroke({ color: 0x665285, width: 1.2 });
-    layers.track.addChild(sky);
+    const decorateSelection = (node: VisualNode, points: PerspectivePoint[], closed = true) => {
+      if (hoveredId !== node.objectId && !selected.has(node.objectId)) return;
+      if (closed) node.edit.poly(flatten(points));
+      else line(node.edit, points);
+      node.edit.stroke({
+        color: selected.has(node.objectId) ? THEME.selected : THEME.hovered,
+        alpha: selected.has(node.objectId) ? 0.98 : 0.78,
+        width: selected.has(node.objectId) ? 2.2 : 1.4,
+      });
+    };
 
     const minorGrid = new Graphics();
     const beatGrid = new Graphics();
     const measureGrid = new Graphics();
-    for (const line of timing.gridLines(currentTimeUs, visibleEndUs, snapSubdivision)) {
-      const depth = depthFor(line.timeUs);
+    for (const gridLine of timing.gridLines(currentTimeUs, visibleEndUs, snapSubdivision)) {
+      const depth = depthFor(gridLine.timeUs);
       if (!inView(depth)) continue;
-      const progress = progressAtDepth(depth);
-      const target = line.major ? measureGrid : Number.isInteger(line.beat) ? beatGrid : minorGrid;
-      for (const layer of ["ground", "sky"] as const) {
-        const y = yAt(layout, layer, progress);
-        target.moveTo(leftAt(layout, progress), y).lineTo(rightAt(layout, progress), y);
-      }
-      if (line.major) {
-        const meter = timing.meterAt(line.timeUs);
-        const measure = Math.floor(line.beat / Math.max(1, meter.numerator)) + 1;
-        addText(layers.grid, String(measure), leftAt(layout, progress) - 28, yAt(layout, "ground", progress) - 6, 9);
+      const target = gridLine.major
+        ? measureGrid
+        : Number.isInteger(gridLine.beat) ? beatGrid : minorGrid;
+      const groundPoints = Array.from({ length: 7 }, (_, index) => groundBoundaryPoint(layout, index, depth));
+      line(target, groundPoints);
+      line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
+      if (gridLine.major) {
+        const meter = timing.meterAt(gridLine.timeUs);
+        const measure = Math.floor(gridLine.beat / Math.max(1, meter.numerator)) + 1;
+        const marker = groundBoundaryPoint(layout, 0, depth);
+        addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 9, THEME.measure);
       }
     }
-    minorGrid.stroke({ color: COLORS.subdivision, alpha: 0.48, width: 1 });
-    beatGrid.stroke({ color: COLORS.beat, alpha: 0.72, width: 1.2 });
-    measureGrid.stroke({ color: COLORS.measure, alpha: 0.9, width: 1.8 });
+    minorGrid.stroke({ color: THEME.subdivision, alpha: 0.42, width: 1 });
+    beatGrid.stroke({ color: THEME.beat, alpha: 0.68, width: 1.2 });
+    measureGrid.stroke({ color: THEME.measure, alpha: 0.88, width: 1.8 });
     layers.grid.addChild(minorGrid, beatGrid, measureGrid);
 
-    const renderHead = (note: Exclude<NoteV1, { type: "field" }>) => {
-      const point = screenPoint(note.timeUs, 0.5, note.type === "flick" ? "sky" : "ground");
-      if (!inView(point.depth)) return;
-      if (note.type === "tap" || note.type === "hold") {
-        const x1 = xAt(layout, note.laneStart / 6, point.progress);
-        const x2 = xAt(layout, (note.laneStart + note.laneSpan) / 6, point.progress);
-        const noteWidth = Math.max(6, x2 - x1 - 4);
-        const graphic = new Graphics().roundRect(x1 + 2, point.y - 4, noteWidth, 8, 2)
-          .fill({ color: note.type === "tap" ? COLORS.tap : COLORS.hold, alpha: 0.98 });
-        if (selected.has(note.id)) graphic.stroke({ color: COLORS.selected, width: 2 });
-        makeSelectable(graphic, note.id, note.type.toUpperCase(), new Rectangle(x1 - 2, point.y - 9, Math.max(14, x2 - x1 + 4), 18), "ground");
-        layers.notes.addChild(graphic);
-      } else {
-        const center = rationalToNumber(note.center);
-        const half = rationalToNumber(note.width) / 2;
-        const x1 = xAt(layout, center - half, point.progress);
-        const x2 = xAt(layout, center + half, point.progress);
-        const graphic = new Graphics().roundRect(x1, point.y - 5, Math.max(8, x2 - x1), 10, 3)
-          .fill({ color: note.direction === "left" ? COLORS.flickLeft : COLORS.flickRight, alpha: 0.98 });
-        const direction = note.direction === "left" ? -1 : 1;
-        const centerX = (x1 + x2) / 2;
-        graphic.poly([
-          centerX + direction * (x2 - x1) * 0.34, point.y,
-          centerX + direction * (x2 - x1) * 0.08, point.y - 4,
-          centerX + direction * (x2 - x1) * 0.08, point.y + 4,
-        ]).fill({ color: 0x161523 });
-        if (selected.has(note.id)) graphic.stroke({ color: COLORS.selected, width: 2 });
-        makeSelectable(graphic, note.id, "FLICK", new Rectangle(x1 - 3, point.y - 10, Math.max(16, x2 - x1 + 6), 20), "sky");
-        layers.notes.addChild(graphic);
-      }
+    const renderGroundHead = (note: Extract<NoteV1, { type: "tap" | "hold" }>) => {
+      const depth = depthFor(note.timeUs);
+      if (!inView(depth)) return;
+      const nearDepth = Math.max(0, depth - 0.0055);
+      const farDepth = Math.min(1, depth + 0.0085);
+      const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, nearDepth, farDepth);
+      const crossSection = groundSpanPoints(layout, note.laneStart, note.laneSpan, depth);
+      const node = acquire(`${note.id}:head`, note.id, note.type, layers.notes, note.type.toUpperCase());
+      node.glow.poly(flatten(polygon)).fill({
+        color: note.type === "tap" ? THEME.tapCore : THEME.holdCore,
+        alpha: 0.2 * pulse,
+      });
+      node.glow.stroke({ color: THEME.tapCore, alpha: 0.22 * pulse, width: 7 });
+      node.body.poly(flatten(polygon)).fill({
+        color: note.type === "tap" ? THEME.tapBody : THEME.hold,
+        alpha: 0.94,
+      });
+      line(node.detail, crossSection).stroke({ color: THEME.tapCore, alpha: 0.98, width: 3.2 });
+      line(node.detail, groundSpanPoints(layout, note.laneStart, note.laneSpan, farDepth))
+        .stroke({ color: 0x3b8ca8, alpha: 0.9, width: 1.2 });
+      node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
+      line(node.interaction, crossSection).stroke({ color: 0xffffff, alpha: 0.001, width: 18 });
+      decorateSelection(node, polygon);
+    };
+
+    const renderFlick = (note: Extract<NoteV1, { type: "flick" }>) => {
+      const depth = depthFor(note.timeUs);
+      if (!inView(depth)) return;
+      const center = rationalToNumber(note.center);
+      const half = rationalToNumber(note.width) / 2;
+      const left = skyPoint(layout, center - half, depth);
+      const right = skyPoint(layout, center + half, depth);
+      const origin = skyPoint(layout, center, depth);
+      const color = note.direction === "left" ? THEME.flickLeft : THEME.flickRight;
+      const noteWidth = Math.max(10, right.x - left.x);
+      const shape = createFlickVisualShape(origin, noteWidth, note.direction);
+      const node = acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
+      node.glow.poly(flatten(shape.base)).fill({ color, alpha: 0.18 * pulse });
+      node.glow.stroke({ color, alpha: 0.2 * pulse, width: 9 });
+      node.body.poly(flatten(shape.base)).fill({ color, alpha: 0.76 });
+      node.body.stroke({ color, alpha: 0.94, width: 1.4 });
+      node.detail.poly(flatten(shape.core)).fill({ color: 0xf4ffff, alpha: 0.94 });
+      node.detail.poly(flatten(shape.terminal)).fill({ color, alpha: 0.99 })
+        .stroke({ color: 0xf8ffff, alpha: 0.96, width: 1.6 });
+      node.detail.circle(shape.terminalCenter.x, shape.terminalCenter.y, 2.2)
+        .fill({ color: 0xffffff, alpha: 0.82 });
+      node.interaction.poly(flatten(shape.base)).fill({ color: 0xffffff, alpha: 0.001 });
+      node.interaction.poly(flatten(shape.terminal)).fill({ color: 0xffffff, alpha: 0.001 });
+      line(node.interaction, [shape.tail, shape.terminalCenter])
+        .stroke({ color: 0xffffff, alpha: 0.001, width: 24 });
+      decorateSelection(node, shape.base);
     };
 
     for (const note of chart.notes) {
@@ -300,119 +472,159 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         const bodyStartUs = Math.max(currentTimeUs, note.timeUs);
         const bodyEndUs = Math.min(visibleEndUs, note.timeUs + note.durationUs);
         if (bodyEndUs > bodyStartUs) {
-          const start = screenPoint(bodyStartUs, 0.5, "ground");
-          const end = screenPoint(bodyEndUs, 0.5, "ground");
-          const x1Start = xAt(layout, note.laneStart / 6, start.progress) + 5;
-          const x2Start = xAt(layout, (note.laneStart + note.laneSpan) / 6, start.progress) - 5;
-          const x1End = xAt(layout, note.laneStart / 6, end.progress) + 2;
-          const x2End = xAt(layout, (note.laneStart + note.laneSpan) / 6, end.progress) - 2;
-          const body = new Graphics().poly([
-            x1Start, start.y,
-            x2Start, start.y,
-            x2End, end.y,
-            x1End, end.y,
-          ]).fill({ color: COLORS.hold, alpha: 0.38 });
-          if (selected.has(note.id)) body.stroke({ color: COLORS.selected, alpha: 0.85, width: 1.5 });
-          makeSelectable(body, note.id, "HOLD", undefined, "ground");
-          layers.bodies.addChild(body);
+          const startDepth = depthFor(bodyStartUs);
+          const endDepth = depthFor(bodyEndUs);
+          const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, startDepth, endDepth);
+          const node = acquire(`${note.id}:body`, note.id, "hold-body", layers.bodies, "HOLD");
+          node.glow.poly(flatten(polygon)).fill({ color: THEME.hold, alpha: 0.1 * pulse });
+          node.body.poly(flatten(polygon)).fill({ color: THEME.hold, alpha: 0.31 });
+          const leftEdge = [
+            groundLaneCoordinatePoint(layout, note.laneStart, startDepth),
+            groundLaneCoordinatePoint(layout, note.laneStart, endDepth),
+          ];
+          const rightEdge = [
+            groundLaneCoordinatePoint(layout, note.laneStart + note.laneSpan, startDepth),
+            groundLaneCoordinatePoint(layout, note.laneStart + note.laneSpan, endDepth),
+          ];
+          const centerLine = [
+            groundLaneCoordinatePoint(layout, note.laneStart + note.laneSpan / 2, startDepth),
+            groundLaneCoordinatePoint(layout, note.laneStart + note.laneSpan / 2, endDepth),
+          ];
+          line(node.detail, leftEdge).stroke({ color: THEME.hold, alpha: 0.9, width: 2 });
+          line(node.detail, rightEdge).stroke({ color: THEME.hold, alpha: 0.9, width: 2 });
+          line(node.detail, centerLine).stroke({ color: THEME.holdCore, alpha: 0.96, width: 2.2 });
+          node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
+          line(node.interaction, centerLine).stroke({ color: 0xffffff, alpha: 0.001, width: 20 });
+          decorateSelection(node, polygon);
         }
-      }
-
-      if (note.type === "field") {
+        renderGroundHead(note);
+      } else if (note.type === "tap") {
+        renderGroundHead(note);
+      } else if (note.type === "flick") {
+        renderFlick(note);
+      } else {
         for (const segment of note.segments) {
           const startUs = Math.max(currentTimeUs, segment.startUs);
           const endUs = Math.min(visibleEndUs, segment.endUs);
           if (endUs <= startUs) continue;
-          const leftPoints: number[] = [];
-          const rightPoints: number[] = [];
-          for (let index = 0; index <= 24; index += 1) {
-            const timeUs = startUs + (endUs - startUs) * index / 24;
+          const leftPoints: PerspectivePoint[] = [];
+          const rightPoints: PerspectivePoint[] = [];
+          for (let index = 0; index <= 28; index += 1) {
+            const timeUs = startUs + (endUs - startUs) * index / 28;
             const depth = depthFor(timeUs);
             if (!inView(depth)) continue;
-            const progress = progressAtDepth(depth);
             const bounds = fieldBoundsAt(segment, timeUs);
-            const y = yAt(layout, "sky", progress);
-            leftPoints.push(xAt(layout, bounds.left, progress), y);
-            rightPoints.unshift(y);
-            rightPoints.unshift(xAt(layout, bounds.right, progress));
+            leftPoints.push(skyPoint(layout, bounds.left, depth));
+            rightPoints.push(skyPoint(layout, bounds.right, depth));
           }
-          if (leftPoints.length < 4) continue;
+          if (leftPoints.length < 2) continue;
           visibleFieldSegments += 1;
-          const field = new Graphics().poly([...leftPoints, ...rightPoints])
-            .fill({ color: COLORS.field, alpha: 0.58 });
-          if (selected.has(note.id)) field.stroke({ color: COLORS.selected, alpha: 0.9, width: 2 });
-          makeSelectable(field, note.id, "FIELD", undefined, "sky");
-          layers.field.addChild(field);
+          const polygon = [...leftPoints, ...rightPoints.slice().reverse()];
+          const node = acquire(
+            `${note.id}:segment:${segment.id}`,
+            note.id,
+            "field",
+            layers.field,
+            "FIELD",
+          );
+          line(node.glow, leftPoints).stroke({ color: THEME.fieldGlow, alpha: 0.34 * pulse, width: 11 });
+          line(node.glow, rightPoints).stroke({ color: THEME.fieldGlow, alpha: 0.34 * pulse, width: 11 });
+          node.body.poly(flatten(polygon)).fill({ color: THEME.field, alpha: 0.38 });
+          line(node.detail, leftPoints).stroke({ color: THEME.fieldEdge, alpha: 0.94, width: 2.2 });
+          line(node.detail, rightPoints).stroke({ color: THEME.fieldEdge, alpha: 0.94, width: 2.2 });
+          line(node.detail, [leftPoints[0], rightPoints[0]])
+            .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
+          line(node.detail, [leftPoints.at(-1)!, rightPoints.at(-1)!])
+            .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
+          node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
+          decorateSelection(node, polygon);
         }
-      } else {
-        renderHead(note);
       }
 
-      if (note.type === "hold" || note.type === "field") {
-        const dots = new Graphics();
+      if ((note.type === "hold" || note.type === "field")
+        && (hoveredId === note.id || selected.has(note.id))) {
+        const node = acquire(`${note.id}:handles`, note.id, "handles", layers.edit, note.type.toUpperCase());
         for (const sample of noteSamples(note, chart)) {
           const depth = depthFor(sample.timeUs);
           if (!inView(depth)) continue;
-          const progress = progressAtDepth(depth);
+          let point: PerspectivePoint;
           if (note.type === "hold") {
-            const center = (note.laneStart + note.laneSpan / 2) / 6;
-            dots.circle(xAt(layout, center, progress), yAt(layout, "ground", progress), 2)
-              .fill({ color: COLORS.selected, alpha: 0.78 });
+            point = groundLaneCoordinatePoint(
+              layout,
+              note.laneStart + note.laneSpan / 2,
+              depth,
+            );
           } else {
             const segment = note.segments.find((item) => item.id === sample.segmentId);
             if (!segment) continue;
             const bounds = fieldBoundsAt(segment, sample.timeUs);
-            dots.circle(xAt(layout, (bounds.left + bounds.right) / 2, progress), yAt(layout, "sky", progress), 2)
-              .fill({ color: COLORS.selected, alpha: 0.72 });
+            point = skyPoint(layout, (bounds.left + bounds.right) / 2, depth);
           }
+          node.detail.circle(point.x, point.y, 3.2)
+            .fill({ color: THEME.selected, alpha: 0.94 })
+            .stroke({ color: THEME.hovered, alpha: 0.9, width: 1 });
         }
-        layers.notes.addChild(dots);
       }
     }
 
     for (const event of chart.events) {
       const depth = depthFor(event.timeUs);
       if (!inView(depth)) continue;
-      const progress = progressAtDepth(depth);
-      const y = yAt(layout, "ground", progress);
-      let x = leftAt(layout, progress) - 18;
-      let color = COLORS.tempo;
-      let text = "BPM";
+      const groundCenter = projectTrackPoint(layout, { x: 0, height: 0 }, depth);
+      let x = groundBoundaryPoint(layout, 0, depth).x - 20;
+      let y = groundCenter.y;
+      let color: number = THEME.tempo;
+      let label: string = "BPM";
       if (event.type === "scroll-speed") {
-        x -= 18;
-        color = COLORS.scroll;
-        text = `${(event.multiplierMicro / 1_000_000).toFixed(2)}×`;
+        x -= 34;
+        color = THEME.scroll;
+        label = `${(event.multiplierMicro / 1_000_000).toFixed(2)}×`;
       } else if (event.type === "lane-visibility") {
-        x = xAt(layout, (event.lane + 0.5) / 6, progress);
-        color = event.enabled ? COLORS.laneEvent : 0xff7b91;
-        text = event.enabled ? "ON" : "OFF";
+        const point = groundLaneCoordinatePoint(layout, event.lane + 0.5, depth);
+        x = point.x;
+        y = point.y;
+        color = event.enabled ? THEME.laneEvent : THEME.rightEdge;
+        label = event.enabled ? "ON" : "OFF";
       }
       const marker = new Graphics().poly([x, y - 6, x + 6, y, x, y + 6, x - 6, y])
         .fill({ color, alpha: 0.98 });
-      if (selected.has(event.id)) marker.stroke({ color: COLORS.selected, width: 2 });
-      makeSelectable(marker, event.id, event.type.toUpperCase(), new Rectangle(x - 9, y - 9, 18, 18));
+      if (selected.has(event.id)) marker.stroke({ color: THEME.selected, width: 2 });
+      marker.eventMode = "static";
+      marker.cursor = "pointer";
+      marker.hitArea = new Rectangle(x - 10, y - 10, 20, 20);
+      marker.on("pointerdown", (pointerEvent: FederatedPointerEvent) => {
+        pointerEvent.stopPropagation();
+        useEditorStore.getState().setSelection([event.id]);
+      });
       layers.events.addChild(marker);
-      addText(layers.events, text, x + 9, y - 6, 8, color);
+      addText(layers.events, label, x + 9, y - 6, 8, color);
     }
 
-    const judgement = new Graphics()
-      .moveTo(layout.leftBottom, layout.groundJudgeY)
-      .lineTo(layout.rightBottom, layout.groundJudgeY)
-      .stroke({ color: COLORS.judgement, width: 2.5 });
-    const skyJudgement = new Graphics()
-      .moveTo(layout.skyLineLeft, layout.skyJudgeY)
-      .lineTo(layout.skyLineRight, layout.skyJudgeY)
-      .stroke({ color: COLORS.skyJudgement, width: 3 });
-    layers.overlay.addChild(judgement, skyJudgement);
-    addText(layers.overlay, "GROUND", layout.leftBottom + 4, layout.groundJudgeY + 7, 9, COLORS.judgement);
-    addText(layers.overlay, "SKY", layout.skyLineLeft + 8, layout.skyJudgeY - 18, 9, COLORS.skyJudgement);
-    addText(layers.overlay, `${(currentTimeUs / 1_000_000).toFixed(3)} s`, layout.rightBottom - 70, layout.groundJudgeY + 7, 9, COLORS.judgement);
+    for (const [key, node] of visualsRef.current) {
+      if (visibleKeys.has(key)) continue;
+      node.container.destroy({ children: true });
+      visualsRef.current.delete(key);
+    }
+
+    const skyGlow = new Graphics();
+    const skyCore = new Graphics();
+    const skyLine = [skyJudgementPoint(layout, 0), skyJudgementPoint(layout, 1)];
+    line(skyGlow, skyLine).stroke({ color: THEME.skyEdge, alpha: 0.3, width: 11 });
+    line(skyCore, skyLine).stroke({ color: THEME.skyEdge, alpha: 0.98, width: 3 });
+    layers.overlay.addChild(skyGlow, skyCore);
+    const groundLeft = groundBoundaryPoint(layout, 0, 0);
+    const groundRight = groundBoundaryPoint(layout, 6, 0);
+    addText(layers.overlay, "GROUND", Math.max(8, groundLeft.x + 6), layout.groundJudgeY + 9, 9, THEME.lane);
+    addText(layers.overlay, "SKY", Math.max(8, skyLine[0].x + 12), layout.skyJudgeY - 19, 9, THEME.skyEdge);
+    addText(layers.overlay, `${(currentTimeUs / 1_000_000).toFixed(3)} s`, Math.min(width - 78, groundRight.x - 70), layout.groundJudgeY + 9, 9, THEME.lane);
 
     const finishDrag = () => {
       if (!dragRef.current) return;
       dragRef.current = null;
       const state = useEditorStore.getState();
-      if (state.snapEnabled) state.setCurrentTimeUs(timing.snapTimeUs(state.currentTimeUs, state.snapSubdivision));
+      if (state.snapEnabled) {
+        state.setCurrentTimeUs(timing.snapTimeUs(state.currentTimeUs, state.snapSubdivision));
+      }
       state.setStatusMessage("已定位编辑时间");
     };
     const beginDrag = (event: FederatedPointerEvent) => {
@@ -421,9 +633,9 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       dragRef.current = { startY: event.global.y, startTimeUs: useEditorStore.getState().currentTimeUs };
     };
     for (const judgeY of [layout.groundJudgeY, layout.skyJudgeY]) {
-      const handleX = Math.max(5, layout.leftBottom - 30);
+      const handleX = Math.max(6, layout.leftBottom - 30);
       const hit = new Graphics().roundRect(handleX, judgeY - 8, 24, 16, 4)
-        .fill({ color: 0x8190aa, alpha: 0.24 })
+        .fill({ color: 0x8190aa, alpha: 0.2 })
         .stroke({ color: 0xb8c5db, alpha: 0.5, width: 1 });
       hit.eventMode = "static";
       hit.cursor = "ns-resize";
@@ -438,8 +650,11 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     app.stage.on("pointermove", (event: FederatedPointerEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
-      const depth = -(event.global.y - drag.startY) / Math.max(1, layout.groundJudgeY - layout.horizonY);
-      useEditorStore.getState().setCurrentTimeUs(visualTiming.timeAtDepth(drag.startTimeUs, depth, trackSpeed));
+      const depth = -(event.global.y - drag.startY)
+        / Math.max(1, layout.groundJudgeY - layout.farGroundY);
+      useEditorStore.getState().setCurrentTimeUs(
+        visualTiming.timeAtDepth(drag.startTimeUs, depth, trackSpeed),
+      );
     });
     app.stage.on("pointerup", finishDrag);
     app.stage.on("pointerupoutside", finishDrag);
@@ -449,41 +664,50 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         state.setSelection([]);
         return;
       }
-      const skyTool = state.tool === "flick-left" || state.tool === "flick-right" || state.tool === "field";
-      const groundTool = state.tool === "tap" || state.tool === "hold" || state.tool === "lane";
-      const layer: PerspectiveLayer = skyTool ? "sky" : "ground";
-      const depth = depthAtY(layout, layer, event.global.y);
-      if (depth === undefined) {
-        state.setStatusMessage(skyTool ? "请在抬高的 SKY 轨道内放置" : "请在 GROUND 轨道内放置");
-        return;
-      }
-      const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, depth, state.trackSpeed);
-      const timeUs = state.snapEnabled
-        ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
-        : rawTimeUs;
-      let laneOrPosition = 0;
+      const skyTool = state.tool === "flick-left"
+        || state.tool === "flick-right"
+        || state.tool === "field";
+      const groundTool = state.tool === "tap"
+        || state.tool === "hold"
+        || state.tool === "lane"
+        || state.tool === "tempo"
+        || state.tool === "scroll";
       if (skyTool) {
-        const ratio = ratioAtX(layout, event.global.x, depth);
-        if (ratio === undefined) {
-          state.setStatusMessage("请在 SKY 轨道范围内放置");
+        const position = skyPositionAtScreen(layout, event.global.x, event.global.y);
+        if (!position) {
+          state.setStatusMessage("请在抬高的 SKY 轨道内放置");
           return;
         }
-        laneOrPosition = ratio;
-      } else if (groundTool) {
-        const lane = laneAtX(layout, event.global.x, depth);
-        if (lane === undefined) {
+        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
+        const timeUs = state.snapEnabled
+          ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
+          : rawTimeUs;
+        state.addAt(timeUs, position.ratio);
+        return;
+      }
+      if (groundTool) {
+        const position = groundPositionAtScreen(layout, event.global.x, event.global.y);
+        if (!position) {
           state.setStatusMessage("请在 GROUND 轨道范围内放置");
           return;
         }
-        laneOrPosition = lane;
+        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
+        const timeUs = state.snapEnabled
+          ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
+          : rawTimeUs;
+        state.addAt(timeUs, position.lane);
       }
-      state.addAt(timeUs, laneOrPosition);
     });
+
     hostRef.current?.setAttribute("data-visible-end-us", String(visibleEndUs));
     hostRef.current?.setAttribute("data-visible-field-segments", String(visibleFieldSegments));
+    hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
+    hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
   }, [
     chart,
     currentTimeUs,
+    hoveredId,
+    playing,
     rendererReady,
     selectedIds,
     sizeVersion,
