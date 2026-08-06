@@ -446,10 +446,8 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       const half = rationalToNumber(note.width) / 2;
       const left = skyPoint(layout, center - half, depth);
       const right = skyPoint(layout, center + half, depth);
-      const origin = skyPoint(layout, center, depth);
       const color = note.direction === "left" ? THEME.flickLeft : THEME.flickRight;
-      const noteWidth = Math.max(10, right.x - left.x);
-      const shape = createFlickVisualShape(origin, noteWidth, note.direction);
+      const shape = createFlickVisualShape(left, right, note.direction);
       const node = acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
       node.glow.poly(flatten(shape.base)).fill({ color, alpha: 0.18 * pulse });
       node.glow.stroke({ color, alpha: 0.2 * pulse, width: 9 });
@@ -458,8 +456,6 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       node.detail.poly(flatten(shape.core)).fill({ color: 0xf4ffff, alpha: 0.94 });
       node.detail.poly(flatten(shape.terminal)).fill({ color, alpha: 0.99 })
         .stroke({ color: 0xf8ffff, alpha: 0.96, width: 1.6 });
-      node.detail.circle(shape.terminalCenter.x, shape.terminalCenter.y, 2.2)
-        .fill({ color: 0xffffff, alpha: 0.82 });
       node.interaction.poly(flatten(shape.base)).fill({ color: 0xffffff, alpha: 0.001 });
       node.interaction.poly(flatten(shape.terminal)).fill({ color: 0xffffff, alpha: 0.001 });
       line(node.interaction, [shape.tail, shape.terminalCenter])

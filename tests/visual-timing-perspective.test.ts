@@ -126,18 +126,26 @@ describe("双层透视几何", () => {
     expect(span[1].y).toBeCloseTo(span[2].y, 8);
   });
 
-  it("builds Flick sweeps toward a terminal bar at the chart coordinate", () => {
-    const origin = { x: 400, y: 260 };
-    const right = createFlickVisualShape(origin, 36, "right");
-    const left = createFlickVisualShape(origin, 36, "left");
+  it("keeps mirrored Flick sweeps inside their chart span with angled terminals", () => {
+    const leftEdge = { x: 360, y: 260 };
+    const rightEdge = { x: 440, y: 260 };
+    const right = createFlickVisualShape(leftEdge, rightEdge, "right");
+    const left = createFlickVisualShape(leftEdge, rightEdge, "left");
 
-    expect(right.terminalCenter).toEqual(origin);
-    expect(right.tail.x).toBeLessThan(origin.x);
-    expect(left.tail.x).toBeGreaterThan(origin.x);
-    expect(right.base[0].y).toBeCloseTo(right.base.at(-1)!.y, 8);
-    expect(Math.abs(right.base[18].y - right.base[19].y)).toBeGreaterThan(10);
-    expect(Math.min(...right.terminal.map((point) => point.y))).toBeLessThan(origin.y);
-    expect(Math.max(...right.terminal.map((point) => point.y))).toBeGreaterThan(origin.y);
+    expect(right.terminalCenter).toEqual(rightEdge);
+    expect(left.terminalCenter).toEqual(leftEdge);
+    expect(right.tail.x).toBe(leftEdge.x);
+    expect(left.tail.x).toBe(rightEdge.x);
+    for (const shape of [right, left]) {
+      const points = [...shape.base, ...shape.core, ...shape.terminal];
+      expect(Math.min(...points.map((point) => point.x))).toBeGreaterThanOrEqual(leftEdge.x);
+      expect(Math.max(...points.map((point) => point.x))).toBeLessThanOrEqual(rightEdge.x);
+    }
+    expect(right.terminal[1].x).not.toBe(right.terminal[2].x);
+    expect(left.terminal[1].x).not.toBe(left.terminal[2].x);
+    expect(right.terminal.map((point) => point.x)).toEqual(
+      left.terminal.map((point) => 800 - point.x),
+    );
   });
 
   it("uses every Field segment when calculating its time range", () => {

@@ -1,6 +1,60 @@
-import type { BaseTiming, ChartV1, TempoEvent } from "./types";
+import { rational, rationalToNumber } from "./rational";
+import type { BaseTiming, ChartV1, Rational, TempoEvent } from "./types";
 
 const MINUTE_US_TIMES_BPM_SCALE = 60_000_000_000_000;
+const MUSICAL_DENOMINATORS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 48, 64, 96, 192];
+
+export function parseBeatCount(input: string): Rational {
+  const value = input.trim();
+  const fraction = value.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (fraction) {
+    const numerator = Number(fraction[1]);
+    const denominator = Number(fraction[2]);
+    if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator)
+      || numerator <= 0 || denominator <= 0) {
+      throw new Error("Beat count must be a positive fraction");
+    }
+    return rational(numerator, denominator);
+  }
+
+  const decimal = value.match(/^(\d+)(?:\.(\d*))?$|^\.(\d+)$/);
+  if (!decimal) throw new Error("Beat count must be a positive number or fraction");
+  const integerPart = decimal[1] ?? "0";
+  const fractionalPart = decimal[2] ?? decimal[3] ?? "";
+  if (fractionalPart.length > 9) {
+    throw new Error("Beat count supports at most 9 decimal places");
+  }
+  const denominator = 10 ** fractionalPart.length;
+  const numerator = Number(`${integerPart}${fractionalPart}`);
+  if (!Number.isSafeInteger(numerator) || numerator <= 0) {
+    throw new Error("Beat count must be positive");
+  }
+  return rational(numerator, denominator);
+}
+
+export function formatBeatCount(beatCount: number): string {
+  if (!Number.isFinite(beatCount) || beatCount <= 0) return "0";
+  let bestNumerator = 0;
+  let bestDenominator = 1;
+  let bestError = Number.POSITIVE_INFINITY;
+  for (const denominator of MUSICAL_DENOMINATORS) {
+    const numerator = Math.round(beatCount * denominator);
+    if (numerator <= 0) continue;
+    const error = Math.abs(beatCount - numerator / denominator);
+    if (error < bestError) {
+      bestNumerator = numerator;
+      bestDenominator = denominator;
+      bestError = error;
+    }
+  }
+  if (bestError <= 0.000_05) {
+    const normalized = rational(bestNumerator, bestDenominator);
+    return normalized.denominator === 1
+      ? String(normalized.numerator)
+      : `${normalized.numerator}/${normalized.denominator}`;
+  }
+  return String(Number(beatCount.toFixed(6)));
+}
 
 export interface GridLine {
   timeUs: number;
@@ -93,6 +147,19 @@ export class TimingMap {
     return Math.round((low + high) / 2);
   }
 
+  durationUsForBeats(startUs: number, beatCount: number | Rational): number {
+    const beats = typeof beatCount === "number" ? beatCount : rationalToNumber(beatCount);
+    if (!Number.isFinite(beats) || beats <= 0) {
+      throw new Error("Beat duration must be positive");
+    }
+    const endBeat = this.beatAt(startUs) + beats;
+    return Math.max(1, this.timeAtBeat(endBeat) - Math.round(startUs));
+  }
+
+  beatsBetween(startUs: number, endUs: number): number {
+    return this.beatAt(endUs) - this.beatAt(startUs);
+  }
+
   snapTimeUs(timeUs: number, subdivisionsPerBeat: number): number {
     if (!Number.isInteger(subdivisionsPerBeat) || subdivisionsPerBeat <= 0) {
       throw new Error("Subdivision must be a positive integer");
@@ -130,4 +197,3 @@ export function bpmNumberToMicro(bpm: number): number {
   if (!Number.isFinite(bpm) || bpm <= 0) throw new Error("BPM must be positive");
   return Math.round(bpm * 1_000_000);
 }
-

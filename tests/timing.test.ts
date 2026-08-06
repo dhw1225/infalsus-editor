@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyChart, TimingMap } from "../src/core";
+import {
+  createEmptyChart,
+  formatBeatCount,
+  parseBeatCount,
+  TimingMap,
+} from "../src/core";
 
 describe("TimingMap", () => {
   it("integrates tempo changes in both directions", () => {
@@ -36,5 +41,33 @@ describe("TimingMap", () => {
     expect(lines.find((line) => line.beat === 0)?.major).toBe(true);
     expect(lines.find((line) => line.beat === 1)?.major).toBe(false);
     expect(lines.find((line) => line.beat === 4)?.major).toBe(true);
+  });
+
+  it("converts positive beat durations across tempo changes", () => {
+    const chart = createEmptyChart("ultimate", 120);
+    chart.events.push({
+      id: "slow",
+      type: "tempo",
+      timeUs: 1_000_000,
+      bpmMicro: 60_000_000,
+      meterNumerator: 4,
+      meterDenominator: 4,
+      phaseMode: "continue",
+    });
+    const timing = new TimingMap(chart);
+
+    expect(timing.durationUsForBeats(0, 1)).toBe(500_000);
+    expect(timing.durationUsForBeats(750_000, 1)).toBe(750_000);
+    expect(timing.beatsBetween(750_000, 1_500_000)).toBeCloseTo(1, 6);
+    expect(timing.durationUsForBeats(1_000_000, 0.25)).toBe(250_000);
+    expect(() => timing.durationUsForBeats(0, 0)).toThrow(/positive/);
+  });
+
+  it("parses fractional beat input and hides floating-point tails", () => {
+    expect(parseBeatCount("11/4")).toEqual({ numerator: 11, denominator: 4 });
+    expect(parseBeatCount("0.2500001")).toEqual({ numerator: 2_500_001, denominator: 10_000_000 });
+    expect(formatBeatCount(2.749_999)).toBe("11/4");
+    expect(formatBeatCount(0.250_000_1)).toBe("1/4");
+    expect(() => parseBeatCount("1/0")).toThrow(/positive fraction/);
   });
 });

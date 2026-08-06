@@ -276,18 +276,26 @@ export function skyJudgementPoint(
 
 /**
  * Builds an original vector approximation of the game's three-part Flick
- * silhouette: a tapered sweep, a narrow luminous core, and a terminal bar.
- * The chart coordinate is the terminal; the tail extends opposite motion.
+ * silhouette: a tapered sweep, a narrow luminous core, and an angled terminal.
+ * The sweep stays inside the chart area's projected span and terminates at the
+ * edge matching the requested motion direction.
  */
 export function createFlickVisualShape(
-  origin: PerspectivePoint,
-  noteWidth: number,
+  left: PerspectivePoint,
+  right: PerspectivePoint,
   direction: "left" | "right",
 ): FlickVisualShape {
+  const minimumX = Math.min(left.x, right.x);
+  const maximumX = Math.max(left.x, right.x);
+  const span = Math.max(1, maximumX - minimumX);
   const sign = direction === "left" ? -1 : 1;
-  const length = clamp(noteWidth * 3.2, 56, 240);
-  const terminalHeight = clamp(noteWidth * 0.22, 13, 28);
-  const steps = 18;
+  const tailX = direction === "left" ? maximumX : minimumX;
+  const terminalX = direction === "left" ? minimumX : maximumX;
+  const tailY = direction === "left" ? right.y : left.y;
+  const terminalY = direction === "left" ? left.y : right.y;
+  const terminalHeight = clamp(span * 0.18, 9, 24);
+  const terminalWidth = Math.min(span * 0.28, terminalHeight * 0.9);
+  const steps = 14;
   const upper: PerspectivePoint[] = [];
   const lower: PerspectivePoint[] = [];
   const coreUpper: PerspectivePoint[] = [];
@@ -295,46 +303,34 @@ export function createFlickVisualShape(
 
   for (let index = 0; index <= steps; index += 1) {
     const progress = index / steps;
-    const thickness = terminalHeight * progress ** 0.48;
-    const baseline = origin.y + terminalHeight * 0.1 * (1 - progress)
-      + Math.sin(progress * Math.PI) * terminalHeight * 0.12;
-    const x = origin.x - sign * length * (1 - progress);
+    const thickness = Math.max(1.2, terminalHeight * progress ** 0.58);
+    const baseline = tailY + (terminalY - tailY) * progress
+      + Math.sin(progress * Math.PI) * terminalHeight * 0.1;
+    const x = tailX + (terminalX - tailX) * progress;
     upper.push({ x, y: baseline - thickness / 2 });
     lower.push({ x, y: baseline + thickness / 2 });
 
-    const coreCenter = baseline + thickness * 0.22;
-    const coreHalf = 0.55 + progress * 0.9;
+    const coreCenter = baseline + thickness * 0.16;
+    const coreHalf = Math.min(thickness * 0.22, 1.8);
     coreUpper.push({ x, y: coreCenter - coreHalf });
     coreLower.push({ x, y: coreCenter + coreHalf });
   }
 
-  const barHalfWidth = clamp(noteWidth * 0.035, 3.5, 6);
-  const barTop = origin.y - terminalHeight * 0.67;
-  const barBottom = origin.y + terminalHeight * 0.67;
-  const terminal = sign > 0
-    ? [
-      { x: origin.x - barHalfWidth, y: barTop + 2 },
-      { x: origin.x - barHalfWidth / 2, y: barTop },
-      { x: origin.x + barHalfWidth, y: barTop + 3 },
-      { x: origin.x + barHalfWidth, y: barBottom - 3 },
-      { x: origin.x + barHalfWidth / 2, y: barBottom },
-      { x: origin.x - barHalfWidth, y: barBottom - 2 },
-    ]
-    : [
-      { x: origin.x + barHalfWidth, y: barTop + 2 },
-      { x: origin.x + barHalfWidth / 2, y: barTop },
-      { x: origin.x - barHalfWidth, y: barTop + 3 },
-      { x: origin.x - barHalfWidth, y: barBottom - 3 },
-      { x: origin.x - barHalfWidth / 2, y: barBottom },
-      { x: origin.x + barHalfWidth, y: barBottom - 2 },
-    ];
+  const terminal = [
+    { x: terminalX - sign * terminalWidth, y: terminalY - terminalHeight * 0.58 },
+    { x: terminalX - sign * terminalWidth * 0.08, y: terminalY - terminalHeight * 0.38 },
+    { x: terminalX, y: terminalY + terminalHeight * 0.42 },
+    { x: terminalX - sign * terminalWidth * 0.72, y: terminalY + terminalHeight * 0.62 },
+    { x: terminalX - sign * terminalWidth, y: terminalY + terminalHeight * 0.22 },
+    { x: terminalX - sign * terminalWidth * 0.82, y: terminalY - terminalHeight * 0.32 },
+  ];
 
   return {
     base: [...upper, ...lower.reverse()],
     core: [...coreUpper, ...coreLower.reverse()],
     terminal,
     tail: upper[0],
-    terminalCenter: origin,
+    terminalCenter: { x: terminalX, y: terminalY },
   };
 }
 

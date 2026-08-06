@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { createId, rationalFromFloat, rationalToNumber, validateChart, type ControlEvent, type NoteV1 } from "../core";
+import {
+  rationalFromFloat,
+  rationalToNumber,
+  formatBeatCount,
+  parseBeatCount,
+  TimingMap,
+  validateChart,
+  type ChartV1,
+  type ControlEvent,
+  type NoteV1,
+  type Rational,
+} from "../core";
 import { activeChart, useEditorStore } from "../store/editorStore";
 
 function NumberField({
@@ -8,6 +19,7 @@ function NumberField({
   step = 1,
   min,
   max,
+  disabled = false,
   onChange,
 }: {
   label: string;
@@ -15,6 +27,7 @@ function NumberField({
   step?: number;
   min?: number;
   max?: number;
+  disabled?: boolean;
   onChange: (value: number) => void;
 }) {
   return (
@@ -26,6 +39,7 @@ function NumberField({
         step={step}
         min={min}
         max={max}
+        disabled={disabled}
         onChange={(event) => onChange(Number(event.target.value))}
       />
     </label>
@@ -36,11 +50,15 @@ function PositiveNumberField({
   label,
   value,
   step,
+  invalidTitle = "无法设置流速倍率",
+  invalidMessage = "流速倍率必须是大于 0 的数字；本次修改已被拒绝。",
   onCommit,
 }: {
   label: string;
   value: number;
   step: number;
+  invalidTitle?: string;
+  invalidMessage?: string;
   onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -51,7 +69,7 @@ function PositiveNumberField({
     const next = Number(draft);
     if (!Number.isFinite(next) || next <= 0) {
       setDraft(String(value));
-      showAlert("无法设置流速倍率", "流速倍率必须是大于 0 的数字；本次修改已被拒绝。");
+      showAlert(invalidTitle, invalidMessage);
       return;
     }
     onCommit(next);
@@ -79,7 +97,82 @@ function PositiveNumberField({
   );
 }
 
-function NoteInspector({ note }: { note: NoteV1 }) {
+function BeatCountField({
+  value,
+  onCommit,
+}: {
+  value: string;
+  onCommit: (value: Rational) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const showAlert = useEditorStore((state) => state.showAlert);
+  useEffect(() => setDraft(value), [value]);
+
+  const commit = () => {
+    try {
+      onCommit(parseBeatCount(draft));
+    } catch {
+      setDraft(value);
+      showAlert(
+        "无法设置持续拍数",
+        "请输入大于 0 的整数、小数或分数，例如 1、0.25、11/4。",
+      );
+    }
+  };
+
+  return (
+    <label className="field-row">
+      <span>持续拍数</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={draft}
+        spellCheck={false}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            setDraft(value);
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function DurationFields({
+  chart,
+  startUs,
+  endUs,
+  onDurationUsChange,
+}: {
+  chart: ChartV1;
+  startUs: number;
+  endUs: number;
+  onDurationUsChange: (durationUs: number) => void;
+}) {
+  const timing = new TimingMap(chart);
+  return (
+    <>
+      <BeatCountField
+        value={formatBeatCount(timing.beatsBetween(startUs, endUs))}
+        onCommit={(beats) => onDurationUsChange(timing.durationUsForBeats(startUs, beats))}
+      />
+      <PositiveNumberField
+        label="持续时间 (ms)"
+        value={(endUs - startUs) / 1_000}
+        step={1}
+        invalidTitle="无法设置持续时间"
+        invalidMessage="持续时间必须是大于 0 的数字；本次修改已被拒绝。"
+        onCommit={(milliseconds) => onDurationUsChange(Math.max(1, Math.round(milliseconds * 1_000)))}
+      />
+    </>
+  );
+}
+
+function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
   const updateNote = useEditorStore((state) => state.updateNote);
   const update = (recipe: (target: NoteV1) => void) => updateNote(note.id, recipe);
 
@@ -105,9 +198,14 @@ function NoteInspector({ note }: { note: NoteV1 }) {
         </>
       )}
       {note.type === "hold" && (
-        <NumberField label="时长 (ms)" value={note.durationUs / 1_000} step={1} min={1} onChange={(value) => update((target) => {
-          if (target.type === "hold") target.durationUs = Math.round(value * 1_000);
-        })} />
+        <DurationFields
+          chart={chart}
+          startUs={note.timeUs}
+          endUs={note.timeUs + note.durationUs}
+          onDurationUsChange={(durationUs) => update((target) => {
+            if (target.type === "hold") target.durationUs = durationUs;
+          })}
+        />
       )}
       {note.type === "flick" && (
         <>
@@ -123,14 +221,24 @@ function NoteInspector({ note }: { note: NoteV1 }) {
         </>
       )}
       {note.type === "field" && note.segments[0] && (
-        <FieldSegmentInspector note={note} />
+        <FieldSegmentInspector note={note} chart={chart} />
       )}
     </>
   );
 }
 
-function FieldSegmentInspector({ note }: { note: Extract<NoteV1, { type: "field" }> }) {
+function FieldSegmentInspector({
+  note,
+  chart,
+}: {
+  note: Extract<NoteV1, { type: "field" }>;
+  chart: ChartV1;
+}) {
   const updateNote = useEditorStore((state) => state.updateNote);
+  const appendFieldSegment = useEditorStore((state) => state.appendFieldSegment);
+  const removeFieldSegment = useEditorStore((state) => state.removeFieldSegment);
+  const moveFieldStart = useEditorStore((state) => state.moveFieldStart);
+  const setFieldSegmentDuration = useEditorStore((state) => state.setFieldSegmentDuration);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const safeIndex = Math.min(selectedIndex, Math.max(0, note.segments.length - 1));
   const segment = note.segments[safeIndex];
@@ -139,61 +247,14 @@ function FieldSegmentInspector({ note }: { note: Extract<NoteV1, { type: "field"
     if (target.type !== "field" || !target.segments[safeIndex]) return;
     const current = target.segments[safeIndex] as typeof segment;
     recipe(current);
-    const previous = target.segments[safeIndex - 1];
-    if (previous) {
-      previous.endUs = current.startUs;
-      previous.end = {
-        center: { ...current.start.center },
-        width: { ...current.start.width },
-      };
-    }
-    const next = target.segments[safeIndex + 1];
-    if (next) {
-      next.startUs = current.endUs;
-      next.start = {
-        center: { ...current.end.center },
-        width: { ...current.end.width },
-      };
-    }
   });
   const appendSegment = () => {
-    updateNote(note.id, (target) => {
-      if (target.type !== "field") return;
-      const last = target.segments.at(-1);
-      if (!last) return;
-      target.segments.push({
-        id: createId(),
-        startUs: last.endUs,
-        endUs: last.endUs + 1_500_000,
-        start: {
-          center: { ...last.end.center },
-          width: { ...last.end.width },
-        },
-        end: {
-          center: { ...last.end.center },
-          width: { ...last.end.width },
-        },
-        centerEasing: "linear",
-        widthEasing: "linear",
-      });
-    });
+    appendFieldSegment(note.id);
     setSelectedIndex(note.segments.length);
   };
   const removeSegment = () => {
     if (note.segments.length <= 1) return;
-    updateNote(note.id, (target) => {
-      if (target.type !== "field") return;
-      target.segments.splice(safeIndex, 1);
-      const previous = target.segments[safeIndex - 1];
-      const next = target.segments[safeIndex];
-      if (previous && next) {
-        next.startUs = previous.endUs;
-        next.start = {
-          center: { ...previous.end.center },
-          width: { ...previous.end.width },
-        };
-      }
-    });
+    removeFieldSegment(note.id, segment.id);
     setSelectedIndex(Math.max(0, safeIndex - 1));
   };
   return (
@@ -217,8 +278,18 @@ function FieldSegmentInspector({ note }: { note: Extract<NoteV1, { type: "field"
           </button>
         ))}
       </div>
-      <NumberField label="开始 (ms)" value={segment.startUs / 1_000} onChange={(value) => updateSegment((target) => { target.startUs = Math.round(value * 1_000); })} />
-      <NumberField label="结束 (ms)" value={segment.endUs / 1_000} onChange={(value) => updateSegment((target) => { target.endUs = Math.round(value * 1_000); })} />
+      <NumberField
+        label={safeIndex === 0 ? "整链开始 (ms)" : "分段开始 (ms)"}
+        value={segment.startUs / 1_000}
+        disabled={safeIndex !== 0}
+        onChange={(value) => moveFieldStart(note.id, Math.round(value * 1_000))}
+      />
+      <DurationFields
+        chart={chart}
+        startUs={segment.startUs}
+        endUs={segment.endUs}
+        onDurationUsChange={(durationUs) => setFieldSegmentDuration(note.id, segment.id, durationUs)}
+      />
       <NumberField label="起点中心" value={rationalToNumber(segment.start.center)} step={0.01} min={0} max={1} onChange={(value) => updateSegment((target) => { target.start.center = rationalFromFloat(value); })} />
       <NumberField label="起点宽度" value={rationalToNumber(segment.start.width)} step={0.01} min={0.01} max={1} onChange={(value) => updateSegment((target) => { target.start.width = rationalFromFloat(value); })} />
       <NumberField label="终点中心" value={rationalToNumber(segment.end.center)} step={0.01} min={0} max={1} onChange={(value) => updateSegment((target) => { target.end.center = rationalFromFloat(value); })} />
@@ -264,7 +335,7 @@ export function Inspector() {
   return (
     <aside className="inspector-panel">
       <div className="panel-kicker">INSPECTOR</div>
-      {selectedNote ? <NoteInspector note={selectedNote} /> : selectedEvent ? <EventInspector event={selectedEvent} /> : (
+      {selectedNote ? <NoteInspector note={selectedNote} chart={chart} /> : selectedEvent ? <EventInspector event={selectedEvent} /> : (
         <>
           <div className="inspector-title"><strong>谱面设置</strong><span>{difficulty.toUpperCase()}</span></div>
           <label className="field-row"><span>曲名</span><input value={bundle.manifest.metadata.title} onChange={(event) => execute("修改曲名", (draft) => { draft.manifest.metadata.title = event.target.value; })} /></label>

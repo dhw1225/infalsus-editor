@@ -14,7 +14,7 @@
 - Tempo and scroll events can be placed by depth and are displayed in the side event rail; lane events remain on their ground lane.
 - Clicking an existing object always selects it before placing, regardless of the active authoring tool. Heads and event markers take precedence over Hold/Field bodies; empty surface clicks perform placement.
 - Placement is snapped through the active tempo map unless snap is disabled. Changing subdivision never moves existing objects.
-- New Holds and Fields receive useful default durations and become selected immediately for exact inspector editing.
+- New Holds, Fields, and appended Field segments default to one BPM-aware beat (one quarter note) and become selected immediately for exact inspector editing.
 
 ## Editing and transport
 
@@ -22,7 +22,8 @@
 - Playback rate changes the audio clock rate. Player chart speed is a session preference with range 0.5–10.0, step 0.1, and default 2.0; saved positive `scroll-speed` events remain chart data and are integrated into visual distance.
 - While paused, the mouse wheel moves by one active subdivision, Shift+wheel moves by one beat, and dragging either judgement line scrubs continuously before optional snap on release.
 - Non-positive scroll multipliers are refused with an in-app warning dialog and never enter command history.
-- Field boundaries are displayed but centre and width are the editable source values. Centre and width easing are independent.
+- Hold and Field-segment duration inspectors expose synchronized positive beat and millisecond inputs. Beat input accepts integers, decimals, and fractions such as `11/4`, and displayed values normalize microsecond-rounding noise back to musical fractions. Integer microseconds remain authoritative, so later BPM edits change the displayed beat count without retiming existing notes.
+- Field boundaries are displayed but centre and width are the editable source values. Centre and width easing are independent. Adjacent segments remain contiguous in time while each side of a join owns independent centre and width values; resizing a segment shifts the suffix without changing later segment durations.
 - Hold and Field sampling/control points appear only while the object is hovered or selected; the default view keeps the gameplay-style visual uncluttered.
 - Every visible Field segment is clipped independently to the judgement line and horizon, so a group remains visible after an earlier segment ends.
 - Difficulty restrictions are warnings. The editor never deletes creative work to enforce an official convention.

@@ -75,6 +75,7 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 .field-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 7px 0; color: #8f9bb2; font-size: 11px; }
 .field-row input:not([type="checkbox"]), .field-row select { width: 100%; min-width: 0; border: 1px solid #303a50; border-radius: 4px; background: #090d16; color: #dce7f8; padding: 6px 7px; outline: none; }
 .field-row input:focus, .field-row select:focus { border-color: #6c92b2; box-shadow: 0 0 0 2px #66d9ff18; }
+.field-row input:disabled { color: #718096; background: #0d121d; cursor: not-allowed; }
 .field-row input[type="checkbox"] { justify-self: start; accent-color: var(--purple); }
 .subsection-heading { margin: 15px 2px 8px; padding-top: 11px; border-top: 1px solid var(--line); color: #78859e; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
 .field-chain-heading { display: flex; align-items: center; justify-content: space-between; }

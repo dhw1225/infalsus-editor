@@ -73,4 +73,73 @@ describe("command history", () => {
     useEditorStore.getState().setTrackSpeed(-1);
     expect(useEditorStore.getState().trackSpeed).toBe(0.5);
   });
+
+  it("creates Hold and Field durations as one BPM-aware quarter note", () => {
+    useEditorStore.getState().execute("设置 BPM", (draft) => {
+      draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
+    });
+
+    useEditorStore.getState().setTool("hold");
+    useEditorStore.getState().addAt(0, 2);
+    const hold = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    expect(hold?.type).toBe("hold");
+    if (hold?.type === "hold") expect(hold.durationUs).toBe(500_000);
+
+    useEditorStore.getState().setTool("field");
+    useEditorStore.getState().addAt(0, 0.5);
+    const field = useEditorStore.getState().bundle?.charts.minimal?.notes[1];
+    expect(field?.type).toBe("field");
+    if (field?.type === "field") {
+      expect(field.segments[0].endUs - field.segments[0].startUs).toBe(500_000);
+    }
+  });
+
+  it("keeps Field segment durations and geometry independent while shifting the time chain", () => {
+    useEditorStore.getState().execute("设置 BPM", (draft) => {
+      draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
+    });
+    useEditorStore.getState().setTool("field");
+    const noteId = useEditorStore.getState().addAt(0, 0.5)!;
+    useEditorStore.getState().appendFieldSegment(noteId);
+
+    let field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    expect(field?.type).toBe("field");
+    if (field?.type !== "field") return;
+    const [firstId, secondId] = field.segments.map((segment) => segment.id);
+
+    useEditorStore.getState().setFieldSegmentDuration(noteId, firstId, 1_000_000);
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") return;
+    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+      [0, 1_000_000],
+      [1_000_000, 1_500_000],
+    ]);
+
+    useEditorStore.getState().updateNote(noteId, (note) => {
+      if (note.type !== "field") return;
+      note.segments[1].start.center = { numerator: 3, denominator: 4 };
+      note.segments[1].start.width = { numerator: 1, denominator: 10 };
+    });
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") return;
+    expect(field.segments[0].end.center).toEqual({ numerator: 1, denominator: 2 });
+    expect(field.segments[0].end.width).toEqual({ numerator: 1, denominator: 4 });
+    expect(field.segments[1].start.center).toEqual({ numerator: 3, denominator: 4 });
+    expect(field.segments[1].start.width).toEqual({ numerator: 1, denominator: 10 });
+
+    useEditorStore.getState().moveFieldStart(noteId, 250_000);
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") return;
+    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+      [250_000, 1_250_000],
+      [1_250_000, 1_750_000],
+    ]);
+
+    useEditorStore.getState().removeFieldSegment(noteId, firstId);
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") return;
+    expect(field.segments).toHaveLength(1);
+    expect(field.segments[0].id).toBe(secondId);
+    expect([field.segments[0].startUs, field.segments[0].endUs]).toEqual([250_000, 750_000]);
+  });
 });

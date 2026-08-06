@@ -14,6 +14,7 @@ import {
   DIFFICULTIES,
   normalizeTrackSpeed,
   rationalFromFloat,
+  TimingMap,
 } from "../core";
 import type {
   ChartV1,
@@ -81,6 +82,10 @@ interface EditorState {
   setStatusMessage: (message: string) => void;
   addAt: (timeUs: number, laneOrPosition: number) => string | undefined;
   updateNote: (id: string, updater: (note: Draft<NoteV1>) => void) => void;
+  appendFieldSegment: (noteId: string) => void;
+  removeFieldSegment: (noteId: string, segmentId: string) => void;
+  moveFieldStart: (noteId: string, startUs: number) => void;
+  setFieldSegmentDuration: (noteId: string, segmentId: string, durationUs: number) => void;
   deleteSelected: () => void;
 }
 
@@ -273,6 +278,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!state.bundle || !state.activeDifficulty) return undefined;
     const id = createId();
     const { tool, activeDifficulty } = state;
+    const sourceChart = chartOf(state.bundle, activeDifficulty);
+    const defaultDurationUs = new TimingMap(sourceChart).durationUsForBeats(timeUs, 1);
     state.execute(`放置 ${tool}`, (draft) => {
       const chart = chartOf(draft as ProjectBundleV1, activeDifficulty) as Draft<ChartV1>;
       switch (tool) {
@@ -280,7 +287,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           chart.notes.push({ id, type: "tap", timeUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 });
           break;
         case "hold":
-          chart.notes.push({ id, type: "hold", timeUs, durationUs: 1_000_000, laneStart: Math.round(laneOrPosition), laneSpan: 1 });
+          chart.notes.push({ id, type: "hold", timeUs, durationUs: defaultDurationUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 });
           break;
         case "flick-left":
         case "flick-right":
@@ -301,7 +308,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             segments: [{
               id: createId(),
               startUs: timeUs,
-              endUs: timeUs + 1_500_000,
+              endUs: timeUs + defaultDurationUs,
               start: { center: rationalFromFloat(center), width: rationalFromFloat(0.25) },
               end: { center: rationalFromFloat(center), width: rationalFromFloat(0.25) },
               centerEasing: "linear",
@@ -339,6 +346,90 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     execute("修改音符", (draft) => {
       const note = draft.charts[activeDifficulty]?.notes.find((item) => item.id === id);
       if (note) updater(note);
+    });
+  },
+
+  appendFieldSegment: (noteId) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty) return;
+    const chart = chartOf(state.bundle, state.activeDifficulty);
+    const note = chart.notes.find((item) => item.id === noteId);
+    if (note?.type !== "field") return;
+    const last = note.segments.at(-1);
+    if (!last) return;
+    const durationUs = new TimingMap(chart).durationUsForBeats(last.endUs, 1);
+    const segmentId = createId();
+    state.execute("追加 Field 分段", (draft) => {
+      const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
+      if (target?.type !== "field") return;
+      const previous = target.segments.at(-1);
+      if (!previous) return;
+      target.segments.push({
+        id: segmentId,
+        startUs: previous.endUs,
+        endUs: previous.endUs + durationUs,
+        start: {
+          center: { ...previous.end.center },
+          width: { ...previous.end.width },
+        },
+        end: {
+          center: { ...previous.end.center },
+          width: { ...previous.end.width },
+        },
+        centerEasing: "linear",
+        widthEasing: "linear",
+      });
+    });
+  },
+
+  removeFieldSegment: (noteId, segmentId) => {
+    const state = get();
+    if (!state.activeDifficulty) return;
+    state.execute("删除 Field 分段", (draft) => {
+      const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
+      if (target?.type !== "field" || target.segments.length <= 1) return;
+      const index = target.segments.findIndex((segment) => segment.id === segmentId);
+      if (index < 0) return;
+      const removed = target.segments[index];
+      const removedDurationUs = removed.endUs - removed.startUs;
+      target.segments.splice(index, 1);
+      for (let suffixIndex = index; suffixIndex < target.segments.length; suffixIndex += 1) {
+        target.segments[suffixIndex].startUs -= removedDurationUs;
+        target.segments[suffixIndex].endUs -= removedDurationUs;
+      }
+    });
+  },
+
+  moveFieldStart: (noteId, startUs) => {
+    const state = get();
+    if (!state.activeDifficulty) return;
+    state.execute("修改 Field 起点", (draft) => {
+      const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
+      if (target?.type !== "field" || !target.segments[0]) return;
+      const deltaUs = Math.round(startUs) - target.segments[0].startUs;
+      for (const segment of target.segments) {
+        segment.startUs += deltaUs;
+        segment.endUs += deltaUs;
+      }
+    });
+  },
+
+  setFieldSegmentDuration: (noteId, segmentId, durationUs) => {
+    const state = get();
+    if (!state.activeDifficulty) return;
+    state.execute("修改 Field 分段时长", (draft) => {
+      const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
+      if (target?.type !== "field") return;
+      const index = target.segments.findIndex((segment) => segment.id === segmentId);
+      if (index < 0) return;
+      const segment = target.segments[index];
+      const nextDurationUs = Math.max(1, Math.round(durationUs));
+      const deltaUs = nextDurationUs - (segment.endUs - segment.startUs);
+      segment.endUs = segment.startUs + nextDurationUs;
+      for (let suffixIndex = index + 1; suffixIndex < target.segments.length; suffixIndex += 1) {
+        target.segments[suffixIndex].startUs += deltaUs;
+        target.segments[suffixIndex].endUs += deltaUs;
+      }
     });
   },
 
