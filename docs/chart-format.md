@@ -6,10 +6,8 @@
 project-folder/
 ├── project.ifproj.json
 ├── charts/
-│   ├── minimal.ifchart.json
-│   ├── evolved.ifchart.json
-│   ├── ultimate.ifchart.json
-│   └── forbidden.ifchart.json
+│   ├── minimal.ifchart.json      (if selected)
+│   └── ultimate.ifchart.json     (if selected)
 └── assets/
     ├── creator-audio.ogg
     └── creator-jacket.png
@@ -27,13 +25,14 @@ All paths in the manifest are relative to the project directory. Paths containin
 
 ## Manifest
 
-`ProjectManifestV1` contains `schemaVersion`, a stable project UUID, metadata, creator-owned asset references, and one chart reference per difficulty. Manifest timestamps use ISO 8601 strings.
+`ProjectManifestV1` contains `schemaVersion`, a stable project UUID, metadata, creator-owned asset references, and one unique chart reference for every selected difficulty. A project must contain at least one chart and may contain at most one of each difficulty. Manifest timestamps use ISO 8601 strings.
 
 ## Chart
 
 `ChartV1` contains:
 
 - `difficulty`: `minimal`, `evolved`, `ultimate`, or `forbidden`;
+- `level`: a free-form constant label which may be empty;
 - `baseTiming`: fixed-point BPM, meter, and the chart time corresponding to beat zero;
 - `events`: tempo, scroll-speed, and lane-visibility events;
 - `notes`: the discriminated `tap`, `hold`, `flick`, and `field` union;
@@ -43,5 +42,6 @@ Ground notes store `laneStart` plus `laneSpan`. Side lanes 0 and 5 have span 1. 
 
 ## Evolution
 
-Readers must inspect `schemaVersion` before accessing data. Future migrations produce a new valid object and never mutate the source object. Unknown native text is not silently discarded, but its presence makes native export explicitly experimental.
+Readers must inspect `schemaVersion` before accessing data. Unknown native text is not silently discarded, but its presence makes native export explicitly experimental.
 
+During the current pre-release phase there is no persistent user dataset to migrate. Format changes rebuild fixtures and local recovery data directly unless migration is explicitly requested.

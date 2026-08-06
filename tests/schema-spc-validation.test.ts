@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createEmptyProject,
+  createEmptyChart,
   exportSpc,
   parseProjectBundle,
   parseSpc,
@@ -9,9 +10,9 @@ import {
 } from "../src/core";
 
 describe("project JSON", () => {
-  it("round-trips a complete four-chart bundle", () => {
-    const original = createEmptyProject("Round trip");
-    original.charts.ultimate.notes.push({
+  it("round-trips a selected-difficulty bundle", () => {
+    const original = createEmptyProject("ultimate", "10+", "Round trip");
+    original.charts.ultimate!.notes.push({
       id: "tap",
       type: "tap",
       timeUs: -125_000,
@@ -21,12 +22,46 @@ describe("project JSON", () => {
 
     const reopened = parseProjectBundle(JSON.parse(stringifyProjectBundle(original)));
     expect(reopened).toEqual(original);
+    expect(reopened.manifest.charts.map((item) => item.difficulty)).toEqual(["ultimate"]);
+    expect(reopened.charts.ultimate?.level).toBe("10+");
+  });
+
+  it("supports multiple selected difficulties and an empty level", () => {
+    const project = createEmptyProject("minimal", "");
+    project.charts.forbidden = createEmptyChart("forbidden", 170, "任意文本");
+    project.manifest.charts.push({
+      difficulty: "forbidden",
+      chartFile: "charts/forbidden.ifchart.json",
+    });
+
+    const reopened = parseProjectBundle(JSON.parse(stringifyProjectBundle(project)));
+    expect(reopened.charts.minimal?.level).toBe("");
+    expect(reopened.charts.forbidden?.level).toBe("任意文本");
+    expect(reopened.charts.evolved).toBeUndefined();
   });
 
   it("reports the exact invalid field path through Zod", () => {
     const broken = createEmptyProject();
-    broken.charts.minimal.baseTiming.bpmMicro = 0;
+    broken.charts.minimal!.baseTiming.bpmMicro = 0;
     expect(() => parseProjectBundle(broken)).toThrow(/bpmMicro/);
+  });
+
+  it("rejects empty, duplicate, and inconsistent chart collections", () => {
+    const empty = createEmptyProject();
+    empty.manifest.charts = [];
+    empty.charts = {};
+    expect(() => parseProjectBundle(empty)).toThrow();
+
+    const duplicate = createEmptyProject();
+    duplicate.manifest.charts.push({
+      difficulty: "minimal",
+      chartFile: "charts/duplicate.ifchart.json",
+    });
+    expect(() => parseProjectBundle(duplicate)).toThrow(/重复引用/);
+
+    const mismatch = createEmptyProject();
+    mismatch.charts.minimal!.difficulty = "evolved";
+    expect(() => parseProjectBundle(mismatch)).toThrow(/必须与键/);
   });
 
   it("rejects future schemas before interpreting their fields", () => {
@@ -70,7 +105,7 @@ describe("experimental synthetic SPC adapter", () => {
 describe("chart validation", () => {
   it("warns for non-FORBIDDEN spans and rejects invalid side spans", () => {
     const bundle = createEmptyProject();
-    const chart = bundle.charts.minimal;
+    const chart = bundle.charts.minimal!;
     chart.notes.push({ id: "span", type: "tap", timeUs: 0, laneStart: 0, laneSpan: 2 });
     const codes = validateChart(chart).map((issue) => issue.code);
 

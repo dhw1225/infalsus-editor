@@ -27,12 +27,12 @@ export function createId(): string {
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function createEmptyChart(difficulty: Difficulty, bpm = 170): ChartV1 {
+export function createEmptyChart(difficulty: Difficulty, bpm = 170, level = ""): ChartV1 {
   return {
     schemaVersion: 1,
     chartId: createId(),
     difficulty,
-    level: "?",
+    level,
     baseTiming: {
       bpmMicro: Math.round(bpm * 1_000_000),
       meterNumerator: 4,
@@ -44,7 +44,11 @@ export function createEmptyChart(difficulty: Difficulty, bpm = 170): ChartV1 {
   };
 }
 
-export function createEmptyProject(title = "未命名工程"): ProjectBundleV1 {
+export function createEmptyProject(
+  difficulty: Difficulty = "minimal",
+  level = "",
+  title = "未命名工程",
+): ProjectBundleV1 {
   const now = new Date().toISOString();
   const manifest: ProjectManifestV1 = {
     schemaVersion: 1,
@@ -58,26 +62,17 @@ export function createEmptyProject(title = "未命名工程"): ProjectBundleV1 {
       updatedAt: now,
     },
     assets: {},
-    charts: DIFFICULTIES.map((difficulty) => ({
-      difficulty,
-      chartFile: `charts/${difficulty}.ifchart.json`,
-    })),
+    charts: [{ difficulty, chartFile: `charts/${difficulty}.ifchart.json` }],
   };
   return {
     manifest,
-    charts: {
-      minimal: createEmptyChart("minimal"),
-      evolved: createEmptyChart("evolved"),
-      ultimate: createEmptyChart("ultimate"),
-      forbidden: createEmptyChart("forbidden"),
-    },
+    charts: { [difficulty]: createEmptyChart(difficulty, 170, level) },
   };
 }
 
 export function createDemoProject(): ProjectBundleV1 {
-  const bundle = createEmptyProject("Prototype Signal");
-  const chart = bundle.charts.forbidden;
-  chart.level = "10";
+  const bundle = createEmptyProject("forbidden", "10", "Prototype Signal");
+  const chart = bundle.charts.forbidden!;
   chart.notes = [
     { id: createId(), type: "tap", timeUs: 1_000_000, laneStart: 1, laneSpan: 1 },
     { id: createId(), type: "tap", timeUs: 1_500_000, laneStart: 3, laneSpan: 2 },
@@ -106,4 +101,3 @@ export function createDemoProject(): ProjectBundleV1 {
   ];
   return bundle;
 }
-

@@ -127,17 +127,68 @@ export const projectManifestSchema = z.object({
   charts: z.array(z.object({
     difficulty: z.enum(["minimal", "evolved", "ultimate", "forbidden"]),
     chartFile: z.string().min(1),
-  })),
+  })).min(1).max(4),
 });
+
+const projectChartsSchema = z.object({
+  minimal: chartSchema,
+  evolved: chartSchema,
+  ultimate: chartSchema,
+  forbidden: chartSchema,
+}).partial().strict();
 
 export const projectBundleSchema = z.object({
   manifest: projectManifestSchema,
-  charts: z.object({
-    minimal: chartSchema,
-    evolved: chartSchema,
-    ultimate: chartSchema,
-    forbidden: chartSchema,
-  }),
+  charts: projectChartsSchema,
+}).superRefine((bundle, context) => {
+  const referenced = new Set<string>();
+  const paths = new Set<string>();
+  bundle.manifest.charts.forEach((reference, index) => {
+    if (referenced.has(reference.difficulty)) {
+      context.addIssue({
+        code: "custom",
+        path: ["manifest", "charts", index, "difficulty"],
+        message: `难度 ${reference.difficulty} 被重复引用`,
+      });
+    }
+    if (paths.has(reference.chartFile)) {
+      context.addIssue({
+        code: "custom",
+        path: ["manifest", "charts", index, "chartFile"],
+        message: `谱面文件 ${reference.chartFile} 被重复引用`,
+      });
+    }
+    referenced.add(reference.difficulty);
+    paths.add(reference.chartFile);
+  });
+
+  const present = Object.keys(bundle.charts);
+  for (const difficulty of present) {
+    const chart = bundle.charts[difficulty as keyof typeof bundle.charts];
+    if (!referenced.has(difficulty)) {
+      context.addIssue({
+        code: "custom",
+        path: ["charts", difficulty],
+        message: `谱面 ${difficulty} 未在 manifest 中引用`,
+      });
+    }
+    if (chart && chart.difficulty !== difficulty) {
+      context.addIssue({
+        code: "custom",
+        path: ["charts", difficulty, "difficulty"],
+        message: `谱面 difficulty 必须与键 ${difficulty} 一致`,
+      });
+    }
+  }
+  for (const difficulty of referenced) {
+    if (!present.includes(difficulty)) {
+      context.addIssue({
+        code: "custom",
+        path: ["charts", difficulty],
+        message: `manifest 引用了缺失的谱面 ${difficulty}`,
+      });
+    }
+  }
 });
 
 export function parseProjectBundle(input: unknown): ProjectBundleV1 {

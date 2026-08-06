@@ -1,0 +1,95 @@
+import { useRef, useState } from "react";
+import { DIFFICULTY_LABELS, type Difficulty } from "../core";
+
+interface WelcomeScreenProps {
+  desktopRuntime: boolean;
+  onNew: () => void;
+  onOpen: () => void;
+  onPortableProject: (file: File) => void;
+}
+
+export function WelcomeScreen({
+  desktopRuntime,
+  onNew,
+  onOpen,
+  onPortableProject,
+}: WelcomeScreenProps) {
+  const projectInput = useRef<HTMLInputElement>(null);
+  return (
+    <main className="welcome-screen">
+      <section className="welcome-card">
+        <div className="welcome-brand"><span>IF</span></div>
+        <p className="panel-kicker">IN FALSUS CHART STUDIO</p>
+        <h1>开始创作</h1>
+        <p>创建一张难度谱面，之后可随时为同一首曲目添加其他难度。</p>
+        <div className="welcome-actions">
+          <button type="button" className="primary" onClick={onNew}>新建工程</button>
+          {desktopRuntime && <button type="button" onClick={onOpen}>打开工程文件夹</button>}
+          <button type="button" onClick={() => projectInput.current?.click()}>导入 JSON</button>
+          <input
+            hidden
+            ref={projectInput}
+            type="file"
+            accept=".json,.ifproj.json"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onPortableProject(file);
+              event.currentTarget.value = "";
+            }}
+          />
+        </div>
+        <small>非官方社区工具 · 本地优先 · 不包含游戏资源</small>
+      </section>
+    </main>
+  );
+}
+
+interface DifficultyDialogProps {
+  mode: "create" | "add";
+  difficulties: Difficulty[];
+  onCancel: () => void;
+  onSubmit: (difficulty: Difficulty, level: string) => void;
+}
+
+export function DifficultyDialog({
+  mode,
+  difficulties,
+  onCancel,
+  onSubmit,
+}: DifficultyDialogProps) {
+  const [difficulty, setDifficulty] = useState<Difficulty>(difficulties[0] ?? "minimal");
+  const [level, setLevel] = useState("");
+  return (
+    <div className="dialog-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onCancel();
+    }}>
+      <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="difficulty-dialog-title">
+        <p className="panel-kicker">{mode === "create" ? "NEW PROJECT" : "ADD CHART"}</p>
+        <h2 id="difficulty-dialog-title">{mode === "create" ? "创建首个难度" : "添加难度谱面"}</h2>
+        <label className="dialog-field">
+          <span>难度</span>
+          <select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)} autoFocus>
+            {difficulties.map((item) => (
+              <option key={item} value={item}>{DIFFICULTY_LABELS[item]}</option>
+            ))}
+          </select>
+        </label>
+        <label className="dialog-field">
+          <span>定数</span>
+          <input
+            value={level}
+            onChange={(event) => setLevel(event.target.value)}
+            placeholder="可留空，例如 10 或 10+"
+          />
+        </label>
+        {mode === "add" && <p className="dialog-hint">将复制当前谱面的基础 BPM、拍号和偏移；音符与控制事件保持为空。</p>}
+        <div className="dialog-actions">
+          <button type="button" onClick={onCancel}>取消</button>
+          <button type="button" className="primary" onClick={() => onSubmit(difficulty, level)}>
+            {mode === "create" ? "创建工程" : "添加难度"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

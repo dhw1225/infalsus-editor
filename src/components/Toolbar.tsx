@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { DIFFICULTIES, DIFFICULTY_LABELS, type ProjectBundleV1 } from "../core";
+import { DIFFICULTIES, DIFFICULTY_LABELS } from "../core";
 import { useEditorStore } from "../store/editorStore";
 
 interface ToolbarProps {
@@ -9,24 +9,26 @@ interface ToolbarProps {
   onDesktopAudio: () => void;
   onPortableProject: (file: File) => void;
   onOpen: () => void;
+  onNew: () => void;
+  onAddDifficulty: () => void;
+  onRemoveDifficulty: () => void;
   onSave: () => void;
   onTogglePlayback: () => void;
 }
 
-export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio, onPortableProject, onOpen, onSave, onTogglePlayback }: ToolbarProps) {
+export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio, onPortableProject, onOpen, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback }: ToolbarProps) {
   const audioInput = useRef<HTMLInputElement>(null);
   const projectInput = useRef<HTMLInputElement>(null);
   const state = useEditorStore();
   const { bundle, activeDifficulty, dirty, playing } = state;
-  const newProject = () => {
-    if (!dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) state.newProject();
-  };
+  if (!bundle || !activeDifficulty) return null;
+  const difficulties = DIFFICULTIES.filter((difficulty) => bundle.charts[difficulty]);
   return (
     <header className="topbar">
       <div className="topbar-main">
         <div className="brand-block"><span className="brand-mark">IF</span><div><strong>CHART STUDIO</strong><small>UNOFFICIAL / LOCAL</small></div></div>
         <div className="toolbar-group">
-          <button type="button" onClick={newProject}>新建</button>
+          <button type="button" onClick={onNew}>新建</button>
           <button type="button" onClick={onOpen}>打开</button>
           <button type="button" className={dirty ? "dirty" : ""} onClick={onSave}>保存{dirty ? " •" : ""}</button>
           <button type="button" onClick={() => projectInput.current?.click()} title="浏览器模式便携工程">导入 JSON</button>
@@ -46,7 +48,9 @@ export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio
       </div>
       <div className="topbar-secondary">
         <nav className="difficulty-tabs" aria-label="难度">
-          {DIFFICULTIES.map((difficulty) => <button type="button" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} onClick={() => state.setActiveDifficulty(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
+          {difficulties.map((difficulty) => <button type="button" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} onClick={() => state.setActiveDifficulty(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
+          {difficulties.length < DIFFICULTIES.length && <button type="button" className="difficulty-add" onClick={onAddDifficulty}>＋ 添加难度</button>}
+          {difficulties.length > 1 && <button type="button" className="difficulty-remove" onClick={onRemoveDifficulty}>移除当前</button>}
         </nav>
         <div className="secondary-controls">
           <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}><option value={1}>1/1</option><option value={2}>1/2</option><option value={3}>1/3</option><option value={4}>1/4</option><option value={6}>1/6</option><option value={8}>1/8</option><option value={12}>1/12</option><option value={16}>1/16</option><option value={24}>1/24</option><option value={32}>1/32</option><option value={48}>1/48</option><option value={64}>1/64</option></select></label>
@@ -58,5 +62,3 @@ export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio
     </header>
   );
 }
-
-export type { ProjectBundleV1 };

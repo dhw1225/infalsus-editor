@@ -1,7 +1,8 @@
 use atomic_write_file::AtomicWriteFile;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     fs,
     io::{Read, Write},
     path::{Component, Path, PathBuf},
@@ -32,6 +33,12 @@ struct SavePayload {
 struct AssetPayload {
     source_path: String,
     relative_path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveResult {
+    warnings: Vec<String>,
 }
 
 fn normalized_path_text(path: &Path) -> String {
@@ -111,15 +118,57 @@ fn copy_atomic(source: &Path, destination: &Path) -> Result<(), String> {
     destination_file.commit().map_err(|error| error.to_string())
 }
 
+fn previous_chart_paths(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let manifest_path = root.join("project.ifproj.json");
+    if !manifest_path.is_file() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut warnings = Vec::new();
+    let text = match fs::read_to_string(&manifest_path) {
+        Ok(text) => text,
+        Err(error) => {
+            warnings.push(format!("无法读取旧 manifest，未清理旧谱面：{error}"));
+            return (Vec::new(), warnings);
+        }
+    };
+    let manifest: Value = match serde_json::from_str(&text) {
+        Ok(value) => value,
+        Err(error) => {
+            warnings.push(format!("旧 manifest 无效，未清理旧谱面：{error}"));
+            return (Vec::new(), warnings);
+        }
+    };
+    let Some(references) = manifest.get("charts").and_then(Value::as_array) else {
+        warnings.push("旧 manifest 没有有效的 charts，未清理旧谱面".into());
+        return (Vec::new(), warnings);
+    };
+    let mut paths = Vec::new();
+    for reference in references {
+        let Some(value) = reference.get("chartFile").and_then(Value::as_str) else {
+            continue;
+        };
+        match safe_relative_chart_path(value) {
+            Ok(path) => paths.push(path),
+            Err(_) => warnings.push(format!("旧谱面路径不安全，已跳过清理：{value}")),
+        }
+    }
+    (paths, warnings)
+}
+
 #[tauri::command]
-fn save_project(payload: SavePayload) -> Result<(), String> {
+fn save_project(payload: SavePayload) -> Result<SaveResult, String> {
     let root = ensure_safe_project_root(Path::new(&payload.project_dir))?;
+    let (previous_paths, mut warnings) = previous_chart_paths(&root);
     serde_json::from_str::<Value>(&payload.manifest_json)
         .map_err(|error| format!("Invalid manifest JSON: {error}"))?;
+    let mut validated_charts = Vec::with_capacity(payload.charts.len());
     for chart in &payload.charts {
         serde_json::from_str::<Value>(&chart.json)
             .map_err(|error| format!("Invalid chart JSON: {error}"))?;
         let relative = safe_relative_chart_path(&chart.relative_path)?;
+        validated_charts.push((relative, chart));
+    }
+    for (relative, chart) in &validated_charts {
         write_atomic(&root.join(relative), chart.json.as_bytes())?;
     }
     for asset in &payload.assets {
@@ -130,7 +179,25 @@ fn save_project(payload: SavePayload) -> Result<(), String> {
             copy_atomic(&source, &destination)?;
         }
     }
-    write_atomic(&root.join("project.ifproj.json"), payload.manifest_json.as_bytes())
+    write_atomic(&root.join("project.ifproj.json"), payload.manifest_json.as_bytes())?;
+
+    let current_paths: HashSet<PathBuf> = validated_charts
+        .iter()
+        .map(|(relative, _)| relative.clone())
+        .collect();
+    for relative in previous_paths {
+        if current_paths.contains(&relative) {
+            continue;
+        }
+        let stale = root.join(&relative);
+        if !stale.is_file() {
+            continue;
+        }
+        if let Err(error) = fs::remove_file(&stale) {
+            warnings.push(format!("工程已保存，但无法删除旧谱面 {}：{error}", relative.display()));
+        }
+    }
+    Ok(SaveResult { warnings })
 }
 
 #[tauri::command]
@@ -235,6 +302,38 @@ mod tests {
         assert!(root.join("charts/minimal.ifchart.json").is_file());
 
         fs::remove_file(source).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn removes_only_chart_files_dropped_from_the_manifest() {
+        let suffix = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("infalsus-editor-cleanup-{suffix}"));
+        fs::create_dir_all(root.join("charts")).unwrap();
+        fs::write(
+            root.join("project.ifproj.json"),
+            r#"{"schemaVersion":1,"charts":[{"difficulty":"minimal","chartFile":"charts/minimal.ifchart.json"},{"difficulty":"forbidden","chartFile":"charts/forbidden.ifchart.json"}]}"#,
+        ).unwrap();
+        fs::write(root.join("charts/minimal.ifchart.json"), b"old minimal").unwrap();
+        fs::write(root.join("charts/forbidden.ifchart.json"), b"old forbidden").unwrap();
+        fs::write(root.join("charts/creator-notes.txt"), b"keep me").unwrap();
+
+        let payload = SavePayload {
+            project_dir: root.to_string_lossy().into_owned(),
+            manifest_json: r#"{"schemaVersion":1,"charts":[{"difficulty":"minimal","chartFile":"charts/minimal.ifchart.json"}]}"#.into(),
+            charts: vec![ChartPayload {
+                relative_path: "charts/minimal.ifchart.json".into(),
+                json: r#"{"schemaVersion":1,"difficulty":"minimal"}"#.into(),
+            }],
+            assets: vec![],
+        };
+
+        let result = save_project(payload).unwrap();
+        assert!(result.warnings.is_empty());
+        assert!(root.join("charts/minimal.ifchart.json").is_file());
+        assert!(!root.join("charts/forbidden.ifchart.json").exists());
+        assert!(root.join("charts/creator-notes.txt").is_file());
+
         fs::remove_dir_all(root).unwrap();
     }
 }

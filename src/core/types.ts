@@ -158,7 +158,7 @@ export interface ChartV1 {
 
 export interface ProjectBundleV1 {
   manifest: ProjectManifestV1;
-  charts: Record<Difficulty, ChartV1>;
+  charts: Partial<Record<Difficulty, ChartV1>>;
 }
 
 export interface ValidationIssue {
@@ -179,4 +179,3 @@ export function noteEndUs(note: NoteV1): number {
   if (note.type === "field") return note.segments.at(-1)?.endUs ?? 0;
   return note.timeUs;
 }
-

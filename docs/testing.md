@@ -21,4 +21,4 @@ The performance acceptance fixture uses 10,000 indexed note records. The product
 
 ## Current result
 
-As of 2026-08-06, the automated suite contains 22 TypeScript tests, 2 Rust tests, and one Playwright creator-flow test. The 10,000-note fixture verifies indexed visible-range correctness; a repeatable GPU frame-time harness is still a milestone 1E refinement.
+As of 2026-08-06, the automated suite contains 26 TypeScript tests, 3 Rust tests, and one Playwright creator-flow test. The project tests cover selected-difficulty consistency, free-form constants, difficulty history, and safe stale-chart cleanup. The 10,000-note fixture verifies indexed visible-range correctness; a repeatable GPU frame-time harness is still a milestone 1E refinement.

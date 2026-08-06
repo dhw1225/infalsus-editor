@@ -6,7 +6,7 @@ An unofficial, local-first Windows chart editor inspired by the keyboard-and-mou
 
 The repository implements the first authoring milestone:
 
-- four-difficulty projects with atomic desktop saves and browser-portable fallback exports;
+- projects with one to four creator-selected difficulties, atomic desktop saves, and browser-portable fallback exports;
 - BPM-aware snapping, waveform/audio transport, and independent playback/visual speed;
 - Tap, Hold, left/right Flick, and segmented Field authoring;
 - hold/field sampling previews, difficulty validation, undo/redo, autosave recovery;
@@ -37,7 +37,7 @@ pnpm tauri build
 
 ## Project format
 
-A shareable project is a normal directory containing `project.ifproj.json`, one or more `charts/*.ifchart.json` files, and creator-provided files under `assets/`. Desktop imports copy creator audio into that directory through a restricted Rust command; reads and writes inside the game installation are rejected. See `docs/chart-format.md` for the normative schema.
+A shareable project is a normal directory containing `project.ifproj.json`, one to four selected `charts/*.ifchart.json` files, and creator-provided files under `assets/`. Each chart stores its difficulty and a free-form, optional level/constant label. Desktop imports copy creator audio into that directory through a restricted Rust command; reads and writes inside the game installation are rejected. See `docs/chart-format.md` for the normative schema.
 
 ## Disclaimer
 

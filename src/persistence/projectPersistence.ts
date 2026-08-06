@@ -9,6 +9,11 @@ interface DesktopSavePayload {
   assets: Array<{ sourcePath: string; relativePath: string }>;
 }
 
+export interface ProjectSaveResult {
+  path?: string;
+  warnings: string[];
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -18,10 +23,14 @@ function savePayload(bundle: ProjectBundleV1, projectDir: string, audioSourcePat
   return {
     projectDir,
     manifestJson: `${JSON.stringify(bundle.manifest, null, 2)}\n`,
-    charts: bundle.manifest.charts.map((reference) => ({
-      relativePath: reference.chartFile,
-      json: `${JSON.stringify(bundle.charts[reference.difficulty], null, 2)}\n`,
-    })),
+    charts: bundle.manifest.charts.map((reference) => {
+      const chart = bundle.charts[reference.difficulty];
+      if (!chart) throw new Error(`工程缺少 ${reference.difficulty} 谱面`);
+      return {
+        relativePath: reference.chartFile,
+        json: `${JSON.stringify(chart, null, 2)}\n`,
+      };
+    }),
     assets: audio && audioSourcePath
       ? [{ sourcePath: audioSourcePath, relativePath: audio }]
       : [],
@@ -32,7 +41,7 @@ export async function saveProject(
   bundle: ProjectBundleV1,
   existingPath?: string,
   audioSourcePath?: string,
-): Promise<string | undefined> {
+): Promise<ProjectSaveResult | undefined> {
   if (isTauriRuntime()) {
     const [{ invoke }, { open }] = await Promise.all([
       import("@tauri-apps/api/core"),
@@ -40,8 +49,10 @@ export async function saveProject(
     ]);
     const projectDir = existingPath ?? await open({ directory: true, multiple: false, title: "选择工程文件夹" });
     if (!projectDir || Array.isArray(projectDir)) return undefined;
-    await invoke("save_project", { payload: savePayload(bundle, projectDir, audioSourcePath) });
-    return projectDir;
+    const response = await invoke<{ warnings?: string[] }>("save_project", {
+      payload: savePayload(bundle, projectDir, audioSourcePath),
+    });
+    return { path: projectDir, warnings: response.warnings ?? [] };
   }
 
   const blob = new Blob([stringifyProjectBundle(bundle)], { type: "application/json" });
@@ -51,7 +62,7 @@ export async function saveProject(
   anchor.download = `${safeFileName(bundle.manifest.metadata.title)}.ifproj.json`;
   anchor.click();
   URL.revokeObjectURL(url);
-  return existingPath;
+  return { path: existingPath, warnings: [] };
 }
 
 export interface DesktopAudioAsset {

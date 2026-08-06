@@ -7,9 +7,10 @@ import {
 } from "immer";
 import { create } from "zustand";
 import {
-  createDemoProject,
   createEmptyProject,
+  createEmptyChart,
   createId,
+  DIFFICULTIES,
   rationalFromFloat,
 } from "../core";
 import type {
@@ -26,11 +27,13 @@ interface HistoryEntry {
   label: string;
   patches: Patch[];
   inversePatches: Patch[];
+  activeDifficultyBefore?: Difficulty;
+  activeDifficultyAfter?: Difficulty;
 }
 
 interface EditorState {
-  bundle: ProjectBundleV1;
-  activeDifficulty: Difficulty;
+  bundle?: ProjectBundleV1;
+  activeDifficulty?: Difficulty;
   tool: Tool;
   selectedIds: string[];
   snapSubdivision: number;
@@ -45,10 +48,16 @@ interface EditorState {
   dirty: boolean;
   projectPath?: string;
   statusMessage: string;
-  execute: (label: string, recipe: (draft: Draft<ProjectBundleV1>) => void) => void;
+  execute: (
+    label: string,
+    recipe: (draft: Draft<ProjectBundleV1>) => void,
+    nextActiveDifficulty?: Difficulty,
+  ) => void;
   undo: () => void;
   redo: () => void;
-  newProject: () => void;
+  createProject: (difficulty: Difficulty, level: string) => void;
+  addDifficulty: (difficulty: Difficulty, level: string) => boolean;
+  removeDifficulty: (difficulty: Difficulty) => boolean;
   loadProject: (bundle: ProjectBundleV1, projectPath?: string) => void;
   markSaved: (projectPath?: string) => void;
   setActiveDifficulty: (difficulty: Difficulty) => void;
@@ -68,12 +77,31 @@ interface EditorState {
 }
 
 function chartOf(bundle: ProjectBundleV1, difficulty: Difficulty): ChartV1 {
-  return bundle.charts[difficulty];
+  const chart = bundle.charts[difficulty];
+  if (!chart) throw new Error(`工程中不存在 ${difficulty} 难度`);
+  return chart;
+}
+
+function firstDifficulty(bundle: ProjectBundleV1): Difficulty | undefined {
+  return DIFFICULTIES.find((difficulty) => bundle.charts[difficulty] !== undefined);
+}
+
+function validActiveDifficulty(
+  bundle: ProjectBundleV1,
+  preferred?: Difficulty,
+): Difficulty | undefined {
+  return preferred && bundle.charts[preferred] ? preferred : firstDifficulty(bundle);
+}
+
+function sortChartReferences(bundle: Draft<ProjectBundleV1>): void {
+  bundle.manifest.charts.sort(
+    (left, right) => DIFFICULTIES.indexOf(left.difficulty) - DIFFICULTIES.indexOf(right.difficulty),
+  );
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
-  bundle: createDemoProject(),
-  activeDifficulty: "forbidden",
+  bundle: undefined,
+  activeDifficulty: undefined,
   tool: "select",
   selectedIds: [],
   snapSubdivision: 4,
@@ -86,17 +114,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   dirty: false,
-  statusMessage: "示例工程已就绪",
+  statusMessage: "请选择新建或打开工程",
 
-  execute: (label, recipe) => set((state) => {
+  execute: (label, recipe, nextActiveDifficulty) => set((state) => {
+    if (!state.bundle) return state;
     const [bundle, patches, inversePatches] = produceWithPatches(state.bundle, (draft) => {
       recipe(draft);
       draft.manifest.metadata.updatedAt = new Date().toISOString();
     });
     if (patches.length === 0) return state;
+    const activeDifficultyAfter = validActiveDifficulty(bundle, nextActiveDifficulty ?? state.activeDifficulty);
     return {
       bundle,
-      past: [...state.past, { label, patches, inversePatches }].slice(-200),
+      activeDifficulty: activeDifficultyAfter,
+      past: [...state.past, {
+        label,
+        patches,
+        inversePatches,
+        activeDifficultyBefore: state.activeDifficulty,
+        activeDifficultyAfter,
+      }].slice(-200),
       future: [],
       dirty: true,
       statusMessage: label,
@@ -105,9 +142,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   undo: () => set((state) => {
     const entry = state.past.at(-1);
-    if (!entry) return state;
+    if (!entry || !state.bundle) return state;
+    const bundle = applyPatches(state.bundle, entry.inversePatches);
     return {
-      bundle: applyPatches(state.bundle, entry.inversePatches),
+      bundle,
+      activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyBefore),
+      selectedIds: [],
       past: state.past.slice(0, -1),
       future: [entry, ...state.future],
       dirty: true,
@@ -117,9 +157,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   redo: () => set((state) => {
     const entry = state.future[0];
-    if (!entry) return state;
+    if (!entry || !state.bundle) return state;
+    const bundle = applyPatches(state.bundle, entry.patches);
     return {
-      bundle: applyPatches(state.bundle, entry.patches),
+      bundle,
+      activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyAfter),
+      selectedIds: [],
       past: [...state.past, entry],
       future: state.future.slice(1),
       dirty: true,
@@ -127,11 +170,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
   }),
 
-  newProject: () => set({
-    bundle: createEmptyProject(),
-    activeDifficulty: "minimal",
+  createProject: (difficulty, level) => set({
+    bundle: createEmptyProject(difficulty, level),
+    activeDifficulty: difficulty,
     selectedIds: [],
     currentTimeUs: 0,
+    playing: false,
     past: [],
     future: [],
     dirty: true,
@@ -139,11 +183,54 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     statusMessage: "已新建工程",
   }),
 
+  addDifficulty: (difficulty, level) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || state.bundle.charts[difficulty]) return false;
+    const sourceTiming = chartOf(state.bundle, state.activeDifficulty).baseTiming;
+    state.execute(`添加 ${difficulty.toUpperCase()} 难度`, (draft) => {
+      const chart = createEmptyChart(difficulty, sourceTiming.bpmMicro / 1_000_000, level);
+      chart.baseTiming = { ...sourceTiming };
+      draft.charts[difficulty] = chart;
+      draft.manifest.charts.push({
+        difficulty,
+        chartFile: `charts/${difficulty}.ifchart.json`,
+      });
+      sortChartReferences(draft);
+    }, difficulty);
+    set({ selectedIds: [] });
+    return true;
+  },
+
+  removeDifficulty: (difficulty) => {
+    const state = get();
+    if (!state.bundle || !state.bundle.charts[difficulty]) return false;
+    const remaining = DIFFICULTIES.filter(
+      (candidate) => candidate !== difficulty && state.bundle?.charts[candidate],
+    );
+    if (remaining.length === 0) {
+      set({ statusMessage: "工程必须至少保留一个难度" });
+      return false;
+    }
+    const removedIndex = DIFFICULTIES.indexOf(difficulty);
+    const nextDifficulty = state.activeDifficulty === difficulty
+      ? (remaining.find((candidate) => DIFFICULTIES.indexOf(candidate) > removedIndex) ?? remaining[0])
+      : state.activeDifficulty;
+    state.execute(`移除 ${difficulty.toUpperCase()} 难度`, (draft) => {
+      delete draft.charts[difficulty];
+      draft.manifest.charts = draft.manifest.charts.filter(
+        (reference) => reference.difficulty !== difficulty,
+      );
+    }, nextDifficulty);
+    set({ selectedIds: [] });
+    return true;
+  },
+
   loadProject: (bundle, projectPath) => set({
     bundle,
-    activeDifficulty: "minimal",
+    activeDifficulty: firstDifficulty(bundle),
     selectedIds: [],
     currentTimeUs: 0,
+    playing: false,
     past: [],
     future: [],
     dirty: false,
@@ -156,7 +243,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     projectPath: projectPath ?? state.projectPath,
     statusMessage: "工程已保存",
   })),
-  setActiveDifficulty: (activeDifficulty) => set({ activeDifficulty, selectedIds: [] }),
+  setActiveDifficulty: (activeDifficulty) => set((state) => (
+    state.bundle?.charts[activeDifficulty]
+      ? { activeDifficulty, selectedIds: [] }
+      : state
+  )),
   setTool: (tool) => set({ tool }),
   setSelection: (selectedIds) => set({ selectedIds }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
@@ -170,6 +261,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   addAt: (timeUs, laneOrPosition) => {
     const state = get();
+    if (!state.bundle || !state.activeDifficulty) return undefined;
     const id = createId();
     const { tool, activeDifficulty } = state;
     state.execute(`放置 ${tool}`, (draft) => {
@@ -234,18 +326,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   updateNote: (id, updater) => {
     const { activeDifficulty, execute } = get();
+    if (!activeDifficulty) return;
     execute("修改音符", (draft) => {
-      const note = draft.charts[activeDifficulty].notes.find((item) => item.id === id);
+      const note = draft.charts[activeDifficulty]?.notes.find((item) => item.id === id);
       if (note) updater(note);
     });
   },
 
   deleteSelected: () => {
     const { activeDifficulty, selectedIds, execute } = get();
-    if (selectedIds.length === 0) return;
+    if (!activeDifficulty || selectedIds.length === 0) return;
     const selected = new Set(selectedIds);
     execute(`删除 ${selectedIds.length} 个对象`, (draft) => {
       const chart = draft.charts[activeDifficulty];
+      if (!chart) return;
       chart.notes = chart.notes.filter((note) => !selected.has(note.id));
       chart.events = chart.events.filter((event) => !selected.has(event.id));
     });
@@ -253,7 +347,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 }));
 
-export function activeChart(state: Pick<EditorState, "bundle" | "activeDifficulty">): ChartV1 {
-  return state.bundle.charts[state.activeDifficulty];
+export function activeChart(
+  state: Pick<EditorState, "bundle" | "activeDifficulty">,
+): ChartV1 | undefined {
+  return state.activeDifficulty ? state.bundle?.charts[state.activeDifficulty] : undefined;
 }
-

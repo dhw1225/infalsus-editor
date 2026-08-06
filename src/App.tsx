@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { TimingMap } from "./core";
+import { DIFFICULTIES, TimingMap, type Difficulty } from "./core";
 import { audioTransport } from "./audio/AudioTransport";
 import { ChartViewport } from "./components/ChartViewport";
 import { Inspector } from "./components/Inspector";
 import { PerspectivePreview } from "./components/PerspectivePreview";
+import { DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
 import { Toolbar } from "./components/Toolbar";
 import { ToolPalette } from "./components/ToolPalette";
 import {
@@ -30,9 +31,10 @@ export default function App() {
   const store = useEditorStore();
   const chart = activeChart(store);
   const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: [] });
+  const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | undefined>();
   const visualClockRef = useRef({ startedAt: 0, chartUs: 0 });
   const restoredRef = useRef(false);
-  const timing = useMemo(() => new TimingMap(chart), [chart]);
+  const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
 
   const loadAudio = useCallback(async (file: File, sourcePath?: string, updateProject = true) => {
     try {
@@ -65,11 +67,19 @@ export default function App() {
   }, [store]);
 
   const doSave = useCallback(async () => {
+    if (!store.bundle) return;
     try {
       store.setStatusMessage("正在保存…");
-      const path = await saveProject(store.bundle, store.projectPath, audio.sourcePath);
-      store.markSaved(path);
+      const result = await saveProject(store.bundle, store.projectPath, audio.sourcePath);
+      if (!result) {
+        store.setStatusMessage("已取消保存");
+        return;
+      }
+      store.markSaved(result.path);
       clearAutosave();
+      if (result.warnings.length > 0) {
+        store.setStatusMessage(`工程已保存；${result.warnings.join("；")}`);
+      }
     } catch (error) {
       store.setStatusMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -79,6 +89,8 @@ export default function App() {
     try {
       const result = await openDesktopProject();
       if (result) {
+        audioTransport.unload();
+        setAudio({ durationUs: 0, waveform: [] });
         store.loadProject(result.bundle, result.path);
         const audioPath = result.bundle.manifest.assets.audio;
         if (audioPath) {
@@ -87,7 +99,7 @@ export default function App() {
         } else {
           setAudio({ durationUs: 0, waveform: [] });
         }
-      } else store.setStatusMessage("浏览器模式请使用“导入 JSON”打开便携工程。 ");
+      }
     } catch (error) {
       store.setStatusMessage(`打开失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -113,10 +125,10 @@ export default function App() {
   }, [store]);
 
   useEffect(() => {
-    if (store.bundle.manifest.assets.audio) return;
+    if (store.bundle?.manifest.assets.audio) return;
     audioTransport.unload();
     setAudio({ durationUs: 0, waveform: [] });
-  }, [store.bundle.manifest.projectId, store.bundle.manifest.assets.audio]);
+  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio]);
 
   useEffect(() => {
     audioTransport.setPlaybackRate(store.playbackRate);
@@ -147,8 +159,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!store.dirty) return;
-    const timer = window.setTimeout(() => writeAutosave(store.bundle), 1_000);
+    if (!store.dirty || !store.bundle) return;
+    const bundle = store.bundle;
+    const timer = window.setTimeout(() => writeAutosave(bundle), 1_000);
     return () => window.clearTimeout(timer);
   }, [store.bundle, store.dirty]);
 
@@ -192,35 +205,100 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [doSave, store, togglePlayback]);
 
+  const requestNewProject = useCallback(() => {
+    if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
+      setDifficultyDialog("create");
+    }
+  }, [store.bundle, store.dirty]);
+
+  const requestRemoveDifficulty = useCallback(() => {
+    if (!chart || !store.activeDifficulty) return;
+    const description = `${store.activeDifficulty.toUpperCase()}${chart.level ? `（定数 ${chart.level}）` : ""}`;
+    if (window.confirm(`确定移除 ${description}？\n该谱包含 ${chart.notes.length} 个音符和 ${chart.events.length} 个控制事件。`)) {
+      store.removeDifficulty(store.activeDifficulty);
+    }
+  }, [chart, store]);
+
+  const submitDifficulty = useCallback((difficulty: Difficulty, level: string) => {
+    if (difficultyDialog === "create") {
+      audioTransport.unload();
+      setAudio({ durationUs: 0, waveform: [] });
+      store.createProject(difficulty, level);
+    } else if (difficultyDialog === "add") {
+      store.addDifficulty(difficulty, level);
+    }
+    setDifficultyDialog(undefined);
+  }, [difficultyDialog, store]);
+
+  const dialogDifficulties = difficultyDialog === "add" && store.bundle
+    ? DIFFICULTIES.filter((difficulty) => !store.bundle?.charts[difficulty])
+    : DIFFICULTIES;
+
+  if (!store.bundle || !store.activeDifficulty || !chart || !timing) {
+    return (
+      <>
+        <WelcomeScreen
+          desktopRuntime={isTauriRuntime()}
+          onNew={() => setDifficultyDialog("create")}
+          onOpen={doOpen}
+          onPortableProject={loadPortable}
+        />
+        {difficultyDialog && (
+          <DifficultyDialog
+            key={difficultyDialog}
+            mode={difficultyDialog}
+            difficulties={dialogDifficulties}
+            onCancel={() => setDifficultyDialog(undefined)}
+            onSubmit={submitDifficulty}
+          />
+        )}
+      </>
+    );
+  }
+
   const beat = timing.beatAt(store.currentTimeUs);
   return (
-    <div className="app-shell">
-      <Toolbar
-        audioName={audio.name}
-        desktopRuntime={isTauriRuntime()}
-        onAudioFile={loadAudio}
-        onDesktopAudio={pickDesktopAudio}
-        onPortableProject={loadPortable}
-        onOpen={doOpen}
-        onSave={doSave}
-        onTogglePlayback={togglePlayback}
-      />
-      <main className="workspace">
-        <ToolPalette />
-        <section className={`editor-center ${store.previewVisible ? "with-preview" : ""}`}>
-          {store.previewVisible && <PerspectivePreview chart={chart} />}
-          <ChartViewport chart={chart} waveform={audio.waveform} audioDurationUs={audio.durationUs} />
-          <footer className="statusbar">
-            <span className="status-dot" />
-            <span>{store.statusMessage}</span>
-            <span className="status-spacer" />
-            <span>Beat {beat.toFixed(3)}</span>
-            <span>{chart.notes.length} notes</span>
-            <span>{chart.events.length} events</span>
-          </footer>
-        </section>
-        <Inspector />
-      </main>
-    </div>
+    <>
+      <div className="app-shell">
+        <Toolbar
+          audioName={audio.name}
+          desktopRuntime={isTauriRuntime()}
+          onAudioFile={loadAudio}
+          onDesktopAudio={pickDesktopAudio}
+          onPortableProject={loadPortable}
+          onOpen={doOpen}
+          onNew={requestNewProject}
+          onAddDifficulty={() => setDifficultyDialog("add")}
+          onRemoveDifficulty={requestRemoveDifficulty}
+          onSave={doSave}
+          onTogglePlayback={togglePlayback}
+        />
+        <main className="workspace">
+          <ToolPalette />
+          <section className={`editor-center ${store.previewVisible ? "with-preview" : ""}`}>
+            {store.previewVisible && <PerspectivePreview chart={chart} />}
+            <ChartViewport chart={chart} waveform={audio.waveform} audioDurationUs={audio.durationUs} />
+            <footer className="statusbar">
+              <span className="status-dot" />
+              <span>{store.statusMessage}</span>
+              <span className="status-spacer" />
+              <span>Beat {beat.toFixed(3)}</span>
+              <span>{chart.notes.length} notes</span>
+              <span>{chart.events.length} events</span>
+            </footer>
+          </section>
+          <Inspector />
+        </main>
+      </div>
+      {difficultyDialog && (
+        <DifficultyDialog
+          key={difficultyDialog}
+          mode={difficultyDialog}
+          difficulties={dialogDifficulties}
+          onCancel={() => setDifficultyDialog(undefined)}
+          onSubmit={submitDifficulty}
+        />
+      )}
+    </>
   );
 }

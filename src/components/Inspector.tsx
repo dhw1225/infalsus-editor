@@ -186,7 +186,8 @@ function EventInspector({ event }: { event: ControlEvent }) {
   const difficulty = useEditorStore((state) => state.activeDifficulty);
   const execute = useEditorStore((state) => state.execute);
   const update = (recipe: (target: ControlEvent) => void) => execute("修改控制事件", (draft) => {
-    const target = draft.charts[difficulty].events.find((item) => item.id === event.id);
+    if (!difficulty) return;
+    const target = draft.charts[difficulty]?.events.find((item) => item.id === event.id);
     if (target) recipe(target as ControlEvent);
   });
   return (
@@ -206,7 +207,9 @@ export function Inspector() {
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const execute = useEditorStore((state) => state.execute);
   const setSelection = useEditorStore((state) => state.setSelection);
+  if (!bundle || !difficulty) return null;
   const chart = activeChart({ bundle, activeDifficulty: difficulty });
+  if (!chart) return null;
   const selectedNote = chart.notes.find((note) => selectedIds.includes(note.id));
   const selectedEvent = chart.events.find((event) => selectedIds.includes(event.id));
   const issues = validateChart(chart);
@@ -220,8 +223,9 @@ export function Inspector() {
           <label className="field-row"><span>曲名</span><input value={bundle.manifest.metadata.title} onChange={(event) => execute("修改曲名", (draft) => { draft.manifest.metadata.title = event.target.value; })} /></label>
           <label className="field-row"><span>艺术家</span><input value={bundle.manifest.metadata.artist} onChange={(event) => execute("修改艺术家", (draft) => { draft.manifest.metadata.artist = event.target.value; })} /></label>
           <label className="field-row"><span>谱师</span><input value={bundle.manifest.metadata.charter} onChange={(event) => execute("修改谱师", (draft) => { draft.manifest.metadata.charter = event.target.value; })} /></label>
-          <NumberField label="基础 BPM" value={chart.baseTiming.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => execute("修改基础 BPM", (draft) => { draft.charts[difficulty].baseTiming.bpmMicro = Math.round(value * 1_000_000); })} />
-          <NumberField label="音频偏移 (ms)" value={chart.baseTiming.offsetUs / 1_000} step={1} onChange={(value) => execute("修改音频偏移", (draft) => { draft.charts[difficulty].baseTiming.offsetUs = Math.round(value * 1_000); })} />
+          <label className="field-row"><span>定数</span><input value={chart.level} placeholder="可留空" onChange={(event) => execute("修改定数", (draft) => { const target = draft.charts[difficulty]; if (target) target.level = event.target.value; })} /></label>
+          <NumberField label="基础 BPM" value={chart.baseTiming.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => execute("修改基础 BPM", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.bpmMicro = Math.round(value * 1_000_000); })} />
+          <NumberField label="音频偏移 (ms)" value={chart.baseTiming.offsetUs / 1_000} step={1} onChange={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = Math.round(value * 1_000); })} />
         </>
       )}
       <div className="subsection-heading validation-heading"><span>校验</span><span className={`issue-count ${issues.some((item) => item.severity === "error") ? "has-error" : ""}`}>{issues.length}</span></div>

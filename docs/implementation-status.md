@@ -3,7 +3,7 @@
 ## Delivered
 
 - Tauri 2 / React 19 / TypeScript / Vite desktop shell with PixiJS 8 WebGL views.
-- Four-difficulty versioned projects, Zod validation, migration entry point, atomic JSON and creator-asset saves, autosave recovery, and browser-portable fallback.
+- Creator-selected one-to-four-difficulty projects, free-form per-chart constants, Zod validation, atomic JSON and creator-asset saves, autosave recovery, and browser-portable fallback.
 - AudioContext transport, playback rate, visual speed, BPM/meter grid, arbitrary lead-in offset, snap subdivisions, and worker-generated waveform.
 - Tap/Hold/Flick/Field placement, precise property editing, Field segment chaining with locked adjacent endpoints, control-event placement, native sample markers, validation, delete, keyboard shortcuts, and patch-based undo/redo.
 - Immutable time-bucket visibility index with a 10,000-note synthetic test.
@@ -23,4 +23,4 @@
 - Rust/Cargo 1.97.1 stable, MSVC target
 - Tauri CLI 2.11.4
 
-Verification completed with 22 deterministic TypeScript tests, 2 Rust tests, one Playwright creator-flow test, a production web build, a Tauri release build, and both Windows bundle formats.
+Verification now contains 26 deterministic TypeScript tests, 3 Rust tests, one Playwright creator-flow test, a production web build, a Tauri release build, and both Windows bundle formats.
