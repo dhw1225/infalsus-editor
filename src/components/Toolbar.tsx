@@ -14,9 +14,10 @@ interface ToolbarProps {
   onRemoveDifficulty: () => void;
   onSave: () => void;
   onTogglePlayback: () => void;
+  onSeek: (timeUs: number) => void;
 }
 
-export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio, onPortableProject, onOpen, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback }: ToolbarProps) {
+export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio, onPortableProject, onOpen, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek }: ToolbarProps) {
   const toolbarRef = useRef<HTMLElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const projectInput = useRef<HTMLInputElement>(null);
@@ -46,7 +47,7 @@ export function Toolbar({ audioName, desktopRuntime, onAudioFile, onDesktopAudio
           <button type="button" disabled={state.past.length === 0} onClick={state.undo} title="Ctrl+Z">↶</button>
           <button type="button" disabled={state.future.length === 0} onClick={state.redo} title="Ctrl+Y">↷</button>
           <button type="button" className="play-button" onClick={onTogglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
-          <label className="time-field"><input type="number" step="0.001" value={(state.currentTimeUs / 1_000_000).toFixed(3)} onChange={(event) => state.setCurrentTimeUs(Number(event.target.value) * 1_000_000)} /><span>s</span></label>
+          <label className="time-field"><input type="number" step="0.001" value={(state.currentTimeUs / 1_000_000).toFixed(3)} onChange={(event) => onSeek(Number(event.target.value) * 1_000_000)} /><span>s</span></label>
           <select value={state.playbackRate} onChange={(event) => state.setPlaybackRate(Number(event.target.value))} title="播放倍率"><option value={0.25}>0.25×</option><option value={0.5}>0.5×</option><option value={0.75}>0.75×</option><option value={1}>1.0×</option><option value={1.25}>1.25×</option><option value={1.5}>1.5×</option><option value={2}>2.0×</option></select>
           <button type="button" onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()}>{audioName ? `♫ ${audioName}` : "导入音频"}</button>
           <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />

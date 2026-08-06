@@ -298,6 +298,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await expect(page.getByTestId("timeline-scrubber")).toHaveCount(0);
   await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
   const viewport = page.getByTestId("perspective-editor");
   const box = await viewport.boundingBox();
@@ -324,7 +325,32 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
     buffer: silentWav(),
   });
   await expect(page.getByRole("button", { name: /preview\.wav/ })).toBeVisible();
+  const timeline = page.getByTestId("timeline-scrubber");
+  const timelineInput = timeline.locator('input[type="range"]');
+  await expect(timeline).toBeVisible();
+  await expect(timelineInput).toHaveAttribute("min", "0");
+  await expect(timelineInput).toHaveAttribute("max", "1000000");
+  await expect(timelineInput).toHaveValue("0");
+  await clock.fill("2");
+  await expect(timelineInput).toHaveValue("1000000");
+  await clock.fill("-2");
+  await expect(timelineInput).toHaveValue("0");
+  await clock.fill("0");
+  await viewport.hover();
+  for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, 100);
+  await expect(timelineInput).toHaveValue("1000000");
+  await clock.fill("0.2");
   await page.locator(".play-button").click();
   await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0.05);
-  await page.locator(".play-button").click();
+  const timelineBox = await timelineInput.boundingBox();
+  expect(timelineBox).not.toBeNull();
+  await page.mouse.click(
+    (timelineBox?.x ?? 0) + (timelineBox?.width ?? 0) * 0.75,
+    (timelineBox?.y ?? 0) + (timelineBox?.height ?? 0) / 2,
+  );
+  const scrubbedTime = Number(await clock.inputValue());
+  expect(scrubbedTime).toBeGreaterThan(0.6);
+  await page.waitForTimeout(150);
+  expect(Number(await clock.inputValue())).toBeCloseTo(scrubbedTime, 2);
+  await expect(page.locator(".play-button")).toHaveText("▶");
 });

@@ -4,6 +4,7 @@ import { audioTransport } from "./audio/AudioTransport";
 import { Inspector } from "./components/Inspector";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
+import { TimelineScrubber } from "./components/TimelineScrubber";
 import { Toolbar } from "./components/Toolbar";
 import { ToolPalette } from "./components/ToolPalette";
 import {
@@ -34,6 +35,23 @@ export default function App() {
   const visualClockRef = useRef({ startedAt: 0, chartUs: 0 });
   const restoredRef = useRef(false);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
+
+  const seekTo = useCallback((timeUs: number) => {
+    const targetUs = Math.round(timeUs);
+    if (audioTransport.hasAudio()) audioTransport.seek(targetUs);
+    visualClockRef.current = { startedAt: performance.now(), chartUs: targetUs };
+    store.setCurrentTimeUs(targetUs);
+  }, [store]);
+
+  const pauseForTimelineScrub = useCallback(() => {
+    if (!store.playing) return;
+    const pausedAt = audioTransport.hasAudio()
+      ? audioTransport.pause()
+      : store.currentTimeUs;
+    visualClockRef.current = { startedAt: performance.now(), chartUs: pausedAt };
+    store.setCurrentTimeUs(pausedAt);
+    store.setPlaying(false);
+  }, [store]);
 
   const loadAudio = useCallback(async (file: File, sourcePath?: string, updateProject = true) => {
     try {
@@ -276,10 +294,19 @@ export default function App() {
           onRemoveDifficulty={requestRemoveDifficulty}
           onSave={doSave}
           onTogglePlayback={togglePlayback}
+          onSeek={seekTo}
         />
         <main className="workspace">
           <ToolPalette />
-          <section className="editor-center">
+          <section className={`editor-center ${audio.durationUs > 0 ? "with-timeline" : ""}`}>
+            {audio.durationUs > 0 && (
+              <TimelineScrubber
+                currentTimeUs={store.currentTimeUs}
+                durationUs={audio.durationUs}
+                onScrubStart={pauseForTimelineScrub}
+                onSeek={seekTo}
+              />
+            )}
             <PerspectiveEditor chart={chart} />
             <footer className="statusbar">
               <span className="status-dot" />
