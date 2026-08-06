@@ -295,6 +295,20 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
 });
 
 test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {
+  await page.route("**/key-sounds/**", (route) => route.fulfill({
+    status: 200,
+    contentType: "audio/wav",
+    body: silentWav(),
+  }));
+  await page.addInitScript(() => {
+    const counter = window as unknown as { hitSoundStarts: number };
+    counter.hitSoundStarts = 0;
+    const originalStart = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode["start"]>) {
+      if (this.buffer) counter.hitSoundStarts += 1;
+      return originalStart.apply(this, args);
+    };
+  });
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
@@ -314,6 +328,12 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect.poll(async () => Number(await viewport.getAttribute("data-visible-note-heads")), {
     timeout: 3_000,
   }).toBe(0);
+  await expect.poll(() => page.evaluate(() => (
+    window as unknown as { hitSoundStarts: number }
+  ).hitSoundStarts)).toBe(1);
+  const withoutAudioCount = await page.evaluate(() => (
+    window as unknown as { hitSoundStarts: number }
+  ).hitSoundStarts);
   await page.locator(".play-button").click();
   const paused = Number(await clock.inputValue());
   await page.waitForTimeout(150);
@@ -331,6 +351,16 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect(timelineInput).toHaveAttribute("min", "0");
   await expect(timelineInput).toHaveAttribute("max", "1000000");
   await expect(timelineInput).toHaveValue("0");
+  await clock.fill("0");
+  await page.evaluate(() => { (window as unknown as { hitSoundStarts: number }).hitSoundStarts = 0; });
+  await page.locator(".play-button").click();
+  await expect.poll(() => page.evaluate(() => (
+    window as unknown as { hitSoundStarts: number }
+  ).hitSoundStarts), { timeout: 3_000 }).toBe(withoutAudioCount + 1);
+  expect(await page.evaluate(() => (
+    window as unknown as { hitSoundStarts: number }
+  ).hitSoundStarts)).toBe(withoutAudioCount + 1);
+  await page.locator(".play-button").click();
   await clock.fill("2");
   await expect(timelineInput).toHaveValue("1000000");
   await clock.fill("-2");
@@ -353,4 +383,24 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.waitForTimeout(150);
   expect(Number(await clock.inputValue())).toBeCloseTo(scrubbedTime, 2);
   await expect(page.locator(".play-button")).toHaveText("▶");
+});
+
+test("persists the device hit-sound volume and supports immediate mute", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  const volume = page.getByLabel("按键音量");
+  await expect(volume).toHaveValue("0.7");
+  await expect(volume.locator("..")).toContainText("70%");
+
+  await volume.fill("0.23");
+  await expect(volume.locator("..")).toContainText("23%");
+  expect(await page.evaluate(() => localStorage.getItem("infalsus-editor.hit-sound-volume"))).toBe("0.23");
+
+  await page.reload();
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await expect(page.getByLabel("按键音量")).toHaveValue("0.23");
+  await page.getByLabel("按键音量").fill("0");
+  await expect(page.getByLabel("按键音量").locator("..")).toContainText("0%");
 });

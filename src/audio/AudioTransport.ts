@@ -1,3 +1,12 @@
+import {
+  HitSoundScheduleCursor,
+  hitSoundContextTime,
+  type HitSoundEvent,
+  type HitSoundKind,
+} from "../core/hitSounds";
+import { loadHitSoundBuffer } from "./hitSoundAssets";
+import { DEFAULT_HIT_SOUND_VOLUME, normalizeHitSoundVolume } from "./hitSoundPreferences";
+
 export interface AudioLoadResult {
   name: string;
   durationUs: number;
@@ -5,25 +14,68 @@ export interface AudioLoadResult {
 }
 
 type EndListener = () => void;
+type HitSoundListener = (event: HitSoundEvent) => void;
+export type HitSoundBufferLoader = (context: AudioContext, kind: HitSoundKind) => Promise<AudioBuffer>;
 
-class AudioTransport {
+export interface AudioTransportOptions {
+  hitSoundBufferLoader?: HitSoundBufferLoader;
+}
+
+const HIT_SOUND_SCHEDULE_INTERVAL_MS = 25;
+const HIT_SOUND_LOOKAHEAD_MS = 120;
+const MIN_CHART_TIME_US = -5_000_000;
+
+export class AudioTransport {
   private context?: AudioContext;
+  private musicGain?: GainNode;
+  private hitSoundGain?: GainNode;
+  private hitSoundCompressor?: DynamicsCompressorNode;
   private buffer?: AudioBuffer;
   private source?: AudioBufferSourceNode;
+  private hitSoundBuffers = new Map<HitSoundKind, AudioBuffer>();
+  private scheduledHitSounds = new Set<AudioBufferSourceNode>();
+  private scheduledHitSoundEvents = new Set<string>();
+  private hitSoundEvents: readonly HitSoundEvent[] = [];
+  private hitSoundCursor = new HitSoundScheduleCursor();
+  private hitSoundTimer?: ReturnType<typeof setInterval>;
   private anchorContextTime = 0;
   private anchorChartUs = 0;
   private pausedAtUs = 0;
   private rate = 1;
+  private hitSoundVolume = DEFAULT_HIT_SOUND_VOLUME;
   private playing = false;
+  private operationGeneration = 0;
   private endListeners = new Set<EndListener>();
+  private hitSoundListeners = new Set<HitSoundListener>();
+  private readonly hitSoundBufferLoader: HitSoundBufferLoader;
+
+  constructor(options: AudioTransportOptions = {}) {
+    this.hitSoundBufferLoader = options.hitSoundBufferLoader ?? loadHitSoundBuffer;
+  }
 
   private getContext(): AudioContext {
-    this.context ??= new AudioContext({ latencyHint: "interactive" });
+    if (!this.context) {
+      this.context = new AudioContext({ latencyHint: "interactive" });
+      this.musicGain = this.context.createGain();
+      this.musicGain.gain.value = 1;
+      this.musicGain.connect(this.context.destination);
+
+      this.hitSoundGain = this.context.createGain();
+      this.hitSoundGain.gain.value = this.hitSoundVolume;
+      this.hitSoundCompressor = this.context.createDynamicsCompressor();
+      this.hitSoundCompressor.threshold.value = -12;
+      this.hitSoundCompressor.knee.value = 12;
+      this.hitSoundCompressor.ratio.value = 8;
+      this.hitSoundCompressor.attack.value = 0.002;
+      this.hitSoundCompressor.release.value = 0.08;
+      this.hitSoundGain.connect(this.hitSoundCompressor);
+      this.hitSoundCompressor.connect(this.context.destination);
+    }
     return this.context;
   }
 
   async load(file: File): Promise<AudioLoadResult> {
-    this.stopSource();
+    this.stopPlayback();
     const context = this.getContext();
     const data = await file.arrayBuffer();
     this.buffer = await context.decodeAudioData(data.slice(0));
@@ -41,8 +93,7 @@ class AudioTransport {
   }
 
   unload(): void {
-    this.playing = false;
-    this.stopSource();
+    this.stopPlayback();
     this.buffer = undefined;
     this.pausedAtUs = 0;
     this.anchorChartUs = 0;
@@ -59,52 +110,119 @@ class AudioTransport {
   currentTimeUs(): number {
     if (!this.playing || !this.context) return this.pausedAtUs;
     const elapsedUs = (this.context.currentTime - this.anchorContextTime) * 1_000_000 * this.rate;
-    return Math.min(this.durationUs() || Number.MAX_SAFE_INTEGER, Math.max(0, this.anchorChartUs + elapsedUs));
+    const currentUs = this.anchorChartUs + elapsedUs;
+    return this.buffer ? Math.min(this.durationUs(), currentUs) : currentUs;
   }
 
   async play(fromUs = this.pausedAtUs): Promise<void> {
-    if (!this.buffer) return;
+    const generation = ++this.operationGeneration;
     const context = this.getContext();
     await context.resume();
-    this.stopSource();
-    this.source = context.createBufferSource();
-    this.source.buffer = this.buffer;
-    this.source.playbackRate.value = this.rate;
-    this.source.connect(context.destination);
+    if (generation !== this.operationGeneration) return;
+
+    await this.ensureHitSoundBuffers();
+    if (generation !== this.operationGeneration) return;
+
+    this.stopMusicSource();
+    this.stopHitSoundScheduler();
+    this.cancelHitSounds();
     this.anchorContextTime = context.currentTime;
-    this.anchorChartUs = Math.min(this.durationUs(), Math.max(0, fromUs));
+    this.anchorChartUs = this.clampPosition(fromUs);
     this.pausedAtUs = this.anchorChartUs;
     this.playing = true;
-    this.source.onended = () => {
-      if (!this.playing) return;
+
+    if (this.buffer && this.anchorChartUs >= this.durationUs()) {
       this.playing = false;
-      this.pausedAtUs = this.durationUs();
-      for (const listener of this.endListeners) listener();
-    };
-    this.source.start(0, this.anchorChartUs / 1_000_000);
+      return;
+    }
+
+    if (this.buffer && this.anchorChartUs < this.durationUs()) {
+      const source = context.createBufferSource();
+      source.buffer = this.buffer;
+      source.playbackRate.value = this.rate;
+      source.connect(this.musicGain!);
+      source.onended = () => {
+        if (!this.playing || this.source !== source) return;
+        this.source = undefined;
+        source.disconnect();
+        this.playing = false;
+        this.pausedAtUs = this.durationUs();
+        this.stopHitSoundScheduler();
+        this.cancelHitSounds();
+        for (const listener of this.endListeners) listener();
+      };
+      this.source = source;
+      if (this.anchorChartUs < 0) {
+        source.start(context.currentTime + (-this.anchorChartUs / 1_000_000 / this.rate), 0);
+      } else {
+        source.start(0, this.anchorChartUs / 1_000_000);
+      }
+    }
+
+    this.hitSoundCursor.reset(this.anchorChartUs);
+    this.scheduleHitSoundWindow();
+    this.hitSoundTimer = setInterval(
+      () => this.scheduleHitSoundWindow(),
+      HIT_SOUND_SCHEDULE_INTERVAL_MS,
+    );
   }
 
   pause(): number {
-    if (!this.playing) return this.pausedAtUs;
+    if (!this.playing) {
+      ++this.operationGeneration;
+      this.stopMusicSource();
+      this.stopHitSoundScheduler();
+      this.cancelHitSounds();
+      return this.pausedAtUs;
+    }
     this.pausedAtUs = this.currentTimeUs();
-    this.playing = false;
-    this.stopSource();
+    this.stopPlayback(false);
     return this.pausedAtUs;
   }
 
   seek(timeUs: number): void {
     const wasPlaying = this.playing;
     this.pause();
-    this.pausedAtUs = Math.min(this.durationUs() || Number.MAX_SAFE_INTEGER, Math.max(0, timeUs));
+    this.pausedAtUs = this.clampPosition(timeUs);
+    this.hitSoundCursor.reset(this.pausedAtUs);
     if (wasPlaying) void this.play(this.pausedAtUs);
   }
 
   setPlaybackRate(rate: number): void {
-    if (!Number.isFinite(rate) || rate <= 0) return;
+    if (!Number.isFinite(rate) || rate <= 0 || rate === this.rate) return;
     const wasPlaying = this.playing;
     const position = this.pause();
     this.rate = rate;
     if (wasPlaying) void this.play(position);
+  }
+
+  setHitSoundVolume(volume: number): void {
+    this.hitSoundVolume = normalizeHitSoundVolume(volume);
+    if (this.context && this.hitSoundGain) {
+      this.hitSoundGain.gain.setValueAtTime(this.hitSoundVolume, this.context.currentTime);
+    }
+  }
+
+  setHitSoundEvents(events: readonly HitSoundEvent[]): void {
+    const positionUs = this.currentTimeUs();
+    this.hitSoundEvents = [...events];
+    this.cancelHitSounds();
+    this.hitSoundCursor.replace(this.hitSoundEvents, positionUs);
+    if (this.playing) void this.prepareHitSoundSchedule();
+  }
+
+  cancelHitSounds(): void {
+    for (const source of this.scheduledHitSounds) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // An already-ended source may throw in some Web Audio implementations.
+      }
+      source.disconnect();
+    }
+    this.scheduledHitSounds.clear();
+    this.scheduledHitSoundEvents.clear();
   }
 
   onEnded(listener: EndListener): () => void {
@@ -112,16 +230,113 @@ class AudioTransport {
     return () => this.endListeners.delete(listener);
   }
 
-  private stopSource(): void {
+  onHitSoundScheduled(listener: HitSoundListener): () => void {
+    this.hitSoundListeners.add(listener);
+    return () => this.hitSoundListeners.delete(listener);
+  }
+
+  private clampPosition(timeUs: number): number {
+    const finiteTimeUs = Number.isFinite(timeUs) ? Math.round(timeUs) : 0;
+    const lowerBounded = Math.max(MIN_CHART_TIME_US, finiteTimeUs);
+    return this.buffer ? Math.min(this.durationUs(), lowerBounded) : lowerBounded;
+  }
+
+  private scheduleHitSoundWindow(): void {
+    if (!this.playing || !this.context) return;
+    const currentUs = this.currentTimeUs();
+    const horizonUs = currentUs + HIT_SOUND_LOOKAHEAD_MS * 1_000 * this.rate;
+    for (const event of this.hitSoundCursor.activeAt(currentUs)) {
+      this.scheduleHitSound(event, this.context.currentTime);
+    }
+    for (const event of this.hitSoundCursor.takeThrough(horizonUs)) {
+      const when = hitSoundContextTime(
+        event.timeUs,
+        this.anchorChartUs,
+        this.anchorContextTime,
+        this.rate,
+      );
+      this.scheduleHitSound(event, Math.max(this.context.currentTime, when));
+    }
+  }
+
+  private scheduleHitSound(event: HitSoundEvent, when: number): void {
+    if (this.scheduledHitSoundEvents.has(event.id)) return;
+    const context = this.getContext();
+    const buffer = this.hitSoundBuffers.get(event.kind);
+    if (!buffer) return;
+    const startWhen = Math.max(context.currentTime, when);
+    const endWhen = event.endTimeUs === undefined
+      ? undefined
+      : hitSoundContextTime(
+        event.endTimeUs,
+        this.anchorChartUs,
+        this.anchorContextTime,
+        this.rate,
+      );
+    if (endWhen !== undefined && endWhen <= startWhen) return;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = event.endTimeUs !== undefined;
+    source.connect(this.hitSoundGain!);
+    source.onended = () => {
+      this.scheduledHitSounds.delete(source);
+      source.disconnect();
+    };
+    this.scheduledHitSounds.add(source);
+    this.scheduledHitSoundEvents.add(event.id);
+    source.start(startWhen);
+    if (endWhen !== undefined) source.stop(Math.max(startWhen + 0.001, endWhen));
+    for (const listener of this.hitSoundListeners) listener(event);
+  }
+
+  private async ensureHitSoundBuffers(): Promise<void> {
+    if (this.hitSoundEvents.length === 0) return;
+    const context = this.getContext();
+    const kinds = new Set(this.hitSoundEvents.map((event) => event.kind));
+    await Promise.all([...kinds].map(async (kind) => {
+      if (this.hitSoundBuffers.has(kind)) return;
+      try {
+        const buffer = await this.hitSoundBufferLoader(context, kind);
+        this.hitSoundBuffers.set(kind, buffer);
+      } catch {
+        // Missing optional key-sound assets must not prevent music preview.
+      }
+    }));
+  }
+
+  private async prepareHitSoundSchedule(): Promise<void> {
+    const generation = this.operationGeneration;
+    await this.ensureHitSoundBuffers();
+    if (generation === this.operationGeneration) this.scheduleHitSoundWindow();
+  }
+
+  private stopPlayback(resetPosition = true): void {
+    ++this.operationGeneration;
+    this.playing = false;
+    this.stopMusicSource();
+    this.stopHitSoundScheduler();
+    this.cancelHitSounds();
+    if (resetPosition) this.hitSoundCursor.reset(this.pausedAtUs);
+  }
+
+  private stopHitSoundScheduler(): void {
+    if (this.hitSoundTimer !== undefined) {
+      clearInterval(this.hitSoundTimer);
+      this.hitSoundTimer = undefined;
+    }
+  }
+
+  private stopMusicSource(): void {
     if (!this.source) return;
-    this.source.onended = null;
+    const source = this.source;
+    this.source = undefined;
+    source.onended = null;
     try {
-      this.source.stop();
+      source.stop();
     } catch {
       // An unstarted or already-ended AudioBufferSourceNode may throw.
     }
-    this.source.disconnect();
-    this.source = undefined;
+    source.disconnect();
   }
 }
 

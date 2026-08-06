@@ -7,6 +7,10 @@ import {
 } from "immer";
 import { create } from "zustand";
 import {
+  loadHitSoundVolume,
+  saveHitSoundVolume,
+} from "../audio/hitSoundPreferences";
+import {
   createEmptyProject,
   createEmptyChart,
   createId,
@@ -64,6 +68,7 @@ interface EditorState {
   currentTimeUs: number;
   playbackRate: number;
   trackSpeed: number;
+  hitSoundVolume: number;
   playing: boolean;
   alert?: EditorAlert;
   past: HistoryEntry[];
@@ -92,6 +97,7 @@ interface EditorState {
   setCurrentTimeUs: (timeUs: number) => void;
   setPlaybackRate: (rate: number) => void;
   setTrackSpeed: (speed: number) => void;
+  setHitSoundVolume: (volume: number) => void;
   setPlaying: (playing: boolean) => void;
   showAlert: (title: string, message: string) => void;
   dismissAlert: () => void;
@@ -151,6 +157,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   currentTimeUs: 0,
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
+  hitSoundVolume: loadHitSoundVolume(),
   playing: false,
   alert: undefined,
   past: [],
@@ -304,6 +311,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
   setPlaybackRate: (playbackRate) => set({ playbackRate }),
   setTrackSpeed: (trackSpeed) => set({ trackSpeed: normalizeTrackSpeed(trackSpeed) }),
+  setHitSoundVolume: (hitSoundVolume) => set({
+    hitSoundVolume: saveHitSoundVolume(hitSoundVolume),
+  }),
   setPlaying: (playing) => set({ playing }),
   showAlert: (title, message) => set({ alert: { title, message } }),
   dismissAlert: () => set({ alert: undefined }),

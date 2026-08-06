@@ -12,3 +12,4 @@ export * from "./spc";
 export * from "./visualTiming";
 export * from "./perspective";
 export * from "./noteEditing";
+export * from "./hitSounds";

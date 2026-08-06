@@ -25,4 +25,3 @@
 - Run `pnpm test:e2e` before UI releases when a Playwright browser is installed.
 - Update the research evidence table whenever game-derived behaviour changes. Mark every claim as locally confirmed, community corroborated, inferred, or unverified.
 - Keep user projects and autosaves out of the repository.
-

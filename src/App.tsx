@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DIFFICULTIES, TimingMap, type Difficulty } from "./core";
+import { chartHitSoundEvents, DIFFICULTIES, TimingMap, type Difficulty } from "./core";
 import { audioTransport } from "./audio/AudioTransport";
 import { Inspector } from "./components/Inspector";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
@@ -32,23 +32,18 @@ export default function App() {
   const chart = activeChart(store);
   const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: [] });
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | undefined>();
-  const visualClockRef = useRef({ startedAt: 0, chartUs: 0 });
   const restoredRef = useRef(false);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
 
   const seekTo = useCallback((timeUs: number) => {
     const targetUs = Math.round(timeUs);
-    if (audioTransport.hasAudio()) audioTransport.seek(targetUs);
-    visualClockRef.current = { startedAt: performance.now(), chartUs: targetUs };
+    audioTransport.seek(targetUs);
     store.setCurrentTimeUs(targetUs);
   }, [store]);
 
   const pauseForTimelineScrub = useCallback(() => {
     if (!store.playing) return;
-    const pausedAt = audioTransport.hasAudio()
-      ? audioTransport.pause()
-      : store.currentTimeUs;
-    visualClockRef.current = { startedAt: performance.now(), chartUs: pausedAt };
+    const pausedAt = audioTransport.pause();
     store.setCurrentTimeUs(pausedAt);
     store.setPlaying(false);
   }, [store]);
@@ -58,6 +53,7 @@ export default function App() {
       store.setStatusMessage("正在解码音频…");
       const result = await audioTransport.load(file);
       setAudio({ ...result, sourcePath });
+      store.setPlaying(false);
       if (updateProject) {
         const safeName = file.name.replace(/[\\/]/g, "-");
         store.execute("设置工程音频", (draft) => { draft.manifest.assets.audio = `assets/${safeName}`; });
@@ -69,18 +65,19 @@ export default function App() {
     }
   }, [store]);
 
-  const togglePlayback = useCallback(() => {
+  const togglePlayback = useCallback(async () => {
     if (store.playing) {
-      const pausedAt = audioTransport.hasAudio()
-        ? audioTransport.pause()
-        : store.currentTimeUs;
+      const pausedAt = audioTransport.pause();
       store.setCurrentTimeUs(pausedAt);
       store.setPlaying(false);
       return;
     }
-    visualClockRef.current = { startedAt: performance.now(), chartUs: store.currentTimeUs };
-    if (audioTransport.hasAudio()) void audioTransport.play(store.currentTimeUs);
-    store.setPlaying(true);
+    try {
+      await audioTransport.play(store.currentTimeUs);
+      if (audioTransport.isPlaying()) store.setPlaying(true);
+    } catch (error) {
+      store.setStatusMessage(`无法启动音频预览：${error instanceof Error ? error.message : String(error)}`);
+    }
   }, [store]);
 
   const doSave = useCallback(async () => {
@@ -153,10 +150,15 @@ export default function App() {
 
   useEffect(() => {
     audioTransport.setPlaybackRate(store.playbackRate);
-    if (store.playing && !audioTransport.hasAudio()) {
-      visualClockRef.current = { startedAt: performance.now(), chartUs: store.currentTimeUs };
-    }
   }, [store.playbackRate]);
+
+  useEffect(() => {
+    audioTransport.setHitSoundVolume(store.hitSoundVolume);
+  }, [store.hitSoundVolume]);
+
+  useEffect(() => {
+    audioTransport.setHitSoundEvents(chart ? chartHitSoundEvents(chart) : []);
+  }, [chart]);
 
   useEffect(() => audioTransport.onEnded(() => {
     useEditorStore.getState().setPlaying(false);
@@ -168,10 +170,7 @@ export default function App() {
     const update = () => {
       const state = useEditorStore.getState();
       if (state.playing) {
-        const currentUs = audioTransport.hasAudio()
-          ? audioTransport.currentTimeUs()
-          : visualClockRef.current.chartUs + (performance.now() - visualClockRef.current.startedAt) * 1_000 * state.playbackRate;
-        state.setCurrentTimeUs(currentUs);
+        state.setCurrentTimeUs(audioTransport.currentTimeUs());
       }
       frame = requestAnimationFrame(update);
     };

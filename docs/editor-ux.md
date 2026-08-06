@@ -18,6 +18,9 @@
 
 ## Editing and transport
 
+- 谱面预览无论是否导入歌曲都统一使用 Web Audio 时钟。普通地面/侧边 Tap、Flick、Sky/Field 起始音分别从本机 `key-sounds` 资源加载；Hold/Field 使用独立可循环长音，持续判定点使用 `basic_tick`。播放倍率只改变声音到达速度，不改变资源本身的音高和长度。
+- 右上角“按键音”滑条范围为 0–100%，默认 70%，调节后立即生效并作为本机偏好保存；它不影响歌曲音量，也不写入工程或谱面文件。资源优先使用 OGG，缺失时回退到 WAV。
+
 - `V` selects; number keys 1–8 choose authoring tools; Space toggles playback; Delete removes selection; Ctrl+S/Z/Y save and navigate history.
 - Playback rate changes the audio clock rate. Player chart speed is a session preference with range 0.5–10.0, step 0.1, and default 2.0; saved positive `scroll-speed` events remain chart data and are integrated into visual distance.
 - While paused, the mouse wheel moves by one active subdivision, Shift+wheel moves by one beat, and dragging either judgement line scrubs continuously before optional snap on release.

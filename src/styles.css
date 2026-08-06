@@ -49,6 +49,8 @@ button { color: inherit; }
 .secondary-controls label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .secondary-controls select { padding: 3px 5px; }
 .secondary-controls .range { width: 105px; accent-color: var(--cyan); }
+.secondary-controls .hit-sound-control { order: 99; }
+.hit-sound-control span { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; }
 .toggle-label input { accent-color: var(--purple); }
 
 .workspace { min-height: 0; display: grid; grid-template-columns: 154px minmax(480px, 1fr) 284px; }

@@ -1,0 +1,200 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AudioTransport } from "../src/audio/AudioTransport";
+import type { HitSoundEvent } from "../src/core";
+
+class FakeAudioParam {
+  constructor(public value = 0) {}
+
+  setValueAtTime(value: number): void {
+    this.value = value;
+  }
+}
+
+class FakeNode {
+  connect(): this {
+    return this;
+  }
+
+  disconnect(): void {}
+}
+
+class FakeBuffer {
+  duration: number;
+
+  constructor(
+    public length: number,
+    public sampleRate: number,
+  ) {
+    this.duration = length / sampleRate;
+  }
+
+  copyToChannel(): void {}
+}
+
+class FakeSource extends FakeNode {
+  buffer: FakeBuffer | null = null;
+  playbackRate = new FakeAudioParam(1);
+  loop = false;
+  onended: (() => void) | null = null;
+  starts: Array<{ when: number; offset?: number }> = [];
+  stops: number[] = [];
+  stopped = false;
+
+  start(when = 0, offset?: number): void {
+    this.starts.push({ when, offset });
+  }
+
+  stop(when?: number): void {
+    this.stopped = true;
+    if (when !== undefined) this.stops.push(when);
+  }
+}
+
+class FakeAudioContext {
+  static instances: FakeAudioContext[] = [];
+  currentTime = 0;
+  sampleRate = 48_000;
+  destination = new FakeNode();
+  sources: FakeSource[] = [];
+
+  constructor() {
+    FakeAudioContext.instances.push(this);
+  }
+
+  async resume(): Promise<void> {}
+
+  createGain(): FakeNode & { gain: FakeAudioParam } {
+    return Object.assign(new FakeNode(), { gain: new FakeAudioParam() });
+  }
+
+  createDynamicsCompressor(): FakeNode & {
+    threshold: FakeAudioParam;
+    knee: FakeAudioParam;
+    ratio: FakeAudioParam;
+    attack: FakeAudioParam;
+    release: FakeAudioParam;
+  } {
+    return Object.assign(new FakeNode(), {
+      threshold: new FakeAudioParam(),
+      knee: new FakeAudioParam(),
+      ratio: new FakeAudioParam(),
+      attack: new FakeAudioParam(),
+      release: new FakeAudioParam(),
+    });
+  }
+
+  createBuffer(_channels: number, length: number, sampleRate: number): FakeBuffer {
+    return new FakeBuffer(length, sampleRate);
+  }
+
+  createBufferSource(): FakeSource {
+    const source = new FakeSource();
+    this.sources.push(source);
+    return source;
+  }
+}
+
+const events: HitSoundEvent[] = [0, 100_000, 200_000].map((timeUs) => ({
+  id: String(timeUs),
+  timeUs,
+  kind: "floor",
+  noteId: String(timeUs),
+}));
+
+function createTransport(): AudioTransport {
+  return new AudioTransport({
+    hitSoundBufferLoader: async (context, _kind) => (
+      context.createBuffer(1, 4_800, context.sampleRate)
+    ),
+  });
+}
+
+describe("AudioTransport hit-sound scheduling", () => {
+  beforeEach(() => {
+    FakeAudioContext.instances = [];
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("rolls the lookahead window without duplicates and cancels on pause", async () => {
+    const transport = createTransport();
+    const scheduled: string[] = [];
+    transport.onHitSoundScheduled((event) => scheduled.push(event.id));
+    transport.setHitSoundEvents(events);
+    await transport.play(0);
+    expect(scheduled).toEqual(["0", "100000"]);
+
+    const context = FakeAudioContext.instances[0];
+    context.currentTime = 0.1;
+    vi.advanceTimersByTime(25);
+    expect(scheduled).toEqual(["0", "100000", "200000"]);
+    vi.advanceTimersByTime(100);
+    expect(scheduled).toHaveLength(3);
+
+    transport.pause();
+    expect(context.sources.every((source) => source.stopped)).toBe(true);
+    vi.advanceTimersByTime(100);
+    expect(scheduled).toHaveLength(3);
+  });
+
+  it("does not backfill before a seek and rebuilds the horizon for playback rate", async () => {
+    const transport = createTransport();
+    const scheduled: string[] = [];
+    transport.onHitSoundScheduled((event) => scheduled.push(event.id));
+    transport.setHitSoundEvents(events);
+    transport.seek(150_000);
+    await transport.play();
+    expect(scheduled).toEqual(["200000"]);
+    transport.pause();
+
+    const faster = createTransport();
+    const fastScheduled: string[] = [];
+    faster.onHitSoundScheduled((event) => fastScheduled.push(event.id));
+    faster.setHitSoundEvents([{ ...events[2] }]);
+    faster.setPlaybackRate(2);
+    await faster.play(0);
+    expect(fastScheduled).toEqual(["200000"]);
+    const hitSource = FakeAudioContext.instances[1].sources[0];
+    expect(hitSource.starts[0].when).toBeCloseTo(0.1);
+    expect(hitSource.playbackRate.value).toBe(1);
+  });
+
+  it("loops persistent sounds until their integer chart end and restarts an active sound after seeking", async () => {
+    const transport = createTransport();
+    transport.setHitSoundEvents([{
+      id: "hold",
+      timeUs: 0,
+      endTimeUs: 500_000,
+      kind: "hold",
+      noteId: "hold",
+    }]);
+    await transport.play(0);
+    const context = FakeAudioContext.instances[0];
+    const source = context.sources[0];
+    expect(source.loop).toBe(true);
+    expect(source.starts[0].when).toBe(0);
+    expect(source.stops[0]).toBeCloseTo(0.5);
+    transport.pause();
+    expect(source.stopped).toBe(true);
+
+    const resumed = createTransport();
+    resumed.setHitSoundEvents([{
+      id: "field",
+      timeUs: 0,
+      endTimeUs: 500_000,
+      kind: "field",
+      noteId: "field",
+    }]);
+    resumed.seek(250_000);
+    await resumed.play();
+    const resumedSource = FakeAudioContext.instances[1].sources[0];
+    expect(resumedSource.loop).toBe(true);
+    expect(resumedSource.starts[0].when).toBe(0);
+    expect(resumedSource.stops[0]).toBeCloseTo(0.25);
+  });
+});
