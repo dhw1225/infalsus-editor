@@ -1,6 +1,14 @@
-import { useEffect, useRef } from "react";
-import { DIFFICULTIES, DIFFICULTY_LABELS } from "../core";
+import { useEffect, useRef, useState } from "react";
+import {
+  DIFFICULTIES,
+  DIFFICULTY_LABELS,
+  parsePlaybackRateInput,
+  snapSubdivisionLabel,
+} from "../core";
 import { useEditorStore } from "../store/editorStore";
+
+const COMMON_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+const SNAP_SUBDIVISIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64] as const;
 
 interface ToolbarProps {
   audioName?: string;
@@ -19,6 +27,54 @@ interface ToolbarProps {
   onSave: () => void;
   onTogglePlayback: () => void;
   onSeek: (timeUs: number) => void;
+}
+
+function PlaybackRateControl() {
+  const playbackRate = useEditorStore((state) => state.playbackRate);
+  const setPlaybackRate = useEditorStore((state) => state.setPlaybackRate);
+  const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
+  const [draft, setDraft] = useState(playbackRate.toFixed(2));
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    if (!editing) setDraft(playbackRate.toFixed(2));
+  }, [editing, playbackRate]);
+
+  const commit = () => {
+    const parsed = parsePlaybackRateInput(draft);
+    setEditing(false);
+    if (parsed === undefined) {
+      setDraft(playbackRate.toFixed(2));
+      setStatusMessage("播放倍率必须是 0.01–9.99 的普通十进制数字");
+      return;
+    }
+    setPlaybackRate(parsed);
+    setDraft(parsed.toFixed(2));
+    setStatusMessage(`播放倍率：${parsed.toFixed(2)}×`);
+  };
+
+  return (
+    <label className="playback-rate-field" title="播放倍率">
+      <input
+        aria-label="播放倍率"
+        inputMode="decimal"
+        list="common-playback-rates"
+        value={draft}
+        onFocus={() => setEditing(true)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+      <span>×</span>
+      <datalist id="common-playback-rates">
+        {COMMON_PLAYBACK_RATES.map((rate) => (
+          <option key={rate} value={rate.toFixed(2)} />
+        ))}
+      </datalist>
+    </label>
+  );
 }
 
 export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek }: ToolbarProps) {
@@ -52,7 +108,7 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
           <button type="button" disabled={state.future.length === 0} onClick={state.redo} title="Ctrl+Y">↷</button>
           <button type="button" className="play-button" onClick={onTogglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
           <label className="time-field"><input type="number" step="0.001" value={(state.currentTimeUs / 1_000_000).toFixed(3)} onChange={(event) => onSeek(Number(event.target.value) * 1_000_000)} /><span>s</span></label>
-          <select value={state.playbackRate} onChange={(event) => state.setPlaybackRate(Number(event.target.value))} title="播放倍率"><option value={0.25}>0.25×</option><option value={0.5}>0.5×</option><option value={0.75}>0.75×</option><option value={1}>1.0×</option><option value={1.25}>1.25×</option><option value={1.5}>1.5×</option><option value={2}>2.0×</option></select>
+          <PlaybackRateControl />
           <button type="button" onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : `♫ ${audioName}` : "导入音频"}</button>
           <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
           <button type="button" onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : `▣ ${jacketName}` : "导入曲绘"}</button>
@@ -82,7 +138,7 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
             />
             <span>{Math.round(state.hitSoundVolume * 100)}%</span>
           </label>
-          <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}><option value={1}>1/1</option><option value={2}>1/2</option><option value={3}>1/3</option><option value={4}>1/4</option><option value={6}>1/6</option><option value={8}>1/8</option><option value={12}>1/12</option><option value={16}>1/16</option><option value={24}>1/24</option><option value={32}>1/32</option><option value={48}>1/48</option><option value={64}>1/64</option></select></label>
+          <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}>{SNAP_SUBDIVISIONS.map((subdivision) => <option key={subdivision} value={subdivision}>{snapSubdivisionLabel(subdivision)}</option>)}</select></label>
           <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
           <label>谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
         </div>

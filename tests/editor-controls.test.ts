@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import {
+  disabledLaneIntervals,
+  laneVisibleAt,
+  normalizePlaybackRate,
+  parsePlaybackRateInput,
+  selectionHorizontalMode,
+  snapSubdivisionLabel,
+  type ControlEvent,
+  type NoteV1,
+} from "../src/core";
+
+describe("editor control normalization", () => {
+  it("rounds ordinary decimal playback rates in base 10 and enforces the final range", () => {
+    expect(parsePlaybackRateInput("0.009")).toBe(0.01);
+    expect(parsePlaybackRateInput("1")).toBe(1);
+    expect(parsePlaybackRateInput("1.234")).toBe(1.23);
+    expect(parsePlaybackRateInput("1.235")).toBe(1.24);
+    expect(parsePlaybackRateInput("9.994")).toBe(9.99);
+    for (const invalid of ["", "0", "-1", "+1", ".5", "1.", "1e0", "9.995", "10", "rate"]) {
+      expect(parsePlaybackRateInput(invalid)).toBeUndefined();
+    }
+  });
+
+  it("defensively normalizes numeric callers and names snap values as note subdivisions", () => {
+    expect(normalizePlaybackRate(1.236)).toBe(1.24);
+    expect(normalizePlaybackRate(0)).toBeUndefined();
+    expect(normalizePlaybackRate(10)).toBeUndefined();
+    expect(normalizePlaybackRate(Number.NaN)).toBeUndefined();
+    expect(snapSubdivisionLabel(1)).toBe("4分音");
+    expect(snapSubdivisionLabel(2)).toBe("8分音");
+    expect(snapSubdivisionLabel(4)).toBe("16分音");
+  });
+
+  it("allows lane events to share only the ground horizontal domain", () => {
+    const tap: NoteV1 = { id: "tap", type: "tap", timeUs: 0, laneStart: 1, laneSpan: 1 };
+    const flick: NoteV1 = {
+      id: "flick",
+      type: "flick",
+      timeUs: 0,
+      center: { numerator: 1, denominator: 2 },
+      width: { numerator: 1, denominator: 4 },
+      direction: "left",
+    };
+    const lane: ControlEvent = { id: "lane", type: "lane-visibility", timeUs: 0, lane: 2, enabled: false };
+    const tempo: ControlEvent = {
+      id: "tempo",
+      type: "tempo",
+      timeUs: 0,
+      bpmMicro: 120_000_000,
+      beats: { numerator: 4, denominator: 1 },
+    };
+    expect(selectionHorizontalMode([tap], [lane])).toBe("ground");
+    expect(selectionHorizontalMode([], [lane])).toBe("ground");
+    expect(selectionHorizontalMode([flick], [])).toBe("sky");
+    expect(selectionHorizontalMode([tap, flick], [])).toBe("none");
+    expect(selectionHorizontalMode([tap], [tempo])).toBe("none");
+  });
+});
+
+describe("lane visibility intervals", () => {
+  const events: ControlEvent[] = [
+    { id: "off", type: "lane-visibility", timeUs: 100, lane: 2, enabled: false },
+    { id: "same-on", type: "lane-visibility", timeUs: 200, lane: 2, enabled: true },
+    { id: "same-off", type: "lane-visibility", timeUs: 200, lane: 2, enabled: false },
+    { id: "on", type: "lane-visibility", timeUs: 400, lane: 2, enabled: true },
+    { id: "other", type: "lane-visibility", timeUs: 0, lane: 5, enabled: false },
+  ];
+
+  it("defaults lanes to visible and lets the last same-time event win", () => {
+    expect(laneVisibleAt(events, 2, 99)).toBe(true);
+    expect(laneVisibleAt(events, 2, 100)).toBe(false);
+    expect(laneVisibleAt(events, 2, 200)).toBe(false);
+    expect(laneVisibleAt(events, 2, 400)).toBe(true);
+  });
+
+  it("clips OFF ranges to the requested viewport", () => {
+    expect(disabledLaneIntervals(events, 150, 350)).toEqual([
+      { lane: 2, startUs: 150, endUs: 350 },
+      { lane: 5, startUs: 150, endUs: 350 },
+    ]);
+  });
+});

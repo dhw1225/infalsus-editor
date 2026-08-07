@@ -234,6 +234,24 @@ export function groundLaneCoordinatePoint(
   }, depth);
 }
 
+/** A neutral GROUND-plane anchor used to compare exact event times on screen. */
+export function groundTimePoint(
+  layout: PerspectiveLayout,
+  depth: number,
+): PerspectivePoint {
+  return projectTrackPoint(layout, { x: 0, height: 0 }, depth);
+}
+
+/** Keeps a lane event's horizontal target while sharing the neutral time baseline. */
+export function groundLaneTimePoint(
+  layout: PerspectiveLayout,
+  lane: number,
+  depth: number,
+): PerspectivePoint {
+  const lanePoint = groundLaneCoordinatePoint(layout, Math.round(lane) + 0.5, depth);
+  return { x: lanePoint.x, y: groundTimePoint(layout, depth).y };
+}
+
 export function groundSpanPoints(
   layout: PerspectiveLayout,
   laneStart: number,

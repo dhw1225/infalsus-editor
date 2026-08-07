@@ -7,8 +7,10 @@ import {
   GAMEPLAY_TRACK_GEOMETRY,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
+  groundLaneTimePoint,
   groundPositionAtScreen,
   groundSpanPoints,
+  groundTimePoint,
   laneAtX,
   noteEndUs,
   noteStartUs,
@@ -87,6 +89,20 @@ describe("双层透视几何", () => {
       expect(position?.depth).toBeCloseTo(depth, 8);
       expect(position?.lane).toBe(expectedLane);
       expect(laneAtX(layout, point.x, depth)).toBe(expectedLane);
+    }
+  });
+
+  it("uses one neutral vertical time anchor for all control-event markers", () => {
+    const layout = createPerspectiveLayout(1_000, 700);
+    const depth = 0.42;
+    const timePoint = groundTimePoint(layout, depth);
+    for (let lane = 0; lane < 6; lane += 1) {
+      const lanePoint = groundLaneTimePoint(layout, lane, depth);
+      expect(lanePoint.y).toBeCloseTo(timePoint.y, 8);
+      expect(lanePoint.x).toBeCloseTo(
+        groundLaneCoordinatePoint(layout, lane + 0.5, depth).x,
+        8,
+      );
     }
   });
 

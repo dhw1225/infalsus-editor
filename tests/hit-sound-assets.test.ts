@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   HIT_SOUND_ASSET_FILES,
+  HIT_SOUND_GAIN_BY_KIND,
   loadHitSoundBuffer,
 } from "../src/audio/hitSoundAssets";
 import {
@@ -29,6 +30,13 @@ describe("provided hit-sound assets", () => {
     expect(requested.every((url, index) => index % 2 === 0 ? url.endsWith(".ogg") : url.endsWith(".wav")))
       .toBe(true);
     vi.unstubAllGlobals();
+  });
+
+  it("reduces only the persistent Field sound", () => {
+    expect(HIT_SOUND_GAIN_BY_KIND.field).toBe(0.6);
+    expect(Object.entries(HIT_SOUND_GAIN_BY_KIND)
+      .filter(([kind]) => kind !== "field")
+      .every(([, gain]) => gain === 1)).toBe(true);
   });
 
   it("reports an unavailable asset after both formats fail", async () => {

@@ -141,7 +141,7 @@ export function validateChart(chart: ChartV1): ValidationIssue[] {
   }
   for (const event of chart.events) {
     if (event.type === "lane-visibility" && (event.lane < 0 || event.lane > 5)) {
-      issues.push({ severity: "error", code: "lane-event.range", message: "轨道启停事件的轨道必须位于 0–5。", objectId: event.id });
+      issues.push({ severity: "error", code: "lane-event.range", message: "轨道显示事件的轨道必须位于 0–5。", objectId: event.id });
     }
     if (event.type === "tempo" && event.bpmMicro <= 0) {
       issues.push({ severity: "error", code: "tempo.bpm", message: "BPM 必须大于 0。", objectId: event.id });

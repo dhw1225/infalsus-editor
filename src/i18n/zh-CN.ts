@@ -10,7 +10,6 @@ export const zhCN = {
     field: "Field",
     tempo: "BPM",
     scroll: "流速",
-    lane: "轨道启停",
+    lane: "轨道显示",
   },
 } as const;
-

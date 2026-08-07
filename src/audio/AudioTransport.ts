@@ -4,7 +4,8 @@ import {
   type HitSoundEvent,
   type HitSoundKind,
 } from "../core/hitSounds";
-import { loadHitSoundBuffer } from "./hitSoundAssets";
+import { normalizePlaybackRate } from "../core/editorControls";
+import { HIT_SOUND_GAIN_BY_KIND, loadHitSoundBuffer } from "./hitSoundAssets";
 import { DEFAULT_HIT_SOUND_VOLUME, normalizeHitSoundVolume } from "./hitSoundPreferences";
 
 export interface AudioLoadResult {
@@ -29,6 +30,7 @@ export class AudioTransport {
   private context?: AudioContext;
   private musicGain?: GainNode;
   private hitSoundGain?: GainNode;
+  private hitSoundKindGains = new Map<HitSoundKind, GainNode>();
   private hitSoundCompressor?: DynamicsCompressorNode;
   private buffer?: AudioBuffer;
   private source?: AudioBufferSourceNode;
@@ -62,6 +64,13 @@ export class AudioTransport {
 
       this.hitSoundGain = this.context.createGain();
       this.hitSoundGain.gain.value = this.hitSoundVolume;
+      for (const [kind, gainValue] of Object.entries(HIT_SOUND_GAIN_BY_KIND) as Array<[HitSoundKind, number]>) {
+        if (gainValue === 1) continue;
+        const gain = this.context.createGain();
+        gain.gain.value = gainValue;
+        gain.connect(this.hitSoundGain);
+        this.hitSoundKindGains.set(kind, gain);
+      }
       this.hitSoundCompressor = this.context.createDynamicsCompressor();
       this.hitSoundCompressor.threshold.value = -12;
       this.hitSoundCompressor.knee.value = 12;
@@ -189,10 +198,11 @@ export class AudioTransport {
   }
 
   setPlaybackRate(rate: number): void {
-    if (!Number.isFinite(rate) || rate <= 0 || rate === this.rate) return;
+    const normalized = normalizePlaybackRate(rate);
+    if (normalized === undefined || normalized === this.rate) return;
     const wasPlaying = this.playing;
     const position = this.pause();
-    this.rate = rate;
+    this.rate = normalized;
     if (wasPlaying) void this.play(position);
   }
 
@@ -277,7 +287,7 @@ export class AudioTransport {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = event.endTimeUs !== undefined;
-    source.connect(this.hitSoundGain!);
+    source.connect(this.hitSoundKindGains.get(event.kind) ?? this.hitSoundGain!);
     source.onended = () => {
       this.scheduledHitSounds.delete(source);
       source.disconnect();

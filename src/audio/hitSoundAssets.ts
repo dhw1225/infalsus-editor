@@ -10,6 +10,16 @@ export const HIT_SOUND_ASSET_FILES: Record<HitSoundKind, readonly string[]> = {
   field: ["field_skylane_hold.ogg", "field_skylane_hold.wav"],
 };
 
+export const HIT_SOUND_GAIN_BY_KIND: Record<HitSoundKind, number> = {
+  floor: 1,
+  side: 1,
+  flick: 1,
+  sky: 1,
+  tick: 1,
+  hold: 1,
+  field: 0.6,
+};
+
 function assetUrl(fileName: string): string {
   return `${import.meta.env.BASE_URL}key-sounds/${fileName}`;
 }

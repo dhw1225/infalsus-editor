@@ -50,8 +50,9 @@ export function firstGroundOverlap(notes: readonly NoteV1[]): [GroundNote, Groun
 export function clampedGroundTranslation(
   notes: readonly GroundNote[],
   requestedDelta: number,
+  lanePositions: readonly number[] = [],
 ): number {
-  if (notes.length === 0 || !Number.isFinite(requestedDelta)) return 0;
+  if (notes.length + lanePositions.length === 0 || !Number.isFinite(requestedDelta)) return 0;
   const rounded = Math.round(requestedDelta);
   let minimum = -Infinity;
   let maximum = Infinity;
@@ -61,6 +62,11 @@ export function clampedGroundTranslation(
     const legalMaximum = span === 1 ? 5 : Math.max(1, 5 - span);
     minimum = Math.max(minimum, legalMinimum - note.laneStart);
     maximum = Math.min(maximum, legalMaximum - note.laneStart);
+  }
+  for (const lane of lanePositions) {
+    const roundedLane = Math.round(lane);
+    minimum = Math.max(minimum, -roundedLane);
+    maximum = Math.min(maximum, 5 - roundedLane);
   }
   return clamp(rounded, minimum, maximum);
 }

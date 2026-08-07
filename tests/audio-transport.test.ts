@@ -11,7 +11,10 @@ class FakeAudioParam {
 }
 
 class FakeNode {
-  connect(): this {
+  connections: FakeNode[] = [];
+
+  connect(target?: FakeNode): this {
+    if (target) this.connections.push(target);
     return this;
   }
 
@@ -56,6 +59,7 @@ class FakeAudioContext {
   sampleRate = 48_000;
   destination = new FakeNode();
   sources: FakeSource[] = [];
+  gains: Array<FakeNode & { gain: FakeAudioParam }> = [];
 
   constructor() {
     FakeAudioContext.instances.push(this);
@@ -64,7 +68,9 @@ class FakeAudioContext {
   async resume(): Promise<void> {}
 
   createGain(): FakeNode & { gain: FakeAudioParam } {
-    return Object.assign(new FakeNode(), { gain: new FakeAudioParam() });
+    const gain = Object.assign(new FakeNode(), { gain: new FakeAudioParam() });
+    this.gains.push(gain);
+    return gain;
   }
 
   createDynamicsCompressor(): FakeNode & {
@@ -162,6 +168,30 @@ describe("AudioTransport hit-sound scheduling", () => {
     const hitSource = FakeAudioContext.instances[1].sources[0];
     expect(hitSource.starts[0].when).toBeCloseTo(0.1);
     expect(hitSource.playbackRate.value).toBe(1);
+  });
+
+  it("rejects out-of-range playback rates and rounds accepted numeric callers", async () => {
+    const transport = createTransport();
+    transport.setHitSoundEvents([{ ...events[1] }]);
+    transport.setPlaybackRate(10);
+    transport.setPlaybackRate(-1);
+    transport.setPlaybackRate(1.236);
+    await transport.play(0);
+    const source = FakeAudioContext.instances[0].sources[0];
+    expect(source.starts[0].when).toBeCloseTo(0.1 / 1.24);
+  });
+
+  it("routes only persistent Field sounds through the reduced kind gain", async () => {
+    const transport = createTransport();
+    transport.setHitSoundEvents([
+      { id: "floor", timeUs: 0, kind: "floor", noteId: "floor" },
+      { id: "field", timeUs: 0, endTimeUs: 500_000, kind: "field", noteId: "field" },
+    ]);
+    await transport.play(0);
+    const context = FakeAudioContext.instances[0];
+    expect(context.gains[2].gain.value).toBe(0.6);
+    expect(context.sources[0].connections[0]).toBe(context.gains[1]);
+    expect(context.sources[1].connections[0]).toBe(context.gains[2]);
   });
 
   it("loops persistent sounds until their integer chart end and restarts an active sound after seeking", async () => {

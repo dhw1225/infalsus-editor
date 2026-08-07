@@ -14,3 +14,5 @@ export * from "./visualTiming";
 export * from "./perspective";
 export * from "./noteEditing";
 export * from "./hitSounds";
+export * from "./editorControls";
+export * from "./laneVisibility";

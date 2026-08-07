@@ -5,6 +5,8 @@ import {
   depthAtY,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
+  groundLaneTimePoint,
+  groundTimePoint,
   projectTrackPoint,
   skyPoint,
 } from "../src/core/perspective";
@@ -181,6 +183,78 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");
   await page.screenshot({ path: "test-results/editor-smoke.png", fullPage: true });
+});
+
+test("validates transport controls and previews visual lane events", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Control Details Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const timeInput = page.locator(".time-field input");
+  await expect(timeInput).toHaveCSS("appearance", "textfield");
+  const rateInput = page.getByLabel("播放倍率");
+  await expect(rateInput).toHaveValue("1.00");
+  await expect(page.locator("#common-playback-rates option")).toHaveCount(7);
+  await rateInput.fill("1.235");
+  await rateInput.press("Enter");
+  await expect(rateInput).toHaveValue("1.24");
+  await rateInput.fill("9.995");
+  await rateInput.press("Enter");
+  await expect(rateInput).toHaveValue("1.24");
+  await expect(page.getByText("播放倍率必须是 0.01–9.99 的普通十进制数字", { exact: true })).toBeVisible();
+
+  const snapSelect = page.locator(".secondary-controls label").filter({ hasText: "分音" }).locator("select");
+  await expect(snapSelect.locator("option").nth(0)).toHaveText("4分音");
+  await expect(snapSelect.locator("option").nth(1)).toHaveText("8分音");
+  await expect(snapSelect.locator('option[value="4"]')).toHaveText("16分音");
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  await page.getByLabel("吸附").uncheck();
+  await timeInput.fill("0.500");
+  await viewport.hover();
+  await page.mouse.wheel(0, 100);
+  expect(Number(await timeInput.inputValue())).toBeLessThan(0.5);
+  await page.mouse.wheel(0, -100);
+  expect(Number(await timeInput.inputValue())).toBeCloseTo(0.5, 2);
+  await timeInput.fill("0");
+
+  const eventDepth = 0.62;
+  const lane = 2;
+  const laneSurfacePoint = groundLaneCoordinatePoint(layout, lane + 0.5, eventDepth);
+  await page.getByRole("button", { name: /轨道显示/ }).click();
+  await viewport.click({ position: laneSurfacePoint });
+  await expect(page.locator(".inspector-title").getByText("轨道显示", { exact: true })).toBeVisible();
+  await expect(page.getByText("仅控制编辑器中的轨道视觉，不限制放键，也不会写入原生 SPC。", { exact: true })).toBeVisible();
+  await expect(page.getByText("显示", { exact: true }).locator("..").locator('input[type="checkbox"]')).not.toBeChecked();
+  await expect(viewport).toHaveAttribute("data-disabled-lane-intervals", "1");
+
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, lane + 0.5, 0.52) });
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+
+  const laneMarker = groundLaneTimePoint(layout, lane, eventDepth);
+  await page.keyboard.press("v");
+  await viewport.click({ position: laneMarker });
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("轨道", { exact: true }).locator("..").locator("input")).toHaveValue("3");
+
+  const sameTimeDepth = eventDepth;
+  const sameTimeGround = groundLaneCoordinatePoint(layout, 4.5, sameTimeDepth);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: sameTimeGround });
+  await page.getByText("BPM", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 1.5, sameTimeDepth) });
+  await page.getByText("流速", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, sameTimeDepth) });
+  await expect(page.getByText("3 events", { exact: true })).toBeVisible();
+  const expectedTimeY = groundTimePoint(layout, sameTimeDepth).y;
+  expect(expectedTimeY).toBeGreaterThan(layout.farGroundY);
+  await page.screenshot({ path: "test-results/control-event-alignment-smoke.png", fullPage: true });
 });
 
 test("moves notes, repeats Down, resizes SKY edges, and force-places with right click", async ({ page }) => {
@@ -442,7 +516,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect(timelineInput).toHaveValue("0");
   await clock.fill("0");
   await viewport.hover();
-  for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, 100);
+  for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, -100);
   await expect(timelineInput).toHaveValue("1000000");
   await clock.fill("0.2");
   await page.locator(".play-button").click();

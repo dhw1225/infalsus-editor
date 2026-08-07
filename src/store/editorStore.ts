@@ -20,10 +20,13 @@ import {
   clampedSkyTranslation,
   firstGroundOverlap,
   mirroredNote,
+  laneVisibleAt,
   noteSkyBounds,
+  normalizePlaybackRate,
   normalizeTrackSpeed,
   rationalFromFloat,
   resizeSkyPoint,
+  selectionHorizontalMode,
   translatedSkyCenter,
   TimingMap,
 } from "../core";
@@ -410,7 +413,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
-  setPlaybackRate: (playbackRate) => set({ playbackRate }),
+  setPlaybackRate: (playbackRate) => set((state) => {
+    const normalized = normalizePlaybackRate(playbackRate);
+    return normalized === undefined || normalized === state.playbackRate
+      ? state
+      : { playbackRate: normalized };
+  }),
   setTrackSpeed: (trackSpeed) => set({ trackSpeed: normalizeTrackSpeed(trackSpeed) }),
   setHitSoundVolume: (hitSoundVolume) => set({
     hitSoundVolume: saveHitSoundVolume(hitSoundVolume),
@@ -427,6 +435,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { tool, activeDifficulty } = state;
     const sourceChart = chartOf(state.bundle, activeDifficulty);
     const defaultDurationUs = new TimingMap(sourceChart).durationUsForBeats(timeUs, 1);
+    const targetLane = Math.round(laneOrPosition);
+    const laneEventEnabled = tool === "lane"
+      ? !laneVisibleAt(sourceChart.events, targetLane, timeUs)
+      : undefined;
     if (tool === "tap" || tool === "hold") {
       const candidate: NoteV1 = tool === "tap"
         ? { id, type: "tap", timeUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 }
@@ -489,7 +501,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           chart.events.push({ id, type: "scroll-speed", timeUs, multiplierMicro: 1_000_000 });
           break;
         case "lane":
-          chart.events.push({ id, type: "lane-visibility", timeUs, lane: Math.round(laneOrPosition), enabled: false });
+          chart.events.push({
+            id,
+            type: "lane-visibility",
+            timeUs,
+            lane: targetLane,
+            enabled: laneEventEnabled ?? false,
+          });
           break;
         default:
           return;
@@ -635,13 +653,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const skyNotes = sourceNotes.filter(
       (note): note is Extract<NoteV1, { type: "flick" | "field" }> => note.type === "flick" || note.type === "field",
     );
-    const horizontalAllowed = sourceEvents.length === 0
-      && sourceNotes.length > 0
-      && (groundNotes.length === sourceNotes.length || skyNotes.length === sourceNotes.length);
-    const groundDelta = horizontalAllowed && groundNotes.length > 0
-      ? clampedGroundTranslation(groundNotes, horizontalDelta)
+    const laneEvents = sourceEvents.filter(
+      (event): event is Extract<ControlEvent, { type: "lane-visibility" }> => event.type === "lane-visibility",
+    );
+    const horizontalMode = selectionHorizontalMode(sourceNotes, sourceEvents);
+    const groundDelta = horizontalMode === "ground"
+      ? clampedGroundTranslation(groundNotes, horizontalDelta, laneEvents.map((event) => event.lane))
       : 0;
-    const skyDelta = horizontalAllowed && skyNotes.length > 0
+    const skyDelta = horizontalMode === "sky" && skyNotes.length > 0
       ? clampedSkyTranslation(skyNotes.flatMap(noteSkyBounds), horizontalDelta)
       : 0;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
@@ -665,7 +684,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
       }
       for (const target of chart.events) {
-        if (selected.has(target.id)) target.timeUs += safeDeltaTimeUs;
+        if (!selected.has(target.id)) continue;
+        target.timeUs += safeDeltaTimeUs;
+        if (target.type === "lane-visibility") target.lane += groundDelta;
       }
     });
     const nextChart = bundle.charts[gesture.activeDifficulty];

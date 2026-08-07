@@ -75,6 +75,17 @@ describe("command history", () => {
     expect(useEditorStore.getState().trackSpeed).toBe(0.5);
   });
 
+  it("accepts only normalized playback rates without changing document history", () => {
+    const historyLength = useEditorStore.getState().past.length;
+    useEditorStore.getState().setPlaybackRate(1.236);
+    expect(useEditorStore.getState().playbackRate).toBe(1.24);
+    useEditorStore.getState().setPlaybackRate(10);
+    expect(useEditorStore.getState().playbackRate).toBe(1.24);
+    useEditorStore.getState().setPlaybackRate(-1);
+    expect(useEditorStore.getState().playbackRate).toBe(1.24);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+  });
+
   it("creates Hold and Field durations as one BPM-aware quarter note", () => {
     useEditorStore.getState().execute("设置 BPM", (draft) => {
       draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
@@ -209,6 +220,53 @@ describe("command history", () => {
     expect(chart?.notes.find((note) => note.id === tapId)).toMatchObject({ timeUs: 400_000, laneStart: 2 });
     expect(chart?.events.find((event) => event.id === eventId)?.timeUs).toBe(500_000);
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
+  it("toggles visual lane state, still places notes while OFF, and moves lane events horizontally", () => {
+    useEditorStore.getState().setTool("lane");
+    const offId = useEditorStore.getState().addAt(100_000, 2)!;
+    const onId = useEditorStore.getState().addAt(300_000, 2)!;
+    let chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.events.find((event) => event.id === offId)).toMatchObject({ lane: 2, enabled: false });
+    expect(chart?.events.find((event) => event.id === onId)).toMatchObject({ lane: 2, enabled: true });
+
+    useEditorStore.getState().setTool("tap");
+    const tapId = useEditorStore.getState().addAt(200_000, 2);
+    expect(tapId).toBeDefined();
+
+    useEditorStore.getState().setSelection([tapId!, offId]);
+    const historyLength = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().beginNoteEdit("移动地面对象")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(0, 2);
+    useEditorStore.getState().commitNoteEdit();
+    chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === tapId)).toMatchObject({ laneStart: 4 });
+    expect(chart?.events.find((event) => event.id === offId)).toMatchObject({ lane: 4 });
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
+  it("clamps multiple lane events together and rejects horizontal movement when mixed with BPM", () => {
+    useEditorStore.getState().setTool("lane");
+    const leftId = useEditorStore.getState().addAt(100_000, 0)!;
+    const rightId = useEditorStore.getState().addAt(200_000, 5)!;
+    useEditorStore.getState().setSelection([leftId, rightId]);
+    expect(useEditorStore.getState().beginNoteEdit("移动轨道显示事件")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(0, 3);
+    useEditorStore.getState().commitNoteEdit();
+    let chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.events.find((event) => event.id === leftId)).toMatchObject({ lane: 0 });
+    expect(chart?.events.find((event) => event.id === rightId)).toMatchObject({ lane: 5 });
+
+    useEditorStore.getState().setTool("tempo");
+    const tempoId = useEditorStore.getState().addAt(300_000, 0)!;
+    useEditorStore.getState().setSelection([leftId, tempoId]);
+    const historyLength = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().beginNoteEdit("无效水平移动")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(0, 2);
+    useEditorStore.getState().commitNoteEdit();
+    chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.events.find((event) => event.id === leftId)).toMatchObject({ lane: 0 });
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
   });
 
   it("copies, cuts, and pastes notes and events with fresh focused IDs", () => {

@@ -12,18 +12,23 @@ import {
   createPerspectiveLayout,
   createFlickVisualShape,
   depthAtY,
+  disabledLaneIntervals,
   fieldBoundsAt,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
+  groundLaneTimePoint,
   groundPositionAtScreen,
   groundSpanPoints,
+  groundTimePoint,
+  laneAtX,
   noteSamples,
-  projectTrackPoint,
   rationalToNumber,
   rectangleIntersectsPolygon,
+  selectionHorizontalMode,
   skyJudgementPoint,
   skyPoint,
   skyPositionAtScreen,
+  snapSubdivisionLabel,
   TimingMap,
   VisualTimingMap,
   type ChartV1,
@@ -92,7 +97,7 @@ interface VisualNode {
 
 interface ObjectPointerEdit {
   kind: "move";
-  layer: "ground" | "sky" | "event";
+  layer: "ground" | "sky" | "event" | "lane-event";
   startX: number;
   startY: number;
   startDepth: number;
@@ -165,6 +170,30 @@ function addText(
     },
   });
   label.position.set(x, y);
+  layer.addChild(label);
+}
+
+function addEventLabel(
+  layer: Container,
+  text: string,
+  x: number,
+  timeY: number,
+  color: number,
+): void {
+  const label = new Text({
+    text,
+    style: {
+      fill: color,
+      fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
+      fontSize: 8,
+      fontWeight: "700",
+      stroke: { color: THEME.background, width: 3 },
+    },
+  });
+  const placeAbove = timeY >= 22;
+  label.anchor.set(0.5, placeAbove ? 1 : 0);
+  label.position.set(x, timeY + (placeAbove ? -10 : 10));
+  label.eventMode = "none";
   layer.addChild(label);
 }
 
@@ -305,11 +334,11 @@ export function PerspectiveEditor({
       if (state.playing || event.deltaY === 0) return;
       event.preventDefault();
       const beatStep = event.shiftKey ? 1 : 1 / Math.max(1, state.snapSubdivision);
-      const direction = event.deltaY > 0 ? 1 : -1;
+      const direction = event.deltaY > 0 ? -1 : 1;
       const targetBeat = timing.beatAt(state.currentTimeUs) + beatStep * direction;
       state.setCurrentTimeUs(timing.timeAtBeat(targetBeat));
       state.setStatusMessage(
-        event.shiftKey ? "按整拍移动时间" : `按 1/${state.snapSubdivision} 分音移动时间`,
+        event.shiftKey ? "按整拍移动时间" : `按 ${snapSubdivisionLabel(state.snapSubdivision)} 移动时间`,
       );
     };
     host.addEventListener("wheel", onWheel, { passive: false });
@@ -426,12 +455,7 @@ export function PerspectiveEditor({
         ?? selectedEvents.find((item) => item.id === state.selectedIds[0]);
       const app = appRef.current;
       if (!activeChart || !anchor || !app) return;
-      const groundCount = selectedNotes.filter((note) => note.type === "tap" || note.type === "hold").length;
-      const skyCount = selectedNotes.length - groundCount;
-      const horizontalMode = selectedEvents.length > 0
-        ? "none"
-        : groundCount === selectedNotes.length ? "ground"
-          : skyCount === selectedNotes.length ? "sky" : "none";
+      const horizontalMode = selectionHorizontalMode(selectedNotes, selectedEvents);
       if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && horizontalMode === "none") return;
       const anchorTimeUs = anchor.type === "field" ? anchor.segments[0]?.startUs : anchor.timeUs;
       if (anchorTimeUs === undefined || !state.beginNoteEdit("方向键移动按键")) return;
@@ -755,6 +779,18 @@ export function PerspectiveEditor({
       });
     };
 
+    const hiddenLaneIntervals = disabledLaneIntervals(chart.events, currentTimeUs, visibleEndUs);
+    const hiddenLanes = new Graphics();
+    hiddenLanes.eventMode = "none";
+    for (const interval of hiddenLaneIntervals) {
+      const startDepth = depthFor(interval.startUs);
+      const endDepth = depthFor(interval.endUs);
+      hiddenLanes.poly(flatten(groundRibbon(layout, interval.lane, 1, startDepth, endDepth)))
+        .fill({ color: THEME.background, alpha: 0.66 })
+        .stroke({ color: THEME.laneDim, alpha: 0.42, width: 1 });
+    }
+    layers.grid.addChild(hiddenLanes);
+
     const minorGrid = new Graphics();
     const beatGrid = new Graphics();
     const measureGrid = new Graphics();
@@ -976,9 +1012,9 @@ export function PerspectiveEditor({
     for (const event of chart.events) {
       const depth = depthFor(event.timeUs);
       if (!inView(depth)) continue;
-      const groundCenter = projectTrackPoint(layout, { x: 0, height: 0 }, depth);
+      const timePoint = groundTimePoint(layout, depth);
       let x = groundBoundaryPoint(layout, 0, depth).x - 20;
-      let y = groundCenter.y;
+      const y = timePoint.y;
       let color: number = THEME.tempo;
       let label: string = "BPM";
       if (event.type === "scroll-speed") {
@@ -986,9 +1022,8 @@ export function PerspectiveEditor({
         color = THEME.scroll;
         label = `${(event.multiplierMicro / 1_000_000).toFixed(2)}×`;
       } else if (event.type === "lane-visibility") {
-        const point = groundLaneCoordinatePoint(layout, event.lane + 0.5, depth);
+        const point = groundLaneTimePoint(layout, event.lane, depth);
         x = point.x;
-        y = point.y;
         color = event.enabled ? THEME.laneEvent : THEME.rightEdge;
         label = event.enabled ? "ON" : "OFF";
       }
@@ -1021,17 +1056,17 @@ export function PerspectiveEditor({
         if (!state.selectedIds.includes(event.id)) state.setSelection([event.id]);
         pointerEditRef.current = {
           kind: "move",
-          layer: "event",
+          layer: event.type === "lane-visibility" ? "lane-event" : "event",
           startX: pointerEvent.global.x,
           startY: pointerEvent.global.y,
           startDepth: depth,
-          startHorizontal: 0,
+          startHorizontal: event.type === "lane-visibility" ? event.lane : 0,
           anchorTimeUs: event.timeUs,
           started: false,
         };
       });
       layers.events.addChild(marker);
-      addText(layers.events, label, x + 9, y - 6, 8, color);
+      addEventLabel(layers.events, label, x, y, color);
     }
 
     for (const [key, node] of visualsRef.current) {
@@ -1177,7 +1212,7 @@ export function PerspectiveEditor({
       const skyPosition = edit.layer === "sky"
         ? skyPositionAtScreen(layout, event.global.x, event.global.y)
         : undefined;
-      const eventDepth = edit.layer === "event"
+      const eventDepth = edit.layer === "event" || edit.layer === "lane-event"
         ? depthAtY(layout, "ground", event.global.y)
         : undefined;
       const position = groundPosition ?? skyPosition;
@@ -1189,7 +1224,14 @@ export function PerspectiveEditor({
       const targetTimeUs = state.snapEnabled
         ? timing.snapTimeUs(rawTargetTimeUs, state.snapSubdivision)
         : rawTargetTimeUs;
-      const horizontal = groundPosition?.laneCoordinate ?? skyPosition?.ratio ?? edit.startHorizontal;
+      const lanePosition = edit.layer === "lane-event"
+        ? laneAtX(layout, event.global.x, pointerDepth)
+          ?? (event.global.x < layout.centerX ? 0 : 5)
+        : undefined;
+      const horizontal = groundPosition?.laneCoordinate
+        ?? skyPosition?.ratio
+        ?? lanePosition
+        ?? edit.startHorizontal;
       state.previewSelectionMove(
         targetTimeUs - edit.anchorTimeUs,
         horizontal - edit.startHorizontal,
@@ -1238,6 +1280,7 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-visible-field-segments", String(visibleFieldSegments));
     hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
     hostRef.current?.setAttribute("data-visible-note-heads", String(visibleNoteHeads));
+    hostRef.current?.setAttribute("data-disabled-lane-intervals", String(hiddenLaneIntervals.length));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
   }, [
