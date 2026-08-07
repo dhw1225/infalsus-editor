@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import "pixi.js/unsafe-eval";
 import {
   Application,
   Container,
@@ -255,6 +256,8 @@ export function PerspectiveEditor({
   const marqueeRef = useRef<MarqueeSelection | null>(null);
   const marqueeGraphicRef = useRef<Graphics | null>(null);
   const [rendererReady, setRendererReady] = useState(false);
+  const [rendererKind, setRendererKind] = useState<"webgl" | "canvas">();
+  const [rendererError, setRendererError] = useState<string>();
   const [sizeVersion, setSizeVersion] = useState(0);
   const [hoveredId, setHoveredId] = useState<string>();
   const currentTimeUs = useEditorStore((state) => state.currentTimeUs);
@@ -272,49 +275,77 @@ export function PerspectiveEditor({
     const host = hostRef.current;
     if (!host) return;
     let disposed = false;
-    let initialized = false;
-    const app = new Application();
+    let activeApp: Application | null = null;
     const observer = new ResizeObserver(() => setSizeVersion((value) => value + 1));
     observer.observe(host);
-    void app.init({
-      resizeTo: host,
-      preference: "webgl",
-      antialias: true,
-      backgroundColor: THEME.background,
-      resolution: window.devicePixelRatio,
-      autoDensity: true,
-    }).then(() => {
-      initialized = true;
-      if (disposed) {
+    const destroyApp = (app: Application) => {
+      try {
         app.destroy(true, { children: true });
-        return;
+      } catch {
+        // A renderer can fail during initialization before it has a complete teardown path.
       }
-      const layers: EditorLayers = {
-        track: new Container(),
-        grid: new Container(),
-        bodies: new Container(),
-        field: new Container(),
-        notes: new Container(),
-        events: new Container(),
-        edit: new Container(),
-        overlay: new Container(),
-      };
-      app.stage.addChild(
-        layers.track,
-        layers.grid,
-        layers.bodies,
-        layers.field,
-        layers.notes,
-        layers.events,
-        layers.edit,
-        layers.overlay,
-      );
-      host.appendChild(app.canvas);
-      appRef.current = app;
-      layersRef.current = layers;
-      setRendererReady(true);
-      setSizeVersion((value) => value + 1);
-    });
+    };
+    const initialize = async () => {
+      let lastError: unknown;
+      for (const preference of ["webgl", "canvas"] as const) {
+        const app = new Application();
+        try {
+          await app.init({
+            resizeTo: host,
+            preference: [preference],
+            antialias: true,
+            backgroundColor: THEME.background,
+            resolution: window.devicePixelRatio,
+            autoDensity: true,
+          });
+          if (disposed) {
+            destroyApp(app);
+            return;
+          }
+          const layers: EditorLayers = {
+            track: new Container(),
+            grid: new Container(),
+            bodies: new Container(),
+            field: new Container(),
+            notes: new Container(),
+            events: new Container(),
+            edit: new Container(),
+            overlay: new Container(),
+          };
+          app.stage.addChild(
+            layers.track,
+            layers.grid,
+            layers.bodies,
+            layers.field,
+            layers.notes,
+            layers.events,
+            layers.edit,
+            layers.overlay,
+          );
+          host.appendChild(app.canvas);
+          activeApp = app;
+          appRef.current = app;
+          layersRef.current = layers;
+          setRendererKind(preference);
+          setRendererError(undefined);
+          if (preference === "canvas") {
+            useEditorStore.getState().setStatusMessage("WebGL 预览不可用，已切换到 Canvas 渲染器");
+          }
+          setRendererReady(true);
+          setSizeVersion((value) => value + 1);
+          return;
+        } catch (error) {
+          lastError = error;
+          destroyApp(app);
+        }
+      }
+      if (disposed) return;
+      const detail = lastError instanceof Error ? lastError.message : String(lastError);
+      const message = `透视预览初始化失败：${detail}`;
+      setRendererError(message);
+      useEditorStore.getState().setStatusMessage(message);
+    };
+    void initialize();
     return () => {
       disposed = true;
       observer.disconnect();
@@ -323,7 +354,7 @@ export function PerspectiveEditor({
       gradientsRef.current = [];
       appRef.current = null;
       layersRef.current = null;
-      if (initialized) app.destroy(true, { children: true });
+      if (activeApp) destroyApp(activeApp);
     };
   }, []);
 
@@ -1308,10 +1339,13 @@ export function PerspectiveEditor({
       ref={hostRef}
       data-testid="perspective-editor"
       data-tool={tool}
+      data-renderer={rendererKind}
       role="application"
       tabIndex={0}
       onPointerDown={() => hostRef.current?.focus({ preventScroll: true })}
       aria-label="透视制谱区"
-    />
+    >
+      {rendererError && <div className="renderer-error" role="alert">{rendererError}</div>}
+    </div>
   );
 }

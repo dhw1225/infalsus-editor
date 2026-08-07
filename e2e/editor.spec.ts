@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import {
   createPerspectiveLayout,
@@ -30,6 +30,33 @@ function silentWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
   return buffer;
 }
 
+const TAURI_CSP = "default-src 'self' customprotocol: asset:; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'";
+
+async function installTauriCsp(page: Page): Promise<void> {
+  await page.evaluate((content) => {
+    const policy = document.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = content;
+    document.head.appendChild(policy);
+  }, TAURI_CSP);
+}
+
+function sampleLikeNativeChart(): string {
+  const taps = Array.from({ length: 549 }, (_, index) => (
+    `tap(${2_047 + index * 100},1,${index % 6})`
+  ));
+  const tempoEvents = Array.from({ length: 11 }, (_, index) => (
+    `bpm(${4_090 + index * 1_000},${235 + index},4)`
+  ));
+  return [
+    "chart(235,4)",
+    "skyarea(5,8,16,4,8,16,4,0,0,1021,0)",
+    "skyarea(1026,8,16,4,8,16,4,0,0,1021,0)",
+    ...tempoEvents,
+    ...taps,
+  ].join("\n");
+}
+
 test("creates and edits a chart entirely in the perspective editor", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "开始创作" })).toBeVisible();
@@ -48,6 +75,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport).toBeVisible();
   await expect(viewport.locator("canvas")).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-renderer", /^(webgl|canvas)$/);
   await expect(page.getByTestId("chart-viewport")).toHaveCount(0);
   await page.getByLabel("吸附").uncheck();
   const box = await viewport.boundingBox();
@@ -183,6 +211,50 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");
   await page.screenshot({ path: "test-results/editor-smoke.png", fullPage: true });
+});
+
+test("initializes the perspective preview under the Tauri CSP", async ({ page }) => {
+  await page.goto("/");
+  await installTauriCsp(page);
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Tauri CSP Preview Test");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-renderer", /^(webgl|canvas)$/);
+  await expect(viewport.getByRole("alert")).toHaveCount(0);
+});
+
+test("falls back to Canvas when WebGL is unavailable for a dense native chart", async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (contextId, options) {
+      if (contextId === "webgl" || contextId === "webgl2") return null;
+      return originalGetContext.call(this, contextId, options);
+    };
+  });
+  await page.goto("/");
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: "dense-native-chart.spc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(sampleLikeNativeChart(), "utf8"),
+  });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Dense Native Chart");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-renderer", "canvas");
+  await expect(viewport).toHaveAttribute("data-visible-field-segments", "2");
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "0");
+  await expect(viewport.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText("550 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("11 events", { exact: true })).toBeVisible();
 });
 
 test("normalizes native-millisecond duration displays without rewriting untouched values", async ({ page }) => {
@@ -482,11 +554,15 @@ test("marquee-selects, pauses on selection, and copies notes with control events
 });
 
 test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {
-  await page.route("**/key-sounds/**", (route) => route.fulfill({
+  const hitSoundRequests: string[] = [];
+  await page.route("**/key-sounds/**", (route) => {
+    hitSoundRequests.push(route.request().url());
+    return route.fulfill({
     status: 200,
     contentType: "audio/wav",
     body: silentWav(),
-  }));
+    });
+  });
   await page.addInitScript(() => {
     const counter = window as unknown as { hitSoundStarts: number };
     counter.hitSoundStarts = 0;
@@ -497,9 +573,12 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
     };
   });
   await page.goto("/");
+  await installTauriCsp(page);
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("Playback Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  const volume = page.getByLabel("按键音量");
+  await expect(volume).toHaveValue("0.7");
   await expect(page.getByTestId("timeline-scrubber")).toHaveCount(0);
   await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
   const viewport = page.getByTestId("perspective-editor");
@@ -521,6 +600,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect.poll(() => page.evaluate(() => (
     window as unknown as { hitSoundStarts: number }
   ).hitSoundStarts)).toBe(1);
+  expect(hitSoundRequests.some((url) => url.endsWith("/key-sounds/floor_note_hit.ogg"))).toBe(true);
   const withoutAudioCount = await page.evaluate(() => (
     window as unknown as { hitSoundStarts: number }
   ).hitSoundStarts);
@@ -543,6 +623,8 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect(timelineInput).toHaveAttribute("min", "0");
   await expect(timelineInput).toHaveAttribute("max", "1000000");
   await expect(timelineInput).toHaveValue("0");
+  await volume.fill("1");
+  await expect(volume).toHaveValue("1");
   await clock.fill("0");
   await page.evaluate(() => { (window as unknown as { hitSoundStarts: number }).hitSoundStarts = 0; });
   await page.locator(".play-button").click();
