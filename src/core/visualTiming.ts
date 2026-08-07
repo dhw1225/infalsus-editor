@@ -1,3 +1,4 @@
+import { formatMilliseconds } from "./timing";
 import type { ChartV1, ScrollSpeedEvent } from "./types";
 
 export const TRACK_SPEED_MIN = 0.5;
@@ -33,7 +34,7 @@ function speedPoints(chart: ChartV1): VisualSpeedPoint[] {
   const points: VisualSpeedPoint[] = [];
   for (const { event } of ordered) {
     if (event.multiplierMicro <= 0) {
-      throw new Error(`流速倍率必须大于 0（${event.timeUs / 1_000} ms：${event.multiplierMicro / 1_000_000}）`);
+      throw new Error(`流速倍率必须大于 0（${formatMilliseconds(event.timeUs)}：${event.multiplierMicro / 1_000_000}）`);
     }
     const point = {
       timeUs: event.timeUs,

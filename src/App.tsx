@@ -4,6 +4,7 @@ import {
   createEmptyProject,
   createProjectFromNativeChart,
   DIFFICULTIES,
+  formatBeatPosition,
   parseNativeChart,
   titleFromNativeFileName,
   TimingMap,
@@ -591,7 +592,7 @@ export default function App() {
               <span className="status-dot" />
               <span>{store.statusMessage}</span>
               <span className="status-spacer" />
-              <span>Beat {beat.toFixed(3)}</span>
+              <span>Beat {formatBeatPosition(beat)}</span>
               <span>{chart.notes.length} notes</span>
               <span>{chart.events.length} events</span>
             </footer>

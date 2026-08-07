@@ -3,6 +3,24 @@ import type { BaseTiming, ChartV1, Rational, TempoEvent } from "./types";
 
 const MINUTE_US_TIMES_BPM_SCALE = 60_000_000_000_000;
 const MUSICAL_DENOMINATORS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 48, 64, 96, 192];
+const BEAT_DISPLAY_TOLERANCE = 0.001;
+
+export const MICROSECONDS_PER_MILLISECOND = 1_000;
+
+export function microsecondsToMilliseconds(timeUs: number): number {
+  if (!Number.isFinite(timeUs)) return 0;
+  const rounded = Math.round(timeUs / MICROSECONDS_PER_MILLISECOND);
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+export function millisecondsToMicroseconds(milliseconds: number): number {
+  if (!Number.isFinite(milliseconds)) return 0;
+  return Math.round(milliseconds * MICROSECONDS_PER_MILLISECOND);
+}
+
+export function formatMilliseconds(timeUs: number): string {
+  return `${microsecondsToMilliseconds(timeUs)} ms`;
+}
 
 export function parseBeatCount(input: string): Rational {
   const value = input.trim();
@@ -47,13 +65,21 @@ export function formatBeatCount(beatCount: number): string {
       bestError = error;
     }
   }
-  if (bestError <= 0.000_05) {
+  if (bestError <= BEAT_DISPLAY_TOLERANCE) {
     const normalized = rational(bestNumerator, bestDenominator);
     return normalized.denominator === 1
       ? String(normalized.numerator)
       : `${normalized.numerator}/${normalized.denominator}`;
   }
   return String(Number(beatCount.toFixed(6)));
+}
+
+export function formatBeatPosition(beatCount: number): string {
+  if (!Number.isFinite(beatCount)) return "0";
+  const rounded = Math.round(beatCount);
+  return Math.abs(beatCount - rounded) <= BEAT_DISPLAY_TOLERANCE
+    ? String(rounded)
+    : beatCount.toFixed(3);
 }
 
 export interface GridLine {

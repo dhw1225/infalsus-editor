@@ -3,6 +3,8 @@ import {
   rationalFromFloat,
   rationalToNumber,
   formatBeatCount,
+  microsecondsToMilliseconds,
+  millisecondsToMicroseconds,
   parseBeatCount,
   TimingMap,
   validateChart,
@@ -62,17 +64,24 @@ function PositiveNumberField({
   onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
+  const [dirty, setDirty] = useState(false);
   const showAlert = useEditorStore((state) => state.showAlert);
-  useEffect(() => setDraft(String(value)), [value]);
+  useEffect(() => {
+    setDraft(String(value));
+    setDirty(false);
+  }, [value]);
 
   const commit = () => {
+    if (!dirty) return;
     const next = Number(draft);
     if (!Number.isFinite(next) || next <= 0) {
       setDraft(String(value));
+      setDirty(false);
       showAlert(invalidTitle, invalidMessage);
       return;
     }
     onCommit(next);
+    setDirty(false);
   };
 
   return (
@@ -83,12 +92,16 @@ function PositiveNumberField({
         value={draft}
         step={step}
         min={0.000001}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setDirty(true);
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") {
             setDraft(String(value));
+            setDirty(false);
             event.currentTarget.blur();
           }
         }}
@@ -107,14 +120,21 @@ function BeatCountField({
   onCommit: (value: Rational) => void;
 }) {
   const [draft, setDraft] = useState(value);
+  const [dirty, setDirty] = useState(false);
   const showAlert = useEditorStore((state) => state.showAlert);
-  useEffect(() => setDraft(value), [value]);
+  useEffect(() => {
+    setDraft(value);
+    setDirty(false);
+  }, [value]);
 
   const commit = () => {
+    if (!dirty) return;
     try {
       onCommit(parseBeatCount(draft));
+      setDirty(false);
     } catch {
       setDraft(value);
+      setDirty(false);
       showAlert(
         "无法设置持续拍数",
         "请输入大于 0 的整数、小数或分数，例如 1、0.25、11/4。",
@@ -130,12 +150,16 @@ function BeatCountField({
         inputMode="decimal"
         value={draft}
         spellCheck={false}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setDirty(true);
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") {
             setDraft(value);
+            setDirty(false);
             event.currentTarget.blur();
           }
         }}
@@ -164,11 +188,13 @@ function DurationFields({
       />
       <PositiveNumberField
         label="持续时间 (ms)"
-        value={(endUs - startUs) / 1_000}
+        value={microsecondsToMilliseconds(endUs - startUs)}
         step={1}
         invalidTitle="无法设置持续时间"
         invalidMessage="持续时间必须是大于 0 的数字；本次修改已被拒绝。"
-        onCommit={(milliseconds) => onDurationUsChange(Math.max(1, Math.round(milliseconds * 1_000)))}
+        onCommit={(milliseconds) => onDurationUsChange(
+          Math.max(1, millisecondsToMicroseconds(milliseconds)),
+        )}
       />
     </>
   );
@@ -185,8 +211,8 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
         <code>{note.id.slice(0, 8)}</code>
       </div>
       {note.type !== "field" && (
-        <NumberField label="时间 (ms)" value={note.timeUs / 1_000} step={1} onChange={(value) => update((target) => {
-          if (target.type !== "field") target.timeUs = Math.round(value * 1_000);
+        <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(note.timeUs)} step={1} onChange={(value) => update((target) => {
+          if (target.type !== "field") target.timeUs = millisecondsToMicroseconds(value);
         })} />
       )}
       {(note.type === "tap" || note.type === "hold") && (
@@ -287,9 +313,9 @@ function FieldSegmentInspector({
       </div>
       <NumberField
         label={safeIndex === 0 ? "整链开始 (ms)" : "分段开始 (ms)"}
-        value={segment.startUs / 1_000}
+        value={microsecondsToMilliseconds(segment.startUs)}
         disabled={safeIndex !== 0}
-        onChange={(value) => moveFieldStart(note.id, Math.round(value * 1_000))}
+        onChange={(value) => moveFieldStart(note.id, millisecondsToMicroseconds(value))}
       />
       <DurationFields
         chart={chart}
@@ -318,7 +344,7 @@ function EventInspector({ event }: { event: ControlEvent }) {
   return (
     <>
       <div className="inspector-title"><span className="note-chip event">{event.type === "lane-visibility" ? "轨道显示" : event.type.toUpperCase()}</span></div>
-      <NumberField label="时间 (ms)" value={event.timeUs / 1_000} onChange={(value) => update((target) => { target.timeUs = Math.round(value * 1_000); })} />
+      <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(event.timeUs)} step={1} onChange={(value) => update((target) => { target.timeUs = millisecondsToMicroseconds(value); })} />
       {event.type === "tempo" && <><NumberField label="BPM" value={event.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => update((target) => { if (target.type === "tempo") target.bpmMicro = Math.round(value * 1_000_000); })} /><BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(event.beats))} onCommit={(beats) => update((target) => { if (target.type === "tempo") target.beats = beats; })} /></>}
       {event.type === "scroll-speed" && <PositiveNumberField label="流速倍率" value={event.multiplierMicro / 1_000_000} step={0.05} onCommit={(value) => update((target) => { if (target.type === "scroll-speed") target.multiplierMicro = Math.round(value * 1_000_000); })} />}
       {event.type === "lane-visibility" && <><NumberField label="轨道" value={event.lane} min={0} max={5} onChange={(value) => update((target) => { if (target.type === "lane-visibility") target.lane = Math.round(value); })} /><label className="field-row"><span>显示</span><input type="checkbox" checked={event.enabled} onChange={(change) => update((target) => { if (target.type === "lane-visibility") target.enabled = change.target.checked; })} /></label><p className="control-event-note">写入原生 lane(...)；仅控制编辑器中的轨道视觉，不限制放键。</p></>}
@@ -375,7 +401,7 @@ export function Inspector() {
           <label className="field-row"><span>定数</span><input value={chart.level} placeholder="可留空" onChange={(event) => execute("修改定数", (draft) => { const target = draft.charts[difficulty]; if (target) target.level = event.target.value; })} /></label>
           <NumberField label="基础 BPM" value={chart.baseTiming.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => execute("修改基础 BPM", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.bpmMicro = Math.round(value * 1_000_000); })} />
           <BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(chart.baseTiming.beats))} onCommit={(beats) => execute("修改基础 beats", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.beats = beats; })} />
-          <NumberField label="音频偏移 (ms)" value={chart.baseTiming.offsetUs / 1_000} step={1} onChange={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = Math.round(value * 1_000); })} />
+          <NumberField label="音频偏移 (ms)" value={microsecondsToMilliseconds(chart.baseTiming.offsetUs)} step={1} onChange={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = millisecondsToMicroseconds(value); })} />
         </>
       )}
       <div className="subsection-heading validation-heading"><span>校验</span><span className={`issue-count ${issues.some((item) => item.severity === "error") ? "has-error" : ""}`}>{issues.length}</span></div>

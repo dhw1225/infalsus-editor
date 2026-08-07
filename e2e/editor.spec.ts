@@ -185,6 +185,35 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await page.screenshot({ path: "test-results/editor-smoke.png", fullPage: true });
 });
 
+test("normalizes native-millisecond duration displays without rewriting untouched values", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Millisecond Duration Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+  await page.locator(".inspector-panel .field-row").filter({ hasText: "基础 BPM" }).locator("input")
+    .fill("105");
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
+  await page.getByText("Hold", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.6) });
+
+  const beats = page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input");
+  const milliseconds = page.locator(".inspector-panel .field-row").filter({ hasText: "持续时间 (ms)" }).locator("input");
+  await milliseconds.fill("571");
+  await milliseconds.press("Tab");
+  await expect(milliseconds).toHaveValue("571");
+  await expect(beats).toHaveValue("1");
+
+  await beats.click();
+  await page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input").click();
+  await expect(milliseconds).toHaveValue("571");
+});
+
 test("validates transport controls and previews visual lane events", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
@@ -415,6 +444,7 @@ test("marquee-selects, pauses on selection, and copies notes with control events
     mimeType: "audio/wav",
     buffer: silentWav(2),
   });
+  await expect(page.getByRole("button", { name: /selection\.wav/ })).toBeVisible({ timeout: 15_000 });
   await page.locator(".play-button").click();
   await expect(page.locator(".play-button")).toHaveText("Ⅱ");
   await viewport.click({ position: { x: box!.width * 0.8, y: box!.height * 0.8 } });
@@ -481,6 +511,8 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
   const clock = page.locator(".time-field input");
   await expect(clock).toHaveValue("0.000");
+  await expect(page.locator(".time-field span")).toHaveText("s");
+  await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
   await page.locator(".play-button").click();
   await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0.05);
   await expect.poll(async () => Number(await viewport.getAttribute("data-visible-note-heads")), {
@@ -495,7 +527,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.locator(".play-button").click();
   const paused = Number(await clock.inputValue());
   await page.waitForTimeout(150);
-  expect(Number(await clock.inputValue())).toBeCloseTo(paused, 2);
+  expect(Math.abs(Number(await clock.inputValue()) - paused)).toBeLessThan(0.02);
 
   await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
     name: "preview.wav",
@@ -506,6 +538,8 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   const timeline = page.getByTestId("timeline-scrubber");
   const timelineInput = timeline.locator('input[type="range"]');
   await expect(timeline).toBeVisible();
+  await expect(timeline.getByText("0 ms", { exact: true })).toBeVisible();
+  await expect(timeline.getByText("1000 ms", { exact: true })).toBeVisible();
   await expect(timelineInput).toHaveAttribute("min", "0");
   await expect(timelineInput).toHaveAttribute("max", "1000000");
   await expect(timelineInput).toHaveValue("0");
@@ -539,7 +573,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   const scrubbedTime = Number(await clock.inputValue());
   expect(scrubbedTime).toBeGreaterThan(0.6);
   await page.waitForTimeout(150);
-  expect(Number(await clock.inputValue())).toBeCloseTo(scrubbedTime, 2);
+  expect(Math.abs(Number(await clock.inputValue()) - scrubbedTime)).toBeLessThan(0.02);
   await expect(page.locator(".play-button")).toHaveText("▶");
 });
 

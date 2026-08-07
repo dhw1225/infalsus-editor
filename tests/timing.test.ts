@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   createEmptyChart,
   formatBeatCount,
+  formatBeatPosition,
+  formatMilliseconds,
+  microsecondsToMilliseconds,
+  millisecondsToMicroseconds,
   parseBeatCount,
   TimingMap,
 } from "../src/core";
@@ -77,6 +81,20 @@ describe("TimingMap", () => {
     expect(parseBeatCount("0.2500001")).toEqual({ numerator: 2_500_001, denominator: 10_000_000 });
     expect(formatBeatCount(2.749_999)).toBe("11/4");
     expect(formatBeatCount(0.250_000_1)).toBe("1/4");
+    expect(formatBeatCount(0.999_25)).toBe("1");
+    expect(formatBeatCount(0.998)).toBe("0.998");
+    expect(formatBeatPosition(0.999_25)).toBe("1");
+    expect(formatBeatPosition(0.625)).toBe("0.625");
     expect(() => parseBeatCount("1/0")).toThrow(/positive fraction/);
+  });
+
+  it("rounds user-facing time to integer milliseconds without changing the microsecond model", () => {
+    expect(microsecondsToMilliseconds(571_499)).toBe(571);
+    expect(microsecondsToMilliseconds(571_500)).toBe(572);
+    expect(microsecondsToMilliseconds(-1_250)).toBe(-1);
+    expect(microsecondsToMilliseconds(Number.NaN)).toBe(0);
+    expect(millisecondsToMicroseconds(571)).toBe(571_000);
+    expect(millisecondsToMicroseconds(-1)).toBe(-1_000);
+    expect(formatMilliseconds(571_499)).toBe("571 ms");
   });
 });

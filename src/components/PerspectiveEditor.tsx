@@ -13,6 +13,7 @@ import {
   createFlickVisualShape,
   depthAtY,
   disabledLaneIntervals,
+  formatMilliseconds,
   fieldBoundsAt,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
@@ -1085,7 +1086,7 @@ export function PerspectiveEditor({
     const groundRight = groundBoundaryPoint(layout, 6, 0);
     addText(layers.overlay, "GROUND", Math.max(8, groundLeft.x + 6), layout.groundJudgeY + 9, 9, THEME.lane);
     addText(layers.overlay, "SKY", Math.max(8, skyLine[0].x + 12), layout.skyJudgeY - 19, 9, THEME.skyEdge);
-    addText(layers.overlay, `${(currentTimeUs / 1_000_000).toFixed(3)} s`, Math.min(width - 78, groundRight.x - 70), layout.groundJudgeY + 9, 9, THEME.lane);
+    addText(layers.overlay, formatMilliseconds(currentTimeUs), Math.min(width - 90, groundRight.x - 70), layout.groundJudgeY + 9, 9, THEME.lane);
 
     const finishScrub = () => {
       if (!scrubRef.current) return;
