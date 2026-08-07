@@ -43,8 +43,10 @@ button { color: inherit; }
 .time-field span { color: var(--muted); padding-right: 7px; }
 .playback-rate-field { display: flex; align-items: center; background: #1a2030; border: 1px solid #303a52; border-radius: 5px; }
 .playback-rate-field:focus-within { border-color: #52617f; }
-.playback-rate-field input { width: 56px; border: 0; outline: 0; background: transparent; color: #e9f5ff; text-align: right; padding: 6px 2px 6px 6px; font-variant-numeric: tabular-nums; }
+.playback-rate-field input { width: 72px; min-width: 72px; border: 0; outline: 0; background: transparent; color: #e9f5ff; text-align: right; padding: 6px 2px 6px 6px; font-variant-numeric: tabular-nums; }
 .playback-rate-field span { color: var(--muted); padding-right: 6px; }
+.playback-rate-field select { min-width: 70px; border: 0; outline: 0; background: transparent; color: #e9f5ff; padding: 6px 5px 6px 2px; cursor: pointer; }
+.playback-rate-field select option { background: #1a2030; color: #e9f5ff; }
 .toolbar-spacer, .status-spacer { flex: 1; }
 .project-title { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #b9c3d8; }
 .difficulty-tabs { display: flex; gap: 3px; }

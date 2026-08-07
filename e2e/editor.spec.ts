@@ -193,9 +193,18 @@ test("validates transport controls and previews visual lane events", async ({ pa
 
   const timeInput = page.locator(".time-field input");
   await expect(timeInput).toHaveCSS("appearance", "textfield");
-  const rateInput = page.getByLabel("播放倍率");
+  const rateInput = page.getByRole("textbox", { name: "播放倍率" });
+  const ratePresets = page.getByLabel("常用播放倍率");
   await expect(rateInput).toHaveValue("1.00");
-  await expect(page.locator("#common-playback-rates option")).toHaveCount(7);
+  await expect(rateInput).toHaveCSS("width", "72px");
+  await expect(ratePresets).toBeVisible();
+  await expect(ratePresets.locator("option")).toHaveCount(8);
+  await expect(ratePresets.locator("option").nth(1)).toHaveText("0.25");
+  await ratePresets.click();
+  await expect(ratePresets).toBeFocused();
+  await ratePresets.selectOption("1.50");
+  await expect(rateInput).toHaveValue("1.50");
+  await expect(ratePresets).toHaveValue("");
   await rateInput.fill("1.235");
   await rateInput.press("Enter");
   await expect(rateInput).toHaveValue("1.24");

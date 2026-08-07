@@ -40,6 +40,13 @@ function PlaybackRateControl() {
     if (!editing) setDraft(playbackRate.toFixed(2));
   }, [editing, playbackRate]);
 
+  const applyRate = (parsed: number) => {
+    setEditing(false);
+    setPlaybackRate(parsed);
+    setDraft(parsed.toFixed(2));
+    setStatusMessage(`播放倍率：${parsed.toFixed(2)}×`);
+  };
+
   const commit = () => {
     const parsed = parsePlaybackRateInput(draft);
     setEditing(false);
@@ -48,9 +55,7 @@ function PlaybackRateControl() {
       setStatusMessage("播放倍率必须是 0.01–9.99 的普通十进制数字");
       return;
     }
-    setPlaybackRate(parsed);
-    setDraft(parsed.toFixed(2));
-    setStatusMessage(`播放倍率：${parsed.toFixed(2)}×`);
+    applyRate(parsed);
   };
 
   return (
@@ -58,7 +63,6 @@ function PlaybackRateControl() {
       <input
         aria-label="播放倍率"
         inputMode="decimal"
-        list="common-playback-rates"
         value={draft}
         onFocus={() => setEditing(true)}
         onChange={(event) => setDraft(event.target.value)}
@@ -68,11 +72,19 @@ function PlaybackRateControl() {
         }}
       />
       <span>×</span>
-      <datalist id="common-playback-rates">
+      <select
+        aria-label="常用播放倍率"
+        value=""
+        onChange={(event) => {
+          const parsed = parsePlaybackRateInput(event.target.value);
+          if (parsed !== undefined) applyRate(parsed);
+        }}
+      >
+        <option value="">常用</option>
         {COMMON_PLAYBACK_RATES.map((rate) => (
-          <option key={rate} value={rate.toFixed(2)} />
+          <option key={rate} value={rate.toFixed(2)}>{rate.toFixed(2)}</option>
         ))}
-      </datalist>
+      </select>
     </label>
   );
 }
