@@ -5,8 +5,9 @@
 ## 当前里程碑
 
 - Tauri 2 / React 19 / TypeScript / Vite / PixiJS 8 编辑器；
-- 原生谱面文本 `<difficulty>.spc` 与创作者音频都和 `project.ifproj.json` 放在用户选定的同一工程目录，manifest 保存曲名、难度、定数、资源和编辑器扩展；
+- 新建时先命名工程并选择父目录，桌面端创建全新的同名工程文件夹；原生谱面、创作者音频、曲绘和 `project.ifproj.json` 都存放在该目录；
 - 欢迎页可导入明文 `.spc/.txt`，选择难度与定数后创建独立新工程；
+- 欢迎页通过选择 `project.ifproj.json` 打开桌面工程，顶部可导入音频和 PNG/JPEG/WebP 曲绘；
 - Tap、Hold、Flick、分段 Field、BPM、Track、撤销/重做、自动保存和浏览器便携工程；
 - 原生 `beats` 以精确 Rational 保存，Field 使用左右边界独立缓动；
 - 对未知或无法表达的原生行保留原文并显示警告。
@@ -38,10 +39,11 @@ project-folder/
 ├── project.ifproj.json
 ├── minimal.spc
 ├── ultimate.spc
-└── creator-audio.ogg
+├── creator-audio.ogg
+└── creator-jacket.webp
 ```
 
-`project.ifproj.json` 是 v2 manifest。原生 `.spc` 没有曲名、难度、定数或音频引用，这些信息由 manifest 或导入对话框提供。桌面保存会在选定目录同级原子写入谱面，并把创作者音频复制到同一目录；浏览器便携工程是包含 manifest 与原生谱面文本的 `infalsus-portable-v2` JSON envelope。旧 JSON 谱面格式不迁移。
+`project.ifproj.json` 是 v2 manifest。原生 `.spc` 没有曲名、难度、定数或资源引用，这些信息由 manifest 或导入对话框提供。桌面端选择父目录后创建全新的工程子目录；资源导入会把音频或曲绘原子复制到该目录并完整保存工程。浏览器便携工程是包含 manifest 与原生谱面文本的 `infalsus-portable-v2` JSON envelope，不嵌入二进制资源。旧 JSON 谱面格式不迁移。
 
 原生文本的主要命令为 `chart(bpm,beats)`、`bpm(timeMs,bpm,beats)`、`track(timeMs,multiplier)`、`tap(timeMs,width,key)`、`hold(timeMs,key,width,lengthMs)`、`flick(...)` 和 `skyarea(...)`。时间以毫秒读写，内部持久化为整数微秒；`beats` 支持 `0.5` 等非整数十进制。
 

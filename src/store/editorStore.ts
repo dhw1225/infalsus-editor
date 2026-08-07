@@ -83,7 +83,7 @@ interface EditorState {
   ) => void;
   undo: () => void;
   redo: () => void;
-  createProject: (difficulty: Difficulty, level: string) => void;
+  createProject: (difficulty: Difficulty, level: string, title: string) => void;
   createImportedProject: (bundle: ProjectBundleV1) => void;
   addDifficulty: (difficulty: Difficulty, level: string) => boolean;
   removeDifficulty: (difficulty: Difficulty) => boolean;
@@ -222,8 +222,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
   }),
 
-  createProject: (difficulty, level) => set({
-    bundle: createEmptyProject(difficulty, level),
+  createProject: (difficulty, level, title) => set({
+    bundle: createEmptyProject(difficulty, level, title),
     activeDifficulty: difficulty,
     selectedIds: [],
     activeFieldSegmentId: undefined,

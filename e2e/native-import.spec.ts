@@ -22,8 +22,9 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("工程名")).toHaveValue("Synthetic Song");
   await dialog.getByRole("combobox").selectOption("ultimate");
-  await dialog.getByRole("textbox").fill("10+");
+  await dialog.getByLabel("定数").fill("10+");
   await dialog.getByRole("button", { name: "导入并创建工程" }).click();
 
   await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
@@ -37,7 +38,7 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
     .toHaveValue("10+");
 
   const downloadPromise = page.waitForEvent("download");
-  await page.locator(".toolbar-group").first().getByRole("button").nth(2).click();
+  await page.getByRole("button", { name: /保存/ }).click();
   const download = await downloadPromise;
   const projectPath = await download.path();
   expect(projectPath).not.toBeNull();

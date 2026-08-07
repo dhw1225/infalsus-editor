@@ -140,6 +140,7 @@ describe("portable native project envelope", () => {
     const project = createEmptyProject("minimal", "9", "Portable");
     const chart = project.charts.minimal!;
     project.manifest.assets.audio = "creator-audio.ogg";
+    project.manifest.assets.jacket = "creator-jacket.webp";
     chart.baseTiming.offsetUs = 12_345;
     chart.events.push({ id: "lane", type: "lane-visibility", timeUs: 500_000, lane: 2, enabled: false });
 
@@ -155,8 +156,13 @@ describe("portable native project envelope", () => {
       laneVisibility: [{ timeUs: 500_000, lane: 2, enabled: false }],
     });
     expect(envelope.manifest.assets.audio).toBe("creator-audio.ogg");
+    expect(envelope.manifest.assets.jacket).toBe("creator-jacket.webp");
 
     const reopened = parsePortableProject(envelope).bundle;
+    expect(reopened.manifest.assets).toEqual({
+      audio: "creator-audio.ogg",
+      jacket: "creator-jacket.webp",
+    });
     expect(reopened.charts.minimal?.baseTiming.offsetUs).toBe(12_345);
     expect(reopened.charts.minimal?.events).toContainEqual({
       id: expect.any(String),

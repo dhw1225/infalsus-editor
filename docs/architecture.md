@@ -25,6 +25,6 @@ Pixi keeps persistent scene-layer containers for the static track, grid, bodies,
 
 ## Persistence
 
-The v2 manifest and native `.spc` text are the on-disk source format. Desktop saves write manifest/text files atomically; browser mode exports a portable v2 envelope and uses a separate v2 localStorage key for recovery. Parsing, timing, validation, and native semantics stay in TypeScript; Rust only handles privileged file operations.
+The v2 manifest and native `.spc` text are the on-disk source format. Desktop creation makes a fresh named child directory beneath a user-selected parent, and opening selects its fixed `project.ifproj.json`. Desktop saves atomically replace manifest/text files and copy creator audio or PNG/JPEG/WebP jackets into the same directory; browser mode exports a portable v2 envelope without embedding binary resources and uses a separate v2 localStorage key for recovery. Parsing, timing, validation, and native semantics stay in TypeScript; Rust only handles privileged file operations.
 
 Tauri capabilities expose dialog access but do not grant broad frontend filesystem permissions. Custom Rust commands reject paths inside the researched game installation and validate relative chart file names.

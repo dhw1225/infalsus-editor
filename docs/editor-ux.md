@@ -2,8 +2,8 @@
 
 ## Layout
 
-- A startup welcome screen owns new/open/import entry points. New projects choose one initial difficulty and an optional free-form constant.
-- The top bar owns project, history, transport, playback rate, existing difficulty tabs, difficulty add/remove actions, snap, and the session-only 0.5–10.0 chart-speed preference.
+- A startup welcome screen owns new/open/import entry points. New desktop projects require a non-empty project name, choose one initial difficulty and an optional free-form constant, then create a fresh named child folder under a selected parent. Native import follows the same creation flow. Opening selects `project.ifproj.json` rather than a directory.
+- The top bar owns new/save/portable import, audio and PNG/JPEG/WebP jacket import, history, transport, playback rate, existing difficulty tabs, difficulty add/remove actions, snap, and the session-only 0.5–10.0 chart-speed preference. It has no second desktop-open action.
 - The left palette owns mutually exclusive authoring tools.
 - The centre is one full-size perspective editor. Lanes 1–4 form a flat blue floor; lanes 0 and 5 are wider sloped side surfaces highlighted in lavender and rose. SKY is an independently raised plane, and its finite far edge remains visibly above the ground instead of merging with it.
 - The right inspector edits exact properties and lists validation issues.

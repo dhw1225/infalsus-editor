@@ -121,7 +121,9 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 .dialog-field { display: grid; gap: 7px; margin: 13px 0; color: #a6b2c8; font-size: 12px; }
 .dialog-field input, .dialog-field select { width: 100%; border: 1px solid #35415a; border-radius: 5px; background: #090d16; color: #e2ecfa; padding: 9px 10px; outline: none; }
 .dialog-field input:focus, .dialog-field select:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px #66d9ff18; }
+.dialog-field small { color: #78859c; font-size: 10px; line-height: 1.5; }
 .dialog-hint { color: #78859c; font-size: 11px; line-height: 1.6; }
+.dialog-error { color: #ff8f9f; font-size: 11px; line-height: 1.5; }
 .dialog-message { color: #b9c5d9; line-height: 1.7; white-space: pre-wrap; }
 .alert-dialog { border-color: #674156; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }

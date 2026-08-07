@@ -31,8 +31,9 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await expect(page.getByRole("heading", { name: "开始创作" })).toBeVisible();
   await page.getByRole("button", { name: "新建工程" }).click();
   let dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Perspective Editor Test");
   await dialog.getByRole("combobox").selectOption("ultimate");
-  await dialog.getByRole("textbox").fill("10+");
+  await dialog.getByLabel("定数").fill("10+");
   await dialog.getByRole("button", { name: "创建工程" }).click();
   await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
@@ -183,6 +184,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
 test("moves notes, repeats Down, resizes SKY edges, and force-places with right click", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Move Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   await page.getByText("基础 BPM", { exact: true }).locator("..").locator("input").fill("120");
 
@@ -311,6 +313,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   });
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Playback Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   await expect(page.getByTestId("timeline-scrubber")).toHaveCount(0);
   await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
@@ -388,6 +391,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
 test("persists the device hit-sound volume and supports immediate mute", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Volume Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   const volume = page.getByLabel("按键音量");
   await expect(volume).toHaveValue("0.7");
@@ -399,8 +403,49 @@ test("persists the device hit-sound volume and supports immediate mute", async (
 
   await page.reload();
   await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Volume Reload Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   await expect(page.getByLabel("按键音量")).toHaveValue("0.23");
   await page.getByLabel("按键音量").fill("0");
   await expect(page.getByLabel("按键音量").locator("..")).toContainText("0%");
+});
+
+test("imports a jacket filename without embedding image bytes in portable projects", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Jacket Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await expect(page.getByRole("button", { name: "打开", exact: true })).toHaveCount(0);
+
+  const jacketInput = page.locator('input[type="file"][accept*="image/png"]');
+  await jacketInput.setInputFiles({
+    name: "synthetic-jacket.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await expect(page.getByRole("button", { name: /synthetic-jacket\.png/ })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: /^保存/ }).click();
+  const download = await downloadPromise;
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+  const text = await readFile(projectPath!, "utf8");
+  const portable = JSON.parse(text);
+  expect(portable.manifest.assets.jacket).toBe("synthetic-jacket.png");
+  expect(text).not.toContain("data:image");
+  expect(text).not.toContain("iVBORw0KGgo");
+
+  await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(projectPath!);
+  await expect(page.getByRole("button", { name: /重新选择曲绘：synthetic-jacket\.png/ })).toBeVisible();
+
+  await jacketInput.setInputFiles({
+    name: "animated.gif",
+    mimeType: "image/gif",
+    buffer: Buffer.from("GIF89a", "ascii"),
+  });
+  await expect(page.getByRole("alertdialog")).toContainText("PNG、JPEG 或 WebP");
 });

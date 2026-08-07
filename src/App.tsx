@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   chartHitSoundEvents,
+  createEmptyProject,
   createProjectFromNativeChart,
   DIFFICULTIES,
   parseNativeChart,
@@ -18,16 +19,25 @@ import { Toolbar } from "./components/Toolbar";
 import { ToolPalette } from "./components/ToolPalette";
 import {
   clearAutosave,
+  createDesktopProject,
+  desktopProjectAssetPath,
+  inspectDesktopProjectAsset,
   isTauriRuntime,
   openDesktopProject,
   openDesktopAudio,
+  openDesktopJacket,
   openDesktopNativeChart,
   parsePortableProjectWithWarnings,
   readNativeChartFile,
   readDesktopProjectAudio,
+  readDesktopProjectAsset,
   readAutosave,
   saveProject,
+  suggestProjectFolderName,
   type NativeChartSource,
+  type ProjectAssetKind,
+  type ProjectAssetSaveSources,
+  validateJacketFile,
   writeAutosave,
 } from "./persistence/projectPersistence";
 import { activeChart, useEditorStore } from "./store/editorStore";
@@ -37,13 +47,24 @@ interface AudioUiState {
   durationUs: number;
   waveform: number[];
   sourcePath?: string;
+  allowOverwrite?: boolean;
+  missing?: boolean;
+}
+
+interface JacketUiState {
+  name?: string;
+  sourcePath?: string;
+  allowOverwrite?: boolean;
+  missing?: boolean;
 }
 
 export default function App() {
   const store = useEditorStore();
   const chart = activeChart(store);
   const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: [] });
+  const [jacket, setJacket] = useState<JacketUiState>({});
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
+  const [requireFolderName, setRequireFolderName] = useState(false);
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const restoredRef = useRef(false);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
@@ -61,21 +82,12 @@ export default function App() {
     store.setPlaying(false);
   }, [store]);
 
-  const loadAudio = useCallback(async (file: File, sourcePath?: string, updateProject = true) => {
-    try {
-      store.setStatusMessage("正在解码音频…");
-      const result = await audioTransport.load(file);
-      setAudio({ ...result, sourcePath });
-      store.setPlaying(false);
-      if (updateProject) {
-        const safeName = file.name.replace(/[\\/]/g, "-");
-        store.execute("设置工程音频", (draft) => { draft.manifest.assets.audio = safeName; });
-      }
-      store.setCurrentTimeUs(0);
-      store.setStatusMessage(`音频已载入：${file.name}`);
-    } catch (error) {
-      store.setStatusMessage(`音频载入失败：${error instanceof Error ? error.message : String(error)}`);
-    }
+  const loadAudio = useCallback(async (file: File, sourcePath?: string) => {
+    const result = await audioTransport.load(file);
+    setAudio({ ...result, sourcePath });
+    store.setPlaying(false);
+    store.setCurrentTimeUs(0);
+    return result;
   }, [store]);
 
   const togglePlayback = useCallback(async () => {
@@ -97,12 +109,46 @@ export default function App() {
     if (!store.bundle) return;
     try {
       store.setStatusMessage("正在保存…");
-      const result = await saveProject(store.bundle, store.projectPath, audio.sourcePath);
+      const assetSources: ProjectAssetSaveSources = {};
+      if (audio.sourcePath) {
+        assetSources.audio = { sourcePath: audio.sourcePath, allowOverwrite: audio.allowOverwrite };
+      }
+      if (jacket.sourcePath) {
+        assetSources.jacket = { sourcePath: jacket.sourcePath, allowOverwrite: jacket.allowOverwrite };
+      }
+      let result;
+      if (isTauriRuntime() && !store.projectPath) {
+        result = await createDesktopProject(
+          store.bundle,
+          suggestProjectFolderName(store.bundle.manifest.metadata.title),
+        );
+        if (result?.path && Object.keys(assetSources).length > 0) {
+          result = await saveProject(store.bundle, result.path, assetSources);
+        }
+      } else {
+        result = await saveProject(store.bundle, store.projectPath, assetSources);
+      }
       if (!result) {
         store.setStatusMessage("已取消保存");
         return;
       }
       store.markSaved(result.path);
+      if (isTauriRuntime() && result.path) {
+        if (audio.name && audio.sourcePath) {
+          setAudio((current) => ({
+            ...current,
+            sourcePath: desktopProjectAssetPath(result.path!, audio.name!),
+            allowOverwrite: false,
+          }));
+        }
+        if (jacket.name && jacket.sourcePath) {
+          setJacket((current) => ({
+            ...current,
+            sourcePath: desktopProjectAssetPath(result.path!, jacket.name!),
+            allowOverwrite: false,
+          }));
+        }
+      }
       clearAutosave();
       if (result.warnings.length > 0) {
         store.setStatusMessage(`工程已保存；${result.warnings.join("；")}`);
@@ -110,7 +156,7 @@ export default function App() {
     } catch (error) {
       store.setStatusMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`);
     }
-  }, [audio.sourcePath, store]);
+  }, [audio, jacket, store]);
 
   const doOpen = useCallback(async () => {
     try {
@@ -118,17 +164,34 @@ export default function App() {
       if (result) {
         audioTransport.unload();
         setAudio({ durationUs: 0, waveform: [] });
+        setJacket({});
         store.loadProject(result.bundle, result.path);
-        if (result.warnings.length > 0) {
-          store.setStatusMessage(`工程已打开，发现 ${result.warnings.length} 条原生谱面警告`);
-        }
+        const messages = [...result.warnings];
         const audioPath = result.bundle.manifest.assets.audio;
         if (audioPath) {
-          const asset = await readDesktopProjectAudio(result.path, audioPath);
-          if (asset) await loadAudio(asset.file, asset.sourcePath, false);
-        } else {
-          setAudio({ durationUs: 0, waveform: [] });
+          try {
+            const asset = await readDesktopProjectAudio(result.path, audioPath);
+            if (asset) await loadAudio(asset.file, asset.sourcePath);
+          } catch {
+            setAudio({ name: audioPath, durationUs: 0, waveform: [], missing: true });
+            messages.push(`找不到或无法读取音频 ${audioPath}，请重新选择`);
+          }
         }
+        const jacketPath = result.bundle.manifest.assets.jacket;
+        if (jacketPath) {
+          try {
+            const asset = await readDesktopProjectAsset(result.path, jacketPath);
+            if (!asset) throw new Error("Missing jacket");
+            await validateJacketFile(asset.file);
+            setJacket({ name: jacketPath, sourcePath: asset.sourcePath });
+          } catch {
+            setJacket({ name: jacketPath, missing: true });
+            messages.push(`找不到或无法读取曲绘 ${jacketPath}，请重新选择`);
+          }
+        }
+        store.setStatusMessage(messages.length > 0
+          ? `工程已打开；${messages.join("；")}`
+          : "工程已打开");
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -137,14 +200,97 @@ export default function App() {
     }
   }, [loadAudio, store]);
 
+  const importProjectAsset = useCallback(async (
+    kind: ProjectAssetKind,
+    file: File,
+    sourcePath?: string,
+  ) => {
+    const state = useEditorStore.getState();
+    if (!state.bundle) return;
+    const relativePath = file.name.replace(/[\\/]/g, "-");
+    let allowOverwrite = false;
+    try {
+      if (kind === "jacket") await validateJacketFile(file);
+      if (isTauriRuntime() && state.projectPath && sourcePath) {
+        const status = await inspectDesktopProjectAsset(state.projectPath, sourcePath, relativePath);
+        if (status === "conflict") {
+          const accepted = window.confirm(`工程目录中已有 ${relativePath}，是否用新文件原子替换？`);
+          if (!accepted) {
+            state.setStatusMessage("已取消资源替换");
+            return;
+          }
+          allowOverwrite = true;
+        }
+      }
+
+      if (kind === "audio") {
+        state.setStatusMessage("正在解码音频…");
+        const decoded = await audioTransport.load(file);
+        setAudio({ ...decoded, sourcePath, allowOverwrite });
+        state.setPlaying(false);
+        state.setCurrentTimeUs(0);
+      } else {
+        setJacket({ name: relativePath, sourcePath, allowOverwrite });
+      }
+      state.execute(kind === "audio" ? "设置工程音频" : "设置工程曲绘", (draft) => {
+        draft.manifest.assets[kind] = relativePath;
+      });
+
+      const latest = useEditorStore.getState();
+      if (isTauriRuntime() && latest.bundle && latest.projectPath && sourcePath) {
+        const assetSources: ProjectAssetSaveSources = {};
+        const nextAudio = kind === "audio"
+          ? { sourcePath, allowOverwrite }
+          : audio.sourcePath ? { sourcePath: audio.sourcePath, allowOverwrite: audio.allowOverwrite } : undefined;
+        const nextJacket = kind === "jacket"
+          ? { sourcePath, allowOverwrite }
+          : jacket.sourcePath ? { sourcePath: jacket.sourcePath, allowOverwrite: jacket.allowOverwrite } : undefined;
+        if (nextAudio) assetSources.audio = nextAudio;
+        if (nextJacket) assetSources.jacket = nextJacket;
+        const result = await saveProject(latest.bundle, latest.projectPath, assetSources);
+        if (!result) throw new Error("资源保存已取消");
+        const storedPath = desktopProjectAssetPath(latest.projectPath, relativePath);
+        if (kind === "audio") {
+          setAudio((current) => ({ ...current, sourcePath: storedPath, allowOverwrite: false, missing: false }));
+        } else {
+          setJacket({ name: relativePath, sourcePath: storedPath, allowOverwrite: false, missing: false });
+        }
+        latest.markSaved(result.path);
+        clearAutosave();
+        latest.setStatusMessage(result.warnings.length > 0
+          ? `资源已归档并保存；${result.warnings.join("；")}`
+          : `${kind === "audio" ? "音频" : "曲绘"}已归档到工程目录并保存`);
+      } else {
+        state.setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}已载入；便携工程不会嵌入资源文件`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      useEditorStore.getState().setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}导入失败：${message}`);
+      useEditorStore.getState().showAlert("资源导入失败", message);
+    }
+  }, [audio, jacket]);
+
   const pickDesktopAudio = useCallback(async () => {
     try {
       const asset = await openDesktopAudio();
-      if (asset) await loadAudio(asset.file, asset.sourcePath);
+      if (asset) await importProjectAsset("audio", asset.file, asset.sourcePath);
     } catch (error) {
-      store.setStatusMessage(`音频导入失败：${error instanceof Error ? error.message : String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      store.setStatusMessage(`音频导入失败：${message}`);
+      store.showAlert("资源导入失败", message);
     }
-  }, [loadAudio, store]);
+  }, [importProjectAsset, store]);
+
+  const pickDesktopJacket = useCallback(async () => {
+    try {
+      const asset = await openDesktopJacket();
+      if (asset) await importProjectAsset("jacket", asset.file, asset.sourcePath);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      store.setStatusMessage(`曲绘导入失败：${message}`);
+      store.showAlert("资源导入失败", message);
+    }
+  }, [importProjectAsset, store]);
 
   const importNativeSource = useCallback(async (source: NativeChartSource) => {
     if (store.bundle && store.dirty && !window.confirm("当前工程有未保存修改，仍要导入并创建新工程吗？")) return;
@@ -188,12 +334,18 @@ export default function App() {
   const loadPortable = useCallback(async (file: File) => {
     try {
       audioTransport.unload();
-      setAudio({ durationUs: 0, waveform: [] });
       const parsed = await parsePortableProjectWithWarnings(file);
+      const portableAudio = parsed.bundle.manifest.assets.audio;
+      const portableJacket = parsed.bundle.manifest.assets.jacket;
+      setAudio({ name: portableAudio, durationUs: 0, waveform: [], missing: Boolean(portableAudio) });
+      setJacket({ name: portableJacket, missing: Boolean(portableJacket) });
       store.loadProject(parsed.bundle);
-      if (parsed.warnings.length > 0) {
-        store.setStatusMessage(`工程已打开，发现 ${parsed.warnings.length} 条原生谱面警告`);
-      }
+      const missing = [portableAudio && "音频", portableJacket && "曲绘"].filter(Boolean);
+      const messages = [
+        ...parsed.warnings,
+        ...(missing.length > 0 ? [`便携工程不包含${missing.join("和")}文件，请重新选择`] : []),
+      ];
+      store.setStatusMessage(messages.length > 0 ? `工程已打开；${messages.join("；")}` : "工程已打开");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       store.setStatusMessage(`工程文件无效：${message}`);
@@ -206,6 +358,11 @@ export default function App() {
     audioTransport.unload();
     setAudio({ durationUs: 0, waveform: [] });
   }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio]);
+
+  useEffect(() => {
+    if (store.bundle?.manifest.assets.jacket) return;
+    setJacket({});
+  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.jacket]);
 
   useEffect(() => {
     audioTransport.setPlaybackRate(store.playbackRate);
@@ -287,6 +444,7 @@ export default function App() {
   const requestNewProject = useCallback(() => {
     if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
       setNativeImport(undefined);
+      setRequireFolderName(false);
       setDifficultyDialog("create");
     }
   }, [store.bundle, store.dirty]);
@@ -299,24 +457,57 @@ export default function App() {
     }
   }, [chart, store]);
 
-  const submitDifficulty = useCallback((difficulty: Difficulty, level: string) => {
-    if (difficultyDialog === "create") {
-      audioTransport.unload();
-      setAudio({ durationUs: 0, waveform: [] });
-      store.createProject(difficulty, level);
-    } else if (difficultyDialog === "add") {
+  const submitDifficulty = useCallback(async (
+    difficulty: Difficulty,
+    level: string,
+    projectName: string,
+    folderName: string,
+  ) => {
+    if (difficultyDialog === "add") {
       store.addDifficulty(difficulty, level);
-    } else if (difficultyDialog === "native" && nativeImport) {
+      setDifficultyDialog(undefined);
+      return;
+    }
+    const bundle = difficultyDialog === "native" && nativeImport
+      ? createProjectFromNativeChart(nativeImport.chart, difficulty, level, projectName)
+      : createEmptyProject(difficulty, level, projectName);
+    try {
+      if (isTauriRuntime()) {
+        const created = await createDesktopProject(bundle, folderName);
+        if (!created) {
+          store.setStatusMessage("已取消创建工程");
+          return;
+        }
+        store.loadProject(bundle, created.path);
+        const warnings = [
+          ...(nativeImport?.warnings ?? []),
+          ...created.warnings,
+        ];
+        store.setStatusMessage(warnings.length > 0
+          ? `工程已创建；${warnings.join("；")}`
+          : `工程已创建：${created.path}`);
+      } else if (difficultyDialog === "native" && nativeImport) {
+        store.createImportedProject(bundle);
+        if (nativeImport.warnings.length > 0) {
+          store.setStatusMessage(`原生谱面已导入，发现 ${nativeImport.warnings.length} 条警告`);
+        }
+      } else {
+        store.createProject(difficulty, level, projectName);
+      }
       audioTransport.unload();
       setAudio({ durationUs: 0, waveform: [] });
-      const bundle = createProjectFromNativeChart(nativeImport.chart, difficulty, level, nativeImport.title);
-      store.createImportedProject(bundle);
-      if (nativeImport.warnings.length > 0) {
-        store.setStatusMessage(`原生谱面已导入，发现 ${nativeImport.warnings.length} 条警告`);
-      }
+      setJacket({});
+      setNativeImport(undefined);
+      setRequireFolderName(false);
+      setDifficultyDialog(undefined);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("PROJECT_FOLDER_EXISTS:")) setRequireFolderName(true);
+      store.setStatusMessage(`工程创建失败：${message}`);
+      store.showAlert("无法创建工程", message.includes("PROJECT_FOLDER_EXISTS:")
+        ? "所选父目录中已存在同名文件夹，请指定新的文件夹名后重试。"
+        : message);
     }
-    setNativeImport(undefined);
-    setDifficultyDialog(undefined);
   }, [difficultyDialog, nativeImport, store]);
 
   const dialogDifficulties = difficultyDialog === "add" && store.bundle
@@ -328,7 +519,7 @@ export default function App() {
       <>
         <WelcomeScreen
           desktopRuntime={isTauriRuntime()}
-          onNew={() => { setNativeImport(undefined); setDifficultyDialog("create"); }}
+          onNew={() => { setNativeImport(undefined); setRequireFolderName(false); setDifficultyDialog("create"); }}
           onOpen={doOpen}
           onPortableProject={loadPortable}
           onNativeChartFile={importNativeFile}
@@ -339,7 +530,10 @@ export default function App() {
             key={difficultyDialog}
             mode={difficultyDialog}
             difficulties={dialogDifficulties}
-            onCancel={() => setDifficultyDialog(undefined)}
+            desktopRuntime={isTauriRuntime()}
+            initialProjectName={nativeImport?.title}
+            requireFolderName={requireFolderName}
+            onCancel={() => { setRequireFolderName(false); setDifficultyDialog(undefined); }}
             onSubmit={submitDifficulty}
           />
         )}
@@ -354,11 +548,15 @@ export default function App() {
       <div className="app-shell">
         <Toolbar
           audioName={audio.name}
+          jacketName={jacket.name}
+          audioMissing={audio.missing}
+          jacketMissing={jacket.missing}
           desktopRuntime={isTauriRuntime()}
-          onAudioFile={loadAudio}
+          onAudioFile={(file) => { void importProjectAsset("audio", file); }}
+          onJacketFile={(file) => { void importProjectAsset("jacket", file); }}
           onDesktopAudio={pickDesktopAudio}
+          onDesktopJacket={pickDesktopJacket}
           onPortableProject={loadPortable}
-          onOpen={doOpen}
           onNew={requestNewProject}
           onAddDifficulty={() => setDifficultyDialog("add")}
           onRemoveDifficulty={requestRemoveDifficulty}
@@ -395,7 +593,10 @@ export default function App() {
           key={difficultyDialog}
           mode={difficultyDialog}
           difficulties={dialogDifficulties}
-          onCancel={() => setDifficultyDialog(undefined)}
+          desktopRuntime={isTauriRuntime()}
+          initialProjectName={nativeImport?.title}
+          requireFolderName={requireFolderName}
+          onCancel={() => { setRequireFolderName(false); setDifficultyDialog(undefined); }}
           onSubmit={submitDifficulty}
         />
       )}

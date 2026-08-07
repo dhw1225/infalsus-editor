@@ -4,6 +4,7 @@ test("startup hands focus to the editor before menu interaction", async ({ page 
   await page.goto("/");
   await page.locator(".welcome-actions .primary").click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Menu Test");
   await dialog.locator(".dialog-actions .primary").click();
 
   const playback = page.locator(".transport-controls select");

@@ -1,5 +1,9 @@
 import { useRef, useState } from "react";
 import { DIFFICULTY_LABELS, type Difficulty } from "../core";
+import {
+  isValidWindowsProjectFolderName,
+  suggestProjectFolderName,
+} from "../persistence/projectPersistence";
 
 interface WelcomeScreenProps {
   desktopRuntime: boolean;
@@ -29,7 +33,7 @@ export function WelcomeScreen({
         <p>创建一张难度谱面，或从原生 SPC 文本导入一个全新的工程。</p>
         <div className="welcome-actions">
           <button type="button" className="primary" onClick={onNew}>新建工程</button>
-          {desktopRuntime && <button type="button" onClick={onOpen}>打开工程文件夹</button>}
+          {desktopRuntime && <button type="button" onClick={onOpen}>打开工程 JSON</button>}
           <button type="button" onClick={() => desktopRuntime ? onDesktopNativeChart() : nativeChartInput.current?.click()}>导入原生谱面</button>
           <button type="button" onClick={() => projectInput.current?.click()}>导入便携工程</button>
           <input
@@ -63,19 +67,51 @@ export function WelcomeScreen({
 interface DifficultyDialogProps {
   mode: "create" | "add" | "native";
   difficulties: Difficulty[];
+  desktopRuntime: boolean;
+  initialProjectName?: string;
+  requireFolderName?: boolean;
   onCancel: () => void;
-  onSubmit: (difficulty: Difficulty, level: string) => void;
+  onSubmit: (
+    difficulty: Difficulty,
+    level: string,
+    projectName: string,
+    folderName: string,
+  ) => void;
 }
 
 export function DifficultyDialog({
   mode,
   difficulties,
+  desktopRuntime,
+  initialProjectName = "",
+  requireFolderName = false,
   onCancel,
   onSubmit,
 }: DifficultyDialogProps) {
   const [difficulty, setDifficulty] = useState<Difficulty>(difficulties[0] ?? "minimal");
   const [level, setLevel] = useState("");
+  const [projectName, setProjectName] = useState(initialProjectName);
+  const [folderName, setFolderName] = useState(suggestProjectFolderName(initialProjectName));
+  const [folderTouched, setFolderTouched] = useState(false);
+  const [error, setError] = useState("");
   const isNative = mode === "native";
+  const ownsProject = mode === "create" || isNative;
+  const needsFolderName = ownsProject
+    && desktopRuntime
+    && (requireFolderName || !isValidWindowsProjectFolderName(projectName));
+  const submit = () => {
+    if (ownsProject && !projectName.trim()) {
+      setError("请输入工程名。");
+      return;
+    }
+    const requestedFolder = needsFolderName ? folderName : projectName;
+    if (ownsProject && desktopRuntime && !isValidWindowsProjectFolderName(requestedFolder)) {
+      setError("请输入可用的 Windows 文件夹名。");
+      return;
+    }
+    setError("");
+    onSubmit(difficulty, level, projectName, requestedFolder);
+  };
   return (
     <div className="dialog-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onCancel();
@@ -83,9 +119,38 @@ export function DifficultyDialog({
       <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="difficulty-dialog-title">
         <p className="panel-kicker">{isNative ? "IMPORT NATIVE CHART" : mode === "create" ? "NEW PROJECT" : "ADD CHART"}</p>
         <h2 id="difficulty-dialog-title">{isNative ? "选择原生谱面难度" : mode === "create" ? "创建首个难度" : "添加难度谱面"}</h2>
+        {ownsProject && (
+          <label className="dialog-field">
+            <span>工程名</span>
+            <input
+              value={projectName}
+              onChange={(event) => {
+                const next = event.target.value;
+                setProjectName(next);
+                if (!folderTouched) setFolderName(suggestProjectFolderName(next));
+              }}
+              placeholder="请输入工程名"
+              autoFocus
+            />
+          </label>
+        )}
+        {needsFolderName && (
+          <label className="dialog-field">
+            <span>文件夹名</span>
+            <input
+              value={folderName}
+              onChange={(event) => {
+                setFolderTouched(true);
+                setFolderName(event.target.value);
+              }}
+              placeholder="请输入新的文件夹名"
+            />
+            <small>工程名会原样保留；这里只决定磁盘文件夹名称。</small>
+          </label>
+        )}
         <label className="dialog-field">
           <span>难度</span>
-          <select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)} autoFocus>
+          <select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)} autoFocus={!ownsProject}>
             {difficulties.map((item) => (
               <option key={item} value={item}>{DIFFICULTY_LABELS[item]}</option>
             ))}
@@ -97,9 +162,10 @@ export function DifficultyDialog({
         </label>
         {mode === "add" && <p className="dialog-hint">将复制当前谱面的基础 BPM、拍号和偏移；音符与控制事件保持为空。</p>}
         {isNative && <p className="dialog-hint">原生文本不包含曲名、难度或定数；这些信息只写入新工程 manifest。</p>}
+        {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" onClick={onCancel}>取消</button>
-          <button type="button" className="primary" onClick={() => onSubmit(difficulty, level)}>
+          <button type="button" className="primary" onClick={submit}>
             {isNative ? "导入并创建工程" : mode === "create" ? "创建工程" : "添加难度"}
           </button>
         </div>

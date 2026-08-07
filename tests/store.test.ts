@@ -3,7 +3,7 @@ import { useEditorStore } from "../src/store/editorStore";
 
 describe("command history", () => {
   beforeEach(() => {
-    useEditorStore.getState().createProject("minimal", "");
+    useEditorStore.getState().createProject("minimal", "", "Store Test");
     useEditorStore.getState().setTool("tap");
   });
 
@@ -66,7 +66,7 @@ describe("command history", () => {
     useEditorStore.getState().setTrackSpeed(7.26);
     expect(useEditorStore.getState().trackSpeed).toBe(7.3);
 
-    useEditorStore.getState().createProject("forbidden", "12");
+    useEditorStore.getState().createProject("forbidden", "12", "Difficulty Test");
     expect(useEditorStore.getState().trackSpeed).toBe(7.3);
     expect(useEditorStore.getState().bundle?.charts.forbidden).not.toHaveProperty("trackSpeed");
 
