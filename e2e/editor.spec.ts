@@ -3,7 +3,9 @@ import { readFile } from "node:fs/promises";
 import {
   createPerspectiveLayout,
   depthAtY,
+  groundBoundaryPoint,
   groundLaneCoordinatePoint,
+  projectTrackPoint,
   skyPoint,
 } from "../src/core/perspective";
 
@@ -294,6 +296,76 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.mouse.up();
   expect(Number(await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue()))
     .toBeGreaterThan(oldWidth);
+});
+
+test("marquee-selects, pauses on selection, and copies notes with control events", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Batch Selection Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByLabel("吸附").uncheck();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const first = groundLaneCoordinatePoint(layout, 1.5, 0.32);
+  const second = groundLaneCoordinatePoint(layout, 3.5, 0.52);
+
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: first });
+  await viewport.click({ position: second });
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await page.keyboard.press("v");
+  const startX = (box?.x ?? 0) + Math.min(first.x, second.x) - 30;
+  const startY = (box?.y ?? 0) + Math.min(first.y, second.y) - 24;
+  const endX = (box?.x ?? 0) + Math.max(first.x, second.x) + 30;
+  const endY = (box?.y ?? 0) + Math.max(first.y, second.y) + 24;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(endX, endY, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 2 个对象", { exact: true })).toBeVisible();
+
+  await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
+    name: "selection.wav",
+    mimeType: "audio/wav",
+    buffer: silentWav(2),
+  });
+  await page.locator(".play-button").click();
+  await expect(page.locator(".play-button")).toHaveText("Ⅱ");
+  await viewport.click({ position: { x: box!.width * 0.8, y: box!.height * 0.8 } });
+  await expect(page.locator(".play-button")).toHaveText("▶");
+  await page.locator(".time-field input").fill("0");
+  await viewport.focus();
+
+  const eventDepth = 0.65;
+  const eventPlacement = groundLaneCoordinatePoint(layout, 2.5, eventDepth);
+  await page.getByText("BPM", { exact: true }).click();
+  await viewport.click({ position: eventPlacement });
+  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+  const eventMarker = groundBoundaryPoint(layout, 0, eventDepth);
+  const eventY = projectTrackPoint(layout, { x: 0, height: 0 }, eventDepth).y;
+
+  await page.keyboard.press("v");
+  await viewport.click({ position: first });
+  await page.keyboard.down("Control");
+  await viewport.click({ position: second });
+  await viewport.click({ position: { x: eventMarker.x - 20, y: eventY } });
+  await page.keyboard.up("Control");
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 3 个对象", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "左右镜像" })).toBeDisabled();
+
+  await page.keyboard.press("Control+c");
+  await page.locator(".time-field input").fill("1.500");
+  await viewport.focus();
+  await page.keyboard.press("Control+v");
+  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 3 个对象", { exact: true })).toBeVisible();
+  await page.keyboard.press("Control+x");
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
 });
 
 test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {

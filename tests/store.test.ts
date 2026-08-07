@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { validateChart } from "../src/core";
 import { useEditorStore } from "../src/store/editorStore";
 
 describe("command history", () => {
@@ -192,5 +193,92 @@ describe("command history", () => {
     if (field?.type !== "field") throw new Error("Expected Field");
     expect(field.segments[0].end).toEqual(unchanged);
     expect(field.segments[1].start.center).not.toEqual(field.segments[0].end.center);
+  });
+
+  it("moves selected notes and control events through time while silently ignoring horizontal input", () => {
+    const tapId = useEditorStore.getState().addAt(100_000, 2)!;
+    useEditorStore.getState().setTool("tempo");
+    const eventId = useEditorStore.getState().addAt(200_000, 0)!;
+    useEditorStore.getState().setSelection([tapId, eventId]);
+    const historyLength = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().beginNoteEdit("批量移动")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(300_000, 3);
+    useEditorStore.getState().commitNoteEdit();
+
+    const chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === tapId)).toMatchObject({ timeUs: 400_000, laneStart: 2 });
+    expect(chart?.events.find((event) => event.id === eventId)?.timeUs).toBe(500_000);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
+  it("copies, cuts, and pastes notes and events with fresh focused IDs", () => {
+    const tapId = useEditorStore.getState().addAt(100_000, 1)!;
+    useEditorStore.getState().setTool("scroll");
+    const eventId = useEditorStore.getState().addAt(300_000, 0)!;
+    useEditorStore.getState().setSelection([tapId, eventId]);
+    expect(useEditorStore.getState().copySelected()).toBe(true);
+    useEditorStore.getState().setCurrentTimeUs(1_000_000);
+    expect(useEditorStore.getState().pasteClipboard()).toBe(true);
+
+    let state = useEditorStore.getState();
+    expect(state.selectedIds).toHaveLength(2);
+    expect(state.selectedIds).not.toContain(tapId);
+    expect(state.selectedIds).not.toContain(eventId);
+    const chart = state.bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => state.selectedIds.includes(note.id))).toMatchObject({ timeUs: 1_000_000 });
+    expect(chart?.events.find((event) => state.selectedIds.includes(event.id))?.timeUs).toBe(1_200_000);
+
+    expect(state.cutSelected()).toBe(true);
+    state = useEditorStore.getState();
+    expect(state.selectedIds).toEqual([]);
+    expect(state.bundle?.charts.minimal?.notes).toHaveLength(1);
+    expect(state.bundle?.charts.minimal?.events).toHaveLength(1);
+    state.undo();
+    expect(useEditorStore.getState().bundle?.charts.minimal?.notes).toHaveLength(2);
+  });
+
+  it("rejects ground overlap but permits Hold-end placement and overlapping Flicks", () => {
+    useEditorStore.getState().execute("设置 BPM", (draft) => {
+      draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
+    });
+    useEditorStore.getState().setTool("hold");
+    const holdId = useEditorStore.getState().addAt(0, 2)!;
+    useEditorStore.getState().setTool("tap");
+    expect(useEditorStore.getState().addAt(250_000, 2)).toBeUndefined();
+    expect(useEditorStore.getState().selectedIds).toEqual([holdId]);
+    expect(useEditorStore.getState().addAt(500_000, 2)).toBeDefined();
+
+    useEditorStore.getState().setTool("flick-left");
+    expect(useEditorStore.getState().addAt(750_000, 0.5)).toBeDefined();
+    expect(useEditorStore.getState().addAt(750_000, 0.5)).toBeDefined();
+  });
+
+  it("keeps imported-style ground conflicts and reports each object", () => {
+    useEditorStore.getState().execute("载入冲突夹具", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "legacy-hold", type: "hold", timeUs: 0, durationUs: 500_000, laneStart: 2, laneSpan: 1 },
+        { id: "legacy-tap", type: "tap", timeUs: 250_000, laneStart: 2, laneSpan: 1 },
+      );
+    });
+    const chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart).toBeDefined();
+    const overlapIds = validateChart(chart!).filter((issue) => issue.code === "ground.overlap")
+      .map((issue) => issue.objectId);
+    expect(overlapIds).toEqual(["legacy-hold", "legacy-tap"]);
+  });
+
+  it("mirrors only all-note selections and rejects a mirrored ground collision", () => {
+    const leftId = useEditorStore.getState().addAt(100_000, 1)!;
+    useEditorStore.getState().setTool("tap");
+    const blockingId = useEditorStore.getState().addAt(100_000, 4)!;
+    useEditorStore.getState().setSelection([leftId]);
+    expect(useEditorStore.getState().mirrorSelected()).toBe(false);
+    expect(useEditorStore.getState().bundle?.charts.minimal?.notes.find((note) => note.id === leftId))
+      .toMatchObject({ laneStart: 1 });
+
+    useEditorStore.getState().setTool("tempo");
+    const eventId = useEditorStore.getState().addAt(300_000, 0)!;
+    useEditorStore.getState().setSelection([blockingId, eventId]);
+    expect(useEditorStore.getState().mirrorSelected()).toBe(false);
   });
 });

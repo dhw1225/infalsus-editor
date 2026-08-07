@@ -13,11 +13,12 @@
 - browser `infalsus-portable-v2` envelope and atomic desktop text saves;
 - shared creator-resource archiving for audio and PNG/JPEG/WebP jackets, stored beside the manifest;
 - no old JSON chart migration and no `sam` container support;
-- Tap, Hold, Flick, segmented Field, BPM, Track, audio transport, validation, undo/redo and autosave recovery.
+- Tap, Hold, Flick, segmented Field, BPM, Track, audio transport, validation, undo/redo and autosave recovery;
+- marquee and Ctrl multi-selection for notes/events, batch time/horizontal transforms, session copy/cut/paste, track-centre mirror, and ground-note overlap protection.
 
 ## Current verification
 
-- `pnpm test`: 62 deterministic TypeScript tests passed;
+- `pnpm test`: 72 deterministic TypeScript tests passed;
 - `pnpm build`: production frontend build passed;
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 6 Rust tests passed;
-- Playwright: 8 Chromium flows pass, including synthetic native import, portable reopen, jacket import, warning persistence, and explicit `sam` rejection.
+- Playwright: 9 Chromium flows pass, including marquee/event multi-selection, playback pausing, synthetic native import, portable reopen, jacket import, warning persistence, and explicit `sam` rejection.

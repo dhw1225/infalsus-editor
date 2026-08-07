@@ -11,6 +11,7 @@ import {
 import {
   createPerspectiveLayout,
   createFlickVisualShape,
+  depthAtY,
   fieldBoundsAt,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
@@ -19,6 +20,7 @@ import {
   noteSamples,
   projectTrackPoint,
   rationalToNumber,
+  rectangleIntersectsPolygon,
   skyJudgementPoint,
   skyPoint,
   skyPositionAtScreen,
@@ -88,10 +90,9 @@ interface VisualNode {
   edit: Graphics;
 }
 
-interface NotePointerEdit {
+interface ObjectPointerEdit {
   kind: "move";
-  noteId: string;
-  layer: "ground" | "sky";
+  layer: "ground" | "sky" | "event";
   startX: number;
   startY: number;
   startDepth: number;
@@ -109,12 +110,20 @@ interface ResizePointerEdit {
   endpoint?: "start" | "end";
 }
 
-type PointerEdit = NotePointerEdit | ResizePointerEdit;
+type PointerEdit = ObjectPointerEdit | ResizePointerEdit;
+
+interface MarqueeSelection {
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  additive: boolean;
+  started: boolean;
+}
 
 interface KeyboardEdit {
   key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
-  noteId: string;
-  noteType: NoteV1["type"];
+  horizontalMode: "ground" | "sky" | "none";
   anchorTimeUs: number;
   snapEnabled: boolean;
   subdivision: number;
@@ -198,7 +207,13 @@ function makeGradient(start: number, end: number): FillGradient {
   });
 }
 
-export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
+export function PerspectiveEditor({
+  chart,
+  onSelectionIntent,
+}: {
+  chart: ChartV1;
+  onSelectionIntent: () => void;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const layersRef = useRef<EditorLayers | null>(null);
@@ -207,6 +222,8 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
   const scrubRef = useRef<{ startY: number; startTimeUs: number } | null>(null);
   const pointerEditRef = useRef<PointerEdit | null>(null);
   const keyboardEditRef = useRef<KeyboardEdit | null>(null);
+  const marqueeRef = useRef<MarqueeSelection | null>(null);
+  const marqueeGraphicRef = useRef<Graphics | null>(null);
   const [rendererReady, setRendererReady] = useState(false);
   const [sizeVersion, setSizeVersion] = useState(0);
   const [hoveredId, setHoveredId] = useState<string>();
@@ -315,7 +332,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     const isContinuous = (edit: KeyboardEdit) => (
       ((edit.key === "ArrowUp" || edit.key === "ArrowDown") && !edit.snapEnabled)
       || ((edit.key === "ArrowLeft" || edit.key === "ArrowRight")
-        && (edit.noteType === "flick" || edit.noteType === "field"))
+        && edit.horizontalMode === "sky")
     );
     const preview = (edit: KeyboardEdit, timestamp: number) => {
       const direction = edit.key === "ArrowUp" || edit.key === "ArrowRight" ? 1 : -1;
@@ -338,13 +355,13 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
             edit.trackSpeed,
           ) - edit.anchorTimeUs;
         }
-      } else if (edit.noteType === "tap" || edit.noteType === "hold") {
+      } else if (edit.horizontalMode === "ground") {
         horizontalDelta = direction * edit.stepCount;
-      } else {
+      } else if (edit.horizontalMode === "sky") {
         const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
         horizontalDelta = direction * distance / edit.skyPixelWidth;
       }
-      useEditorStore.getState().previewNoteMove(edit.noteId, deltaTimeUs, horizontalDelta);
+      useEditorStore.getState().previewSelectionMove(deltaTimeUs, horizontalDelta);
     };
     const animate = (timestamp: number) => {
       const edit = keyboardEditRef.current;
@@ -385,6 +402,11 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
           pointerEditRef.current = null;
           if (hadGesture) useEditorStore.getState().cancelNoteEdit();
         }
+        if (marqueeRef.current) {
+          event.preventDefault();
+          marqueeRef.current = null;
+          marqueeGraphicRef.current?.clear();
+        }
         return;
       }
       if (editingText || !isArrowKey(event.key)) return;
@@ -395,12 +417,23 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         state.setStatusMessage("请先暂停播放再移动按键");
         return;
       }
-      if (state.selectedIds.length !== 1 || !state.bundle || !state.activeDifficulty) return;
+      if (state.selectedIds.length === 0 || !state.bundle || !state.activeDifficulty) return;
       const activeChart = state.bundle.charts[state.activeDifficulty];
-      const note = activeChart?.notes.find((item) => item.id === state.selectedIds[0]);
+      const selected = new Set(state.selectedIds);
+      const selectedNotes = activeChart?.notes.filter((item) => selected.has(item.id)) ?? [];
+      const selectedEvents = activeChart?.events.filter((item) => selected.has(item.id)) ?? [];
+      const anchor = selectedNotes.find((item) => item.id === state.selectedIds[0])
+        ?? selectedEvents.find((item) => item.id === state.selectedIds[0]);
       const app = appRef.current;
-      if (!activeChart || !note || !app) return;
-      const anchorTimeUs = note.type === "field" ? note.segments[0]?.startUs : note.timeUs;
+      if (!activeChart || !anchor || !app) return;
+      const groundCount = selectedNotes.filter((note) => note.type === "tap" || note.type === "hold").length;
+      const skyCount = selectedNotes.length - groundCount;
+      const horizontalMode = selectedEvents.length > 0
+        ? "none"
+        : groundCount === selectedNotes.length ? "ground"
+          : skyCount === selectedNotes.length ? "sky" : "none";
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && horizontalMode === "none") return;
+      const anchorTimeUs = anchor.type === "field" ? anchor.segments[0]?.startUs : anchor.timeUs;
       if (anchorTimeUs === undefined || !state.beginNoteEdit("方向键移动按键")) return;
       const keyboardTiming = new TimingMap(activeChart);
       const keyboardVisualTiming = new VisualTimingMap(activeChart);
@@ -412,8 +445,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       );
       const edit: KeyboardEdit = {
         key: event.key,
-        noteId: note.id,
-        noteType: note.type,
+        horizontalMode,
         anchorTimeUs,
         snapEnabled: state.snapEnabled,
         subdivision: Math.max(1, state.snapSubdivision),
@@ -529,6 +561,12 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     const layout = createPerspectiveLayout(width, height);
     const selected = new Set(selectedIds);
     const visibleKeys = new Set<string>();
+    const selectableShapes = new Map<string, PerspectivePoint[][]>();
+    const registerSelectionShape = (id: string, polygon: PerspectivePoint[]) => {
+      const shapes = selectableShapes.get(id) ?? [];
+      shapes.push(polygon);
+      selectableShapes.set(id, shapes);
+    };
     const visibleEndUs = visualTiming.timeAtDepth(currentTimeUs, 1, trackSpeed);
     const pulse = playing ? 0.86 + Math.sin(currentTimeUs / 120_000) * 0.12 : 0.94;
     let visibleFieldSegments = 0;
@@ -619,18 +657,26 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     ) => {
       node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
         event.stopPropagation();
-        const state = useEditorStore.getState();
         if (event.button === 2) {
-          placeAtPointer(event);
+          if (note.type === "flick" || note.type === "field") {
+            onSelectionIntent();
+            placeAtPointer(event);
+          } else {
+            onSelectionIntent();
+            useEditorStore.getState().setSelection([note.id]);
+          }
           return;
         }
         if (event.button !== 0) return;
-        state.setSelection([note.id], fieldSegmentId);
-        state.setStatusMessage(`已选择 ${label}`);
-        if (state.playing) {
-          state.setStatusMessage("请先暂停播放再移动按键");
+        onSelectionIntent();
+        const state = useEditorStore.getState();
+        if (event.ctrlKey) {
+          state.toggleSelection(note.id, fieldSegmentId);
           return;
         }
+        const alreadySelected = state.selectedIds.includes(note.id);
+        if (!alreadySelected) state.setSelection([note.id], fieldSegmentId);
+        state.setStatusMessage(`已选择 ${label}`);
         const layer = note.type === "tap" || note.type === "hold" ? "ground" : "sky";
         const groundPosition = layer === "ground"
           ? groundPositionAtScreen(layout, event.global.x, event.global.y)
@@ -642,7 +688,6 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         if (!position) return;
         pointerEditRef.current = {
           kind: "move",
-          noteId: note.id,
           layer,
           startX: event.global.x,
           startY: event.global.y,
@@ -689,17 +734,15 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       node.interaction.cursor = "ew-resize";
       node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
         event.stopPropagation();
-        const state = useEditorStore.getState();
         if (event.button === 2) {
+          onSelectionIntent();
           placeAtPointer(event);
           return;
         }
         if (event.button !== 0) return;
+        onSelectionIntent();
+        const state = useEditorStore.getState();
         state.setSelection([note.id], segmentId);
-        if (state.playing) {
-          state.setStatusMessage("请先暂停播放再调整宽度");
-          return;
-        }
         if (!state.beginNoteEdit(`调整 ${note.type.toUpperCase()} 宽度`)) return;
         pointerEditRef.current = {
           kind: "resize",
@@ -743,6 +786,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       const nearDepth = Math.max(0, depth - 0.0055);
       const farDepth = Math.min(1, depth + 0.0085);
       const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, nearDepth, farDepth);
+      registerSelectionShape(note.id, polygon);
       const crossSection = groundSpanPoints(layout, note.laneStart, note.laneSpan, depth);
       const node = acquire(`${note.id}:head`, note.id, note.type, layers.notes, note.type.toUpperCase());
       node.glow.poly(flatten(polygon)).fill({
@@ -773,6 +817,8 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       const right = skyPoint(layout, center + half, depth);
       const color = note.direction === "left" ? THEME.flickLeft : THEME.flickRight;
       const shape = createFlickVisualShape(left, right, note.direction);
+      registerSelectionShape(note.id, shape.base);
+      registerSelectionShape(note.id, shape.terminal);
       const node = acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
       node.glow.poly(flatten(shape.base)).fill({ color, alpha: 0.18 * pulse });
       node.glow.stroke({ color, alpha: 0.2 * pulse, width: 9 });
@@ -787,7 +833,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         .stroke({ color: 0xffffff, alpha: 0.001, width: 24 });
       bindNoteInteraction(node, note, "FLICK");
       decorateSelection(node, shape.base);
-      if (selected.has(note.id)) {
+      if (selected.size === 1 && selected.has(note.id)) {
         renderWidthHandle(`${note.id}:resize:left`, note, center - half, note.timeUs, "left");
         renderWidthHandle(`${note.id}:resize:right`, note, center + half, note.timeUs, "right");
       }
@@ -801,6 +847,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
           const startDepth = depthFor(bodyStartUs);
           const endDepth = depthFor(bodyEndUs);
           const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, startDepth, endDepth);
+          registerSelectionShape(note.id, polygon);
           const node = acquire(`${note.id}:body`, note.id, "hold-body", layers.bodies, "HOLD");
           node.glow.poly(flatten(polygon)).fill({ color: THEME.hold, alpha: 0.1 * pulse });
           node.body.poly(flatten(polygon)).fill({ color: THEME.hold, alpha: 0.31 });
@@ -847,6 +894,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
           if (leftPoints.length < 2) continue;
           visibleFieldSegments += 1;
           const polygon = [...leftPoints, ...rightPoints.slice().reverse()];
+          registerSelectionShape(note.id, polygon);
           const node = acquire(
             `${note.id}:segment:${segment.id}`,
             note.id,
@@ -867,7 +915,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
           bindNoteInteraction(node, note, "FIELD", segment.id);
           decorateSelection(node, polygon);
         }
-        if (selected.has(note.id)) {
+        if (selected.size === 1 && selected.has(note.id)) {
           const activeSegment = note.segments.find((segment) => segment.id === activeFieldSegmentId)
             ?? note.segments[0];
           if (activeSegment) {
@@ -944,6 +992,12 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         color = event.enabled ? THEME.laneEvent : THEME.rightEdge;
         label = event.enabled ? "ON" : "OFF";
       }
+      registerSelectionShape(event.id, [
+        { x: x - 10, y: y - 10 },
+        { x: x + 10, y: y - 10 },
+        { x: x + 10, y: y + 10 },
+        { x: x - 10, y: y + 10 },
+      ]);
       const marker = new Graphics().poly([x, y - 6, x + 6, y, x, y + 6, x - 6, y])
         .fill({ color, alpha: 0.98 });
       if (selected.has(event.id)) marker.stroke({ color: THEME.selected, width: 2 });
@@ -953,11 +1007,28 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       marker.on("pointerdown", (pointerEvent: FederatedPointerEvent) => {
         pointerEvent.stopPropagation();
         if (pointerEvent.button === 2) {
-          placeAtPointer(pointerEvent);
+          onSelectionIntent();
+          useEditorStore.getState().setSelection([event.id]);
           return;
         }
         if (pointerEvent.button !== 0) return;
-        useEditorStore.getState().setSelection([event.id]);
+        onSelectionIntent();
+        const state = useEditorStore.getState();
+        if (pointerEvent.ctrlKey) {
+          state.toggleSelection(event.id);
+          return;
+        }
+        if (!state.selectedIds.includes(event.id)) state.setSelection([event.id]);
+        pointerEditRef.current = {
+          kind: "move",
+          layer: "event",
+          startX: pointerEvent.global.x,
+          startY: pointerEvent.global.y,
+          startDepth: depth,
+          startHorizontal: 0,
+          anchorTimeUs: event.timeUs,
+          started: false,
+        };
       });
       layers.events.addChild(marker);
       addText(layers.events, label, x + 9, y - 6, 8, color);
@@ -1006,6 +1077,37 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       hit.on("pointerdown", beginScrub);
       layers.overlay.addChild(hit);
     }
+    const marqueeGraphic = new Graphics();
+    marqueeGraphic.eventMode = "none";
+    layers.overlay.addChild(marqueeGraphic);
+    marqueeGraphicRef.current = marqueeGraphic;
+
+    const finishMarquee = () => {
+      const marquee = marqueeRef.current;
+      if (!marquee) return;
+      marqueeRef.current = null;
+      marqueeGraphic.clear();
+      const state = useEditorStore.getState();
+      if (!marquee.started) {
+        if (!marquee.additive) state.setSelection([]);
+        return;
+      }
+      const rectangle = {
+        left: Math.min(marquee.startX, marquee.currentX),
+        top: Math.min(marquee.startY, marquee.currentY),
+        right: Math.max(marquee.startX, marquee.currentX),
+        bottom: Math.max(marquee.startY, marquee.currentY),
+      };
+      const hitIds = [...chart.notes, ...chart.events]
+        .filter((item) => (selectableShapes.get(item.id) ?? [])
+          .some((polygon) => rectangleIntersectsPolygon(rectangle, polygon)))
+        .map((item) => item.id);
+      const nextIds = marquee.additive
+        ? [...new Set([...state.selectedIds, ...hitIds])]
+        : hitIds;
+      state.setSelection(nextIds);
+      state.setStatusMessage(`已选择 ${nextIds.length} 个对象`);
+    };
 
     const finishPointerEdit = (cancel = false) => {
       const edit = pointerEditRef.current;
@@ -1027,6 +1129,24 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
         useEditorStore.getState().setCurrentTimeUs(
           visualTiming.timeAtDepth(scrub.startTimeUs, depth, trackSpeed),
         );
+        return;
+      }
+      const marquee = marqueeRef.current;
+      if (marquee) {
+        marquee.currentX = event.global.x;
+        marquee.currentY = event.global.y;
+        marquee.started = marquee.started
+          || Math.hypot(marquee.currentX - marquee.startX, marquee.currentY - marquee.startY) >= 4;
+        marqueeGraphic.clear();
+        if (marquee.started) {
+          const left = Math.min(marquee.startX, marquee.currentX);
+          const top = Math.min(marquee.startY, marquee.currentY);
+          const marqueeWidth = Math.abs(marquee.currentX - marquee.startX);
+          const marqueeHeight = Math.abs(marquee.currentY - marquee.startY);
+          marqueeGraphic.rect(left, top, marqueeWidth, marqueeHeight)
+            .fill({ color: THEME.selected, alpha: 0.08 })
+            .stroke({ color: THEME.selected, alpha: 0.9, width: 1.2 });
+        }
         return;
       }
       const edit = pointerEditRef.current;
@@ -1057,41 +1177,60 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
       const skyPosition = edit.layer === "sky"
         ? skyPositionAtScreen(layout, event.global.x, event.global.y)
         : undefined;
+      const eventDepth = edit.layer === "event"
+        ? depthAtY(layout, "ground", event.global.y)
+        : undefined;
       const position = groundPosition ?? skyPosition;
-      if (!position) return;
+      const pointerDepth = position?.depth ?? eventDepth;
+      if (pointerDepth === undefined) return;
       const startPointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, edit.startDepth, trackSpeed);
-      const pointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, position.depth, trackSpeed);
+      const pointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, pointerDepth, trackSpeed);
       const rawTargetTimeUs = edit.anchorTimeUs + pointerTimeUs - startPointerTimeUs;
       const targetTimeUs = state.snapEnabled
         ? timing.snapTimeUs(rawTargetTimeUs, state.snapSubdivision)
         : rawTargetTimeUs;
-      const horizontal = groundPosition?.laneCoordinate ?? skyPosition!.ratio;
-      state.previewNoteMove(
-        edit.noteId,
+      const horizontal = groundPosition?.laneCoordinate ?? skyPosition?.ratio ?? edit.startHorizontal;
+      state.previewSelectionMove(
         targetTimeUs - edit.anchorTimeUs,
         horizontal - edit.startHorizontal,
       );
     });
     app.stage.on("pointerup", () => {
       finishScrub();
+      finishMarquee();
       finishPointerEdit();
     });
     app.stage.on("pointerupoutside", () => {
       finishScrub();
+      finishMarquee();
       finishPointerEdit();
     });
-    app.stage.on("pointercancel", () => finishPointerEdit(true));
+    app.stage.on("pointercancel", () => {
+      marqueeRef.current = null;
+      marqueeGraphic.clear();
+      finishPointerEdit(true);
+    });
     app.stage.on("pointerdown", (event: FederatedPointerEvent) => {
       const state = useEditorStore.getState();
       if (event.button === 2) {
+        onSelectionIntent();
         placeAtPointer(event);
         return;
       }
       if (event.button !== 0) return;
       if (state.tool === "select") {
-        state.setSelection([]);
+        onSelectionIntent();
+        marqueeRef.current = {
+          startX: event.global.x,
+          startY: event.global.y,
+          currentX: event.global.x,
+          currentY: event.global.y,
+          additive: event.ctrlKey,
+          started: false,
+        };
         return;
       }
+      onSelectionIntent();
       placeAtPointer(event);
     });
 
@@ -1106,6 +1245,7 @@ export function PerspectiveEditor({ chart }: { chart: ChartV1 }) {
     chart,
     currentTimeUs,
     hoveredId,
+    onSelectionIntent,
     playing,
     rendererReady,
     selectedIds,

@@ -415,13 +415,23 @@ export default function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const editingText = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT";
-      if (event.ctrlKey && event.key.toLowerCase() === "s") {
+      const key = event.key.toLowerCase();
+      if (!editingText && event.ctrlKey && key === "c") {
+        event.preventDefault();
+        store.copySelected();
+      } else if (!editingText && event.ctrlKey && key === "x") {
+        event.preventDefault();
+        store.cutSelected();
+      } else if (!editingText && event.ctrlKey && key === "v") {
+        event.preventDefault();
+        store.pasteClipboard();
+      } else if (event.ctrlKey && key === "s") {
         event.preventDefault();
         void doSave();
-      } else if (event.ctrlKey && event.key.toLowerCase() === "z") {
+      } else if (event.ctrlKey && key === "z") {
         event.preventDefault();
         event.shiftKey ? store.redo() : store.undo();
-      } else if (event.ctrlKey && event.key.toLowerCase() === "y") {
+      } else if (event.ctrlKey && key === "y") {
         event.preventDefault();
         store.redo();
       } else if (!editingText && (event.key === "Delete" || event.key === "Backspace")) {
@@ -434,7 +444,8 @@ export default function App() {
         const shortcuts = ["tap", "hold", "flick-left", "flick-right", "field", "tempo", "scroll", "lane"] as const;
         const index = Number(event.key) - 1;
         if (index >= 0 && index < shortcuts.length) store.setTool(shortcuts[index]);
-        if (event.key.toLowerCase() === "v") store.setTool("select");
+        if (key === "v") store.setTool("select");
+        if (key === "m") store.mirrorSelected();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -575,7 +586,7 @@ export default function App() {
                 onSeek={seekTo}
               />
             )}
-            <PerspectiveEditor chart={chart} />
+            <PerspectiveEditor chart={chart} onSelectionIntent={pauseForTimelineScrub} />
             <footer className="statusbar">
               <span className="status-dot" />
               <span>{store.statusMessage}</span>

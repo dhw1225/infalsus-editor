@@ -332,17 +332,41 @@ export function Inspector() {
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const execute = useEditorStore((state) => state.execute);
   const setSelection = useEditorStore((state) => state.setSelection);
+  const mirrorSelected = useEditorStore((state) => state.mirrorSelected);
+  const copySelected = useEditorStore((state) => state.copySelected);
+  const cutSelected = useEditorStore((state) => state.cutSelected);
+  const deleteSelected = useEditorStore((state) => state.deleteSelected);
+  const playing = useEditorStore((state) => state.playing);
   if (!bundle || !difficulty) return null;
   const chart = activeChart({ bundle, activeDifficulty: difficulty });
   if (!chart) return null;
-  const selectedNote = chart.notes.find((note) => selectedIds.includes(note.id));
-  const selectedEvent = chart.events.find((event) => selectedIds.includes(event.id));
+  const selectedNotes = chart.notes.filter((note) => selectedIds.includes(note.id));
+  const selectedEvents = chart.events.filter((event) => selectedIds.includes(event.id));
+  const selectedNote = selectedIds.length === 1 ? selectedNotes[0] : undefined;
+  const selectedEvent = selectedIds.length === 1 ? selectedEvents[0] : undefined;
+  const multipleSelected = selectedIds.length > 1;
+  const canMirror = !playing && selectedNotes.length > 0 && selectedEvents.length === 0
+    && selectedNotes.length === selectedIds.length;
   const issues = validateChart(chart);
 
   return (
     <aside className="inspector-panel">
       <div className="panel-kicker">INSPECTOR</div>
-      {selectedNote ? <NoteInspector note={selectedNote} chart={chart} /> : selectedEvent ? <EventInspector event={selectedEvent} /> : (
+      {selectedIds.length > 0 && (
+        <div className="selection-actions">
+          <button type="button" onClick={copySelected} title="Ctrl+C">复制</button>
+          <button type="button" onClick={cutSelected} disabled={playing} title="Ctrl+X">剪切</button>
+          <button type="button" onClick={mirrorSelected} disabled={!canMirror} title="左右镜像 (M)">左右镜像</button>
+          <button type="button" onClick={deleteSelected}>删除</button>
+        </div>
+      )}
+      {multipleSelected ? (
+        <div className="multi-selection-summary">
+          <div className="inspector-title"><strong>已选择 {selectedIds.length} 个对象</strong></div>
+          <div>按键 {selectedNotes.length}</div>
+          <div>控制事件 {selectedEvents.length}</div>
+        </div>
+      ) : selectedNote ? <NoteInspector note={selectedNote} chart={chart} /> : selectedEvent ? <EventInspector event={selectedEvent} /> : (
         <>
           <div className="inspector-title"><strong>谱面设置</strong><span>{difficulty.toUpperCase()}</span></div>
           <label className="field-row"><span>曲名</span><input value={bundle.manifest.metadata.title} onChange={(event) => execute("修改曲名", (draft) => { draft.manifest.metadata.title = event.target.value; })} /></label>

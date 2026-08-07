@@ -16,8 +16,10 @@ import {
   createId,
   DEFAULT_TRACK_SPEED,
   DIFFICULTIES,
+  clampedGroundTranslation,
   clampedSkyTranslation,
-  legalGroundLaneStart,
+  firstGroundOverlap,
+  mirroredNote,
   noteSkyBounds,
   normalizeTrackSpeed,
   rationalFromFloat,
@@ -27,6 +29,7 @@ import {
 } from "../core";
 import type {
   ChartV1,
+  ControlEvent,
   Difficulty,
   NoteV1,
   ProjectBundleV1,
@@ -51,6 +54,12 @@ interface NoteEditGesture {
   inversePatches: Patch[];
 }
 
+interface EditorClipboard {
+  notes: NoteV1[];
+  events: ControlEvent[];
+  anchorTimeUs: number;
+}
+
 export interface EditorAlert {
   title: string;
   message: string;
@@ -63,6 +72,7 @@ interface EditorState {
   selectedIds: string[];
   activeFieldSegmentId?: string;
   noteEditGesture?: NoteEditGesture;
+  clipboard?: EditorClipboard;
   snapSubdivision: number;
   snapEnabled: boolean;
   currentTimeUs: number;
@@ -92,6 +102,7 @@ interface EditorState {
   setActiveDifficulty: (difficulty: Difficulty) => void;
   setTool: (tool: Tool) => void;
   setSelection: (ids: string[], fieldSegmentId?: string) => void;
+  toggleSelection: (id: string, fieldSegmentId?: string) => void;
   setActiveFieldSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
@@ -110,7 +121,9 @@ interface EditorState {
   moveFieldStart: (noteId: string, startUs: number) => void;
   setFieldSegmentDuration: (noteId: string, segmentId: string, durationUs: number) => void;
   beginNoteEdit: (label: string) => boolean;
+  /** Compatibility wrapper; movement applies to the current selection. */
   previewNoteMove: (noteId: string, deltaTimeUs: number, horizontalDelta: number) => void;
+  previewSelectionMove: (deltaTimeUs: number, horizontalDelta: number) => void;
   previewSkyResize: (
     noteId: string,
     edge: "left" | "right",
@@ -120,6 +133,10 @@ interface EditorState {
   ) => void;
   commitNoteEdit: () => void;
   cancelNoteEdit: () => void;
+  copySelected: () => boolean;
+  cutSelected: () => boolean;
+  pasteClipboard: () => boolean;
+  mirrorSelected: () => boolean;
   deleteSelected: () => void;
 }
 
@@ -144,6 +161,58 @@ function sortChartReferences(bundle: Draft<ProjectBundleV1>): void {
   bundle.manifest.charts.sort(
     (left, right) => DIFFICULTIES.indexOf(left.difficulty) - DIFFICULTIES.indexOf(right.difficulty),
   );
+}
+
+function objectTimeUs(item: NoteV1 | ControlEvent): number {
+  return item.type === "field"
+    ? (item.segments.length > 0 ? Math.min(...item.segments.map((segment) => segment.startUs)) : 0)
+    : item.timeUs;
+}
+
+function introducesGroundConflict(
+  before: readonly NoteV1[],
+  after: readonly NoteV1[],
+  changedIds: ReadonlySet<string>,
+): boolean {
+  const beforeById = new Map(before.map((note) => [note.id, note]));
+  const ground = after.filter(
+    (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
+  );
+  for (const changed of ground.filter((note) => changedIds.has(note.id))) {
+    for (const other of ground) {
+      if (changed.id === other.id || !firstGroundOverlap([changed, other])) continue;
+      const previousChanged = beforeById.get(changed.id);
+      const previousOther = beforeById.get(other.id);
+      const existedBefore = previousChanged && previousOther
+        ? firstGroundOverlap([previousChanged, previousOther]) !== undefined
+        : false;
+      if (!existedBefore) return true;
+    }
+  }
+  return false;
+}
+
+function cloneClipboardSelection(chart: ChartV1, selectedIds: readonly string[]): EditorClipboard | undefined {
+  const selected = new Set(selectedIds);
+  const notes = chart.notes.filter((note) => selected.has(note.id)).map((note) => structuredClone(note));
+  const events = chart.events.filter((event) => selected.has(event.id)).map((event) => structuredClone(event));
+  if (notes.length + events.length === 0) return undefined;
+  return {
+    notes,
+    events,
+    anchorTimeUs: Math.min(...[...notes, ...events].map(objectTimeUs)),
+  };
+}
+
+function shiftNoteTime(note: NoteV1, deltaTimeUs: number): void {
+  if (note.type === "field") {
+    for (const segment of note.segments) {
+      segment.startUs += deltaTimeUs;
+      segment.endUs += deltaTimeUs;
+    }
+  } else {
+    note.timeUs += deltaTimeUs;
+  }
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
@@ -322,7 +391,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       : state
   )),
   setTool: (tool) => set({ tool }),
-  setSelection: (selectedIds, activeFieldSegmentId) => set({ selectedIds, activeFieldSegmentId }),
+  setSelection: (selectedIds, activeFieldSegmentId) => set({
+    selectedIds: [...new Set(selectedIds)],
+    activeFieldSegmentId: selectedIds.length === 1 ? activeFieldSegmentId : undefined,
+  }),
+  toggleSelection: (id, fieldSegmentId) => set((state) => {
+    const selectedIds = state.selectedIds.includes(id)
+      ? state.selectedIds.filter((selectedId) => selectedId !== id)
+      : [...state.selectedIds, id];
+    return {
+      selectedIds,
+      activeFieldSegmentId: selectedIds.length === 1 && selectedIds[0] === id
+        ? fieldSegmentId
+        : undefined,
+    };
+  }),
   setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
@@ -344,6 +427,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { tool, activeDifficulty } = state;
     const sourceChart = chartOf(state.bundle, activeDifficulty);
     const defaultDurationUs = new TimingMap(sourceChart).durationUsForBeats(timeUs, 1);
+    if (tool === "tap" || tool === "hold") {
+      const candidate: NoteV1 = tool === "tap"
+        ? { id, type: "tap", timeUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 }
+        : { id, type: "hold", timeUs, durationUs: defaultDurationUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 };
+      const conflict = sourceChart.notes.find((note) => firstGroundOverlap([note, candidate]));
+      if (conflict) {
+        set({
+          selectedIds: [conflict.id],
+          activeFieldSegmentId: undefined,
+          statusMessage: "该位置已有重叠的地面按键",
+        });
+        return undefined;
+      }
+    }
     state.execute(`放置 ${tool}`, (draft) => {
       const chart = chartOf(draft as ProjectBundleV1, activeDifficulty) as Draft<ChartV1>;
       switch (tool) {
@@ -403,11 +500,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateNote: (id, updater) => {
-    const { activeDifficulty, execute } = get();
-    if (!activeDifficulty) return;
-    execute("修改音符", (draft) => {
-      const note = draft.charts[activeDifficulty]?.notes.find((item) => item.id === id);
-      if (note) updater(note);
+    const state = get();
+    if (!state.activeDifficulty || !state.bundle) return;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    const index = chart?.notes.findIndex((item) => item.id === id) ?? -1;
+    if (!chart || index < 0) return;
+    const candidate = structuredClone(chart.notes[index]);
+    updater(candidate as Draft<NoteV1>);
+    const nextNotes = chart.notes.map((note, noteIndex) => noteIndex === index ? candidate : note);
+    if (introducesGroundConflict(chart.notes, nextNotes, new Set([id]))) {
+      set({ statusMessage: "修改会导致地面按键重叠，已拒绝" });
+      return;
+    }
+    state.execute("修改音符", (draft) => {
+      const targetChart = draft.charts[state.activeDifficulty!];
+      if (targetChart) targetChart.notes[index] = candidate as Draft<NoteV1>;
     });
   },
 
@@ -512,41 +619,70 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return true;
   },
 
-  previewNoteMove: (noteId, deltaTimeUs, horizontalDelta) => set((state) => {
+  previewSelectionMove: (deltaTimeUs, horizontalDelta) => set((state) => {
     const gesture = state.noteEditGesture;
     if (!gesture) return state;
-    const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
-    if (!source) return state;
+    const sourceChart = gesture.before.charts[gesture.activeDifficulty];
+    if (!sourceChart) return state;
+    const selected = new Set(state.selectedIds);
+    const sourceNotes = sourceChart.notes.filter((note) => selected.has(note.id));
+    const sourceEvents = sourceChart.events.filter((event) => selected.has(event.id));
+    if (sourceNotes.length + sourceEvents.length === 0) return state;
     const safeDeltaTimeUs = Math.round(deltaTimeUs);
-    const skyDelta = source.type === "flick" || source.type === "field"
-      ? clampedSkyTranslation(noteSkyBounds(source), horizontalDelta)
+    const groundNotes = sourceNotes.filter(
+      (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
+    );
+    const skyNotes = sourceNotes.filter(
+      (note): note is Extract<NoteV1, { type: "flick" | "field" }> => note.type === "flick" || note.type === "field",
+    );
+    const horizontalAllowed = sourceEvents.length === 0
+      && sourceNotes.length > 0
+      && (groundNotes.length === sourceNotes.length || skyNotes.length === sourceNotes.length);
+    const groundDelta = horizontalAllowed && groundNotes.length > 0
+      ? clampedGroundTranslation(groundNotes, horizontalDelta)
+      : 0;
+    const skyDelta = horizontalAllowed && skyNotes.length > 0
+      ? clampedSkyTranslation(skyNotes.flatMap(noteSkyBounds), horizontalDelta)
       : 0;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
-      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
-      if (!target || target.type !== source.type) return;
-      if ((target.type === "tap" || target.type === "hold")
-        && (source.type === "tap" || source.type === "hold")) {
-        target.timeUs = source.timeUs + safeDeltaTimeUs;
-        target.laneStart = legalGroundLaneStart(source.laneStart + horizontalDelta, source.laneSpan);
-      } else if (target.type === "flick" && source.type === "flick") {
-        target.timeUs = source.timeUs + safeDeltaTimeUs;
-        target.center = translatedSkyCenter(source.center, skyDelta);
-      } else if (target.type === "field" && source.type === "field") {
-        target.segments.forEach((segment, index) => {
-          const sourceSegment = source.segments[index];
-          if (!sourceSegment) return;
-          segment.startUs = sourceSegment.startUs + safeDeltaTimeUs;
-          segment.endUs = sourceSegment.endUs + safeDeltaTimeUs;
-          segment.start.center = translatedSkyCenter(sourceSegment.start.center, skyDelta);
-          segment.end.center = translatedSkyCenter(sourceSegment.end.center, skyDelta);
-        });
+      const chart = draft.charts[gesture.activeDifficulty];
+      if (!chart) return;
+      for (const target of chart.notes) {
+        if (!selected.has(target.id)) continue;
+        if (target.type === "tap" || target.type === "hold") {
+          target.timeUs += safeDeltaTimeUs;
+          target.laneStart += groundDelta;
+        } else if (target.type === "flick") {
+          target.timeUs += safeDeltaTimeUs;
+          target.center = translatedSkyCenter(target.center, skyDelta);
+        } else {
+          for (const segment of target.segments) {
+            segment.startUs += safeDeltaTimeUs;
+            segment.endUs += safeDeltaTimeUs;
+            segment.start.center = translatedSkyCenter(segment.start.center, skyDelta);
+            segment.end.center = translatedSkyCenter(segment.end.center, skyDelta);
+          }
+        }
+      }
+      for (const target of chart.events) {
+        if (selected.has(target.id)) target.timeUs += safeDeltaTimeUs;
       }
     });
+    const nextChart = bundle.charts[gesture.activeDifficulty];
+    if (nextChart && introducesGroundConflict(sourceChart.notes, nextChart.notes, selected)) {
+      return { ...state, statusMessage: "移动会导致地面按键重叠，已保留最后的合法位置" };
+    }
     return {
       bundle,
       noteEditGesture: { ...gesture, patches, inversePatches },
     };
   }),
+
+  previewNoteMove: (noteId, deltaTimeUs, horizontalDelta) => {
+    const state = get();
+    if (!state.selectedIds.includes(noteId)) set({ selectedIds: [noteId], activeFieldSegmentId: undefined });
+    get().previewSelectionMove(deltaTimeUs, horizontalDelta);
+  },
 
   previewSkyResize: (noteId, edge, requestedEdge, segmentId, endpoint) => set((state) => {
     const gesture = state.noteEditGesture;
@@ -607,6 +743,106 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   cancelNoteEdit: () => set((state) => state.noteEditGesture
     ? { bundle: state.noteEditGesture.before, noteEditGesture: undefined, statusMessage: "已取消编辑" }
     : state),
+
+  copySelected: () => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const clipboard = cloneClipboardSelection(chart, state.selectedIds);
+    if (!clipboard) return false;
+    set({ clipboard, statusMessage: `已复制 ${clipboard.notes.length + clipboard.events.length} 个对象` });
+    return true;
+  },
+
+  cutSelected: () => {
+    const state = get();
+    if (state.playing || state.noteEditGesture || !state.bundle || !state.activeDifficulty) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const clipboard = cloneClipboardSelection(chart, state.selectedIds);
+    if (!clipboard) return false;
+    const selected = new Set(state.selectedIds);
+    state.execute(`剪切 ${selected.size} 个对象`, (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (!target) return;
+      target.notes = target.notes.filter((note) => !selected.has(note.id));
+      target.events = target.events.filter((event) => !selected.has(event.id));
+    });
+    set({ clipboard, selectedIds: [], activeFieldSegmentId: undefined });
+    return true;
+  },
+
+  pasteClipboard: () => {
+    const state = get();
+    if (state.playing || state.noteEditGesture || !state.bundle || !state.activeDifficulty || !state.clipboard) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const deltaTimeUs = Math.round(state.currentTimeUs - state.clipboard.anchorTimeUs);
+    const notes = state.clipboard.notes.map((source) => {
+      const note = structuredClone(source);
+      note.id = createId();
+      shiftNoteTime(note, deltaTimeUs);
+      if (note.type === "field") {
+        note.nativeGroupId = undefined;
+        for (const segment of note.segments) segment.id = createId();
+      }
+      return note;
+    });
+    const events = state.clipboard.events.map((source) => ({
+      ...structuredClone(source),
+      id: createId(),
+      timeUs: source.timeUs + deltaTimeUs,
+    }));
+    if (introducesGroundConflict(chart.notes, [...chart.notes, ...notes], new Set(notes.map((note) => note.id)))) {
+      set({ statusMessage: "粘贴会导致地面按键重叠，已拒绝" });
+      return false;
+    }
+    state.execute(`粘贴 ${notes.length + events.length} 个对象`, (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (!target) return;
+      target.notes.push(...notes as Draft<NoteV1>[]);
+      target.events.push(...events as Draft<ControlEvent>[]);
+    });
+    set({
+      selectedIds: [...notes.map((note) => note.id), ...events.map((event) => event.id)],
+      activeFieldSegmentId: undefined,
+    });
+    return true;
+  },
+
+  mirrorSelected: () => {
+    const state = get();
+    if (state.playing || state.noteEditGesture || !state.bundle || !state.activeDifficulty || state.selectedIds.length === 0) {
+      return false;
+    }
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const selected = new Set(state.selectedIds);
+    if (chart.events.some((event) => selected.has(event.id))) return false;
+    const selectedNotes = chart.notes.filter((note) => selected.has(note.id));
+    if (selectedNotes.length !== selected.size) return false;
+    const normalizedUnknownCode = selectedNotes.some(
+      (note) => note.type === "flick" && note.nativeCode !== undefined && ![4, 16].includes(note.nativeCode),
+    );
+    const nextNotes = chart.notes.map((note) => selected.has(note.id) ? mirroredNote(note) : note);
+    if (introducesGroundConflict(chart.notes, nextNotes, selected)) {
+      set({ statusMessage: "镜像会导致地面按键重叠，已拒绝" });
+      return false;
+    }
+    state.execute(`镜像 ${selectedNotes.length} 个按键`, (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (!target) return;
+      target.notes = nextNotes as Draft<NoteV1>[];
+    });
+    if (normalizedUnknownCode) {
+      state.showAlert(
+        "Flick 方向码已规范化",
+        "镜像包含未知原生 Flick 方向码；该值已转换为镜像后的标准 4/16 方向码，可通过撤销恢复。",
+      );
+    }
+    return true;
+  },
 
   deleteSelected: () => {
     const { activeDifficulty, selectedIds, execute } = get();

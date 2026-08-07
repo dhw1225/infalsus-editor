@@ -23,6 +23,8 @@ The single authoring canvas projects chart objects through one visual timing map
 
 Pixi keeps persistent scene-layer containers for the static track, grid, bodies, Fields, note heads, events, editing feedback, and overlays. Static calibrated surfaces rebuild only after a resize; visible chart objects keep ID-keyed containers whose Graphics geometry is refreshed from chart state and the current Web Audio time. Lightweight glow modulation derives from that playback time rather than accumulated frame deltas. Rendering never mutates chart data. Waveform decoding remains available to the audio layer but no waveform is drawn in the perspective editor.
 
+Selection, marquee geometry and the cross-project clipboard are transient editor state. Batch movement, cut, paste and mirror enter the same Immer patch history as single-object edits. Ground overlap and mirror calculations are pure core operations; the Pixi layer only supplies visible screen polygons and pointer intent.
+
 ## Persistence
 
 The v2 manifest and native `.spc` text are the on-disk source format. Desktop creation makes a fresh named child directory beneath a user-selected parent, and opening selects its fixed `project.ifproj.json`. Desktop saves atomically replace manifest/text files and copy creator audio or PNG/JPEG/WebP jackets into the same directory; browser mode exports a portable v2 envelope without embedding binary resources and uses a separate v2 localStorage key for recovery. Parsing, timing, validation, and native semantics stay in TypeScript; Rust only handles privileged file operations.

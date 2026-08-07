@@ -78,6 +78,11 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 
 .inspector-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 3px 12px; color: #cdd8eb; }
 .inspector-title code { color: #717d96; font-size: 10px; }
+.selection-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 10px; }
+.selection-actions button { background: #1a2030; border: 1px solid #303a52; border-radius: 5px; padding: 6px; cursor: pointer; }
+.selection-actions button:hover:not(:disabled) { background: #242d43; border-color: #52617f; }
+.selection-actions button:disabled { opacity: .35; cursor: default; }
+.multi-selection-summary { display: grid; gap: 6px; color: #8f9bb2; font-size: 11px; padding: 2px 3px 10px; }
 .note-chip { border-radius: 4px; padding: 4px 7px; color: #10131d; background: #e9f7ff; font-weight: 900; font-size: 10px; letter-spacing: .08em; }
 .note-chip.hold { background: #79d5ff; }.note-chip.flick { background: #ffd257; }.note-chip.field { background: #b273ff; }.note-chip.event { color: #fff; background: #d05278; }
 .field-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 7px 0; color: #8f9bb2; font-size: 11px; }
