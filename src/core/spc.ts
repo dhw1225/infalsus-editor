@@ -1,6 +1,6 @@
 import { createEmptyChart, createId } from "./defaults";
 import { rational, rationalToNumber } from "./rational";
-import { bpmMicroToNumber, bpmNumberToMicro } from "./timing";
+import { bpmNumberToMicro } from "./timing";
 import type {
   ChartV1,
   Difficulty,
@@ -100,6 +100,18 @@ function nonNegativeInteger(value: number, label: string): number {
   return integer;
 }
 
+function laneIndex(value: number, label: string): number {
+  const lane = nonNegativeInteger(value, label);
+  if (lane > 5) throw new Error(`${label} must be between 0 and 5`);
+  return lane;
+}
+
+function binaryFlag(value: number, label: string): boolean {
+  const flag = nonNegativeInteger(value, label);
+  if (flag > 1) throw new Error(`${label} must be 0 or 1`);
+  return flag === 1;
+}
+
 function easingFromNative(value: number): Easing {
   const easing = EASING_FROM_NATIVE[Math.round(value)];
   if (!easing || !Number.isInteger(value)) throw new Error(`unsupported skyarea shape ${value}`);
@@ -110,20 +122,31 @@ function directionFromCode(code: number): FlickDirection {
   return code === 16 ? "left" : "right";
 }
 
-function timeMsToUs(value: number): number {
-  if (!Number.isSafeInteger(Math.round(value * 1_000))) {
-    throw new Error(`time is outside safe integer microsecond precision: ${value}`);
+function timeMsToUs(value: number, label: string): number {
+  if (!Number.isInteger(value)) {
+    throw new Error(`${label} must be an integer number of milliseconds`);
   }
-  return Math.round(value * 1_000);
+  if (!Number.isSafeInteger(value) || !Number.isSafeInteger(value * 1_000)) {
+    throw new Error(`${label} is outside safe integer microsecond precision: ${value}`);
+  }
+  return value * 1_000;
 }
 
-function timeUsToMs(value: number): string {
-  const sign = value < 0 ? "-" : "";
-  const absolute = Math.abs(Math.round(value));
-  const whole = Math.floor(absolute / 1_000);
-  const fraction = absolute % 1_000;
-  if (fraction === 0) return `${sign}${whole}`;
-  return `${sign}${whole}.${String(fraction).padStart(3, "0").replace(/0+$/, "")}`;
+function timeUsToMs(
+  value: number,
+  label: string,
+  warnings: string[],
+  minimumMs?: number,
+): string {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${label} is outside safe integer microsecond precision: ${value}`);
+  }
+  const roundedMs = Math.round(value / 1_000);
+  const outputMs = minimumMs === undefined ? roundedMs : Math.max(minimumMs, roundedMs);
+  if (outputMs * 1_000 !== value) {
+    warnings.push(`${label} ${value}µs is not exactly representable as an integer native millisecond; rounded to ${outputMs} ms`);
+  }
+  return String(outputMs);
 }
 
 function microToNativeDecimal(value: number): string {
@@ -165,26 +188,15 @@ function fieldPointFromNative(position: NativeArgument, positionDenominator: Nat
 
 function findOrCreateFieldGroup(
   groups: Map<number, SkyAreaGroup>,
-  implicit: SkyAreaGroup[],
-  explicitId: number | undefined,
+  explicitId: number,
   segment: FieldSegment,
 ): SkyAreaGroup {
-  if (explicitId !== undefined) {
-    let group = groups.get(explicitId);
-    if (!group) {
-      group = { id: createId(), type: "field", segments: [], nativeGroupId: explicitId };
-      groups.set(explicitId, group);
-    }
-    group.segments.push(segment);
-    return group;
+  let group = groups.get(explicitId);
+  if (!group) {
+    group = { id: createId(), type: "field", segments: [], nativeGroupId: explicitId };
+    groups.set(explicitId, group);
   }
-  const previous = implicit.at(-1);
-  if (previous && Math.abs((previous.segments.at(-1)?.endUs ?? 0) - segment.startUs) <= 2_000) {
-    previous.segments.push(segment);
-    return previous;
-  }
-  const group: SkyAreaGroup = { id: createId(), type: "field", segments: [segment] };
-  implicit.push(group);
+  group.segments.push(segment);
   return group;
 }
 
@@ -204,7 +216,6 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
   chart.native = { sourceVersion: NATIVE_CHART_FORMAT_VERSION, unknownLines: [] };
   const warnings: string[] = [];
   const explicitGroups = new Map<number, SkyAreaGroup>();
-  const implicitGroups: SkyAreaGroup[] = [];
   let headerSeen = false;
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -239,7 +250,7 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           chart.events.push({
             id: createId(),
             type: "tempo",
-            timeUs: timeMsToUs(arg(args, 0, name).value),
+            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
             bpmMicro,
             beats,
           });
@@ -254,8 +265,19 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           chart.events.push({
             id: createId(),
             type: "scroll-speed",
-            timeUs: timeMsToUs(arg(args, 0, name).value),
+            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
             multiplierMicro,
+          });
+          break;
+        }
+        case "lane": {
+          requireArity(name, args, 3);
+          chart.events.push({
+            id: createId(),
+            type: "lane-visibility",
+            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
+            lane: laneIndex(arg(args, 1, name).value, "lane index"),
+            enabled: binaryFlag(arg(args, 2, name).value, "lane enabled"),
           });
           break;
         }
@@ -264,21 +286,21 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           chart.notes.push({
             id: createId(),
             type: "tap",
-            timeUs: timeMsToUs(arg(args, 0, name).value),
-            laneStart: nonNegativeInteger(arg(args, 2, name).value, "tap key"),
+            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
+            laneStart: laneIndex(arg(args, 2, name).value, "tap key"),
             laneSpan: positiveInteger(arg(args, 1, name).value, "tap width"),
           });
           break;
         }
         case "hold": {
           requireArity(name, args, 4);
-          const durationUs = timeMsToUs(arg(args, 3, name).value);
+          const durationUs = timeMsToUs(arg(args, 3, name).value, `${name} length`);
           if (durationUs <= 0) throw new Error("hold length must be positive");
           chart.notes.push({
             id: createId(),
             type: "hold",
-            timeUs: timeMsToUs(arg(args, 0, name).value),
-            laneStart: nonNegativeInteger(arg(args, 1, name).value, "hold key"),
+            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
+            laneStart: laneIndex(arg(args, 1, name).value, "hold key"),
             laneSpan: positiveInteger(arg(args, 2, name).value, "hold width"),
             durationUs,
           });
@@ -293,7 +315,7 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           chart.notes.push({
             id: createId(),
             type: "flick",
-            timeUs: timeMsToUs(arg(args, 0, name).value),
+            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
             center: rational(
               nonNegativeInteger(arg(args, 1, name).value, "flick position"),
               positiveInteger(arg(args, 2, name).value, "flick denominator"),
@@ -308,9 +330,9 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           break;
         }
         case "skyarea": {
-          requireArity(name, args, [10, 11]);
-          const startUs = timeMsToUs(arg(args, 0, name).value);
-          const durationUs = timeMsToUs(arg(args, 9, name).value);
+          requireArity(name, args, 11);
+          const startUs = timeMsToUs(arg(args, 0, name).value, `${name} time`);
+          const durationUs = timeMsToUs(arg(args, 9, name).value, `${name} length`);
           if (durationUs <= 0) throw new Error("skyarea length must be positive");
           const start = fieldPointFromNative(arg(args, 1, name), arg(args, 2, name), arg(args, 3, name));
           const end = fieldPointFromNative(arg(args, 4, name), arg(args, 5, name), arg(args, 6, name));
@@ -323,10 +345,8 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
             leftEasing: easingFromNative(arg(args, 7, name).value),
             rightEasing: easingFromNative(arg(args, 8, name).value),
           };
-          const explicitId = args.length === 11
-            ? nonNegativeInteger(arg(args, 10, name).value, "skyarea group id")
-            : undefined;
-          findOrCreateFieldGroup(explicitGroups, implicitGroups, explicitId, segment);
+          const explicitId = nonNegativeInteger(arg(args, 10, name).value, "skyarea group id");
+          findOrCreateFieldGroup(explicitGroups, explicitId, segment);
           break;
         }
         default:
@@ -343,10 +363,10 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
   }
 
   if (!headerSeen) warnings.push("Native chart has no chart(bpm,beats) header; defaults were used");
-  for (const group of [...implicitGroups, ...explicitGroups.values()]) {
+  for (const group of explicitGroups.values()) {
     group.segments.sort((left, right) => left.startUs - right.startUs);
   }
-  chart.notes.push(...implicitGroups, ...explicitGroups.values());
+  chart.notes.push(...explicitGroups.values());
   chart.notes.sort((a, b) => {
     const aTime = a.type === "field" ? (a.segments[0]?.startUs ?? 0) : a.timeUs;
     const bTime = b.type === "field" ? (b.segments[0]?.startUs ?? 0) : b.timeUs;
@@ -410,16 +430,25 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
 
   for (const note of chart.notes) {
     if (note.type === "tap") {
-      add(note.timeUs, `tap(${timeUsToMs(note.timeUs)},${note.laneSpan},${note.laneStart})`);
+      add(
+        note.timeUs,
+        `tap(${timeUsToMs(note.timeUs, "Tap time", warnings)},${note.laneSpan},${note.laneStart})`,
+      );
     } else if (note.type === "hold") {
-      add(note.timeUs, `hold(${timeUsToMs(note.timeUs)},${note.laneStart},${note.laneSpan},${timeUsToMs(note.durationUs)})`);
+      add(
+        note.timeUs,
+        `hold(${timeUsToMs(note.timeUs, "Hold time", warnings)},${note.laneStart},${note.laneSpan},${timeUsToMs(note.durationUs, "Hold length", warnings, 1)})`,
+      );
     } else if (note.type === "flick") {
       const [position, denominator, width] = commonNativePair(note.center, note.width);
       const code = note.nativeCode ?? (note.direction === "left" ? 16 : 4);
       if (code !== 4 && code !== 16) {
         warnings.push(`Flick direction code ${code} is not documented; it was preserved in native output`);
       }
-      add(note.timeUs, `flick(${timeUsToMs(note.timeUs)},${position},${denominator},${width},${code})`);
+      add(
+        note.timeUs,
+        `flick(${timeUsToMs(note.timeUs, "Flick time", warnings)},${position},${denominator},${width},${code})`,
+      );
     } else {
       const groupId = groupIds.get(note.id)!;
       note.segments.forEach((segment) => {
@@ -427,7 +456,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
         const end = commonNativePair(segment.end.center, segment.end.width);
         add(
           segment.startUs,
-          `skyarea(${timeUsToMs(segment.startUs)},${start[0]},${start[1]},${start[2]},${end[0]},${end[1]},${end[2]},${EASING_TO_NATIVE[segment.leftEasing]},${EASING_TO_NATIVE[segment.rightEasing]},${timeUsToMs(segment.endUs - segment.startUs)},${groupId})`,
+          `skyarea(${timeUsToMs(segment.startUs, "Skyarea time", warnings)},${start[0]},${start[1]},${start[2]},${end[0]},${end[1]},${end[2]},${EASING_TO_NATIVE[segment.leftEasing]},${EASING_TO_NATIVE[segment.rightEasing]},${timeUsToMs(segment.endUs - segment.startUs, "Skyarea length", warnings, 1)},${groupId})`,
         );
       });
     }
@@ -437,11 +466,20 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
     if (event.type === "tempo") {
       const beats = nativeRationalDecimal(event.beats);
       if (!beats.exact) warnings.push(`Tempo beats ${event.beats.numerator}/${event.beats.denominator} is not exactly representable as a native decimal; rounded to ${beats.text}`);
-      add(event.timeUs, `bpm(${timeUsToMs(event.timeUs)},${microToNativeDecimal(event.bpmMicro)},${beats.text})`);
+      add(
+        event.timeUs,
+        `bpm(${timeUsToMs(event.timeUs, "BPM time", warnings)},${microToNativeDecimal(event.bpmMicro)},${beats.text})`,
+      );
     } else if (event.type === "scroll-speed") {
-      add(event.timeUs, `track(${timeUsToMs(event.timeUs)},${microToNativeDecimal(event.multiplierMicro)})`);
+      add(
+        event.timeUs,
+        `track(${timeUsToMs(event.timeUs, "Track time", warnings)},${microToNativeDecimal(event.multiplierMicro)})`,
+      );
     } else {
-      warnings.push(`Lane visibility event ${event.id} is stored in the manifest editor extension and omitted from native chart text`);
+      add(
+        event.timeUs,
+        `lane(${timeUsToMs(event.timeUs, "Lane time", warnings)},${event.lane},${event.enabled ? 1 : 0})`,
+      );
     }
   }
 

@@ -48,6 +48,7 @@ export interface ChartReference {
 }
 
 export interface LaneVisibilityExtension {
+  /** Compatibility mirror for the native `lane(timeMs,lane,enabled)` command. */
   timeUs: number;
   lane: number;
   enabled: boolean;
@@ -56,7 +57,7 @@ export interface LaneVisibilityExtension {
 export interface ChartEditorExtensions {
   /** Native chart text has no audio/beat-zero offset field. */
   offsetUs: number;
-  /** Native grammar does not document lane visibility commands. */
+  /** Legacy manifest mirror retained for projects created before native lane support. */
   laneVisibility: LaneVisibilityExtension[];
 }
 
@@ -97,6 +98,7 @@ export interface ScrollSpeedEvent {
 export interface LaneVisibilityEvent {
   id: string;
   type: "lane-visibility";
+  /** Native `lane(start_time,lane_index,enabled)` event, also used for editor visibility. */
   timeUs: number;
   lane: number;
   enabled: boolean;

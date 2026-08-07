@@ -5,11 +5,11 @@
 - Tauri 2 / React 19 / TypeScript / Vite / PixiJS 8 desktop shell;
 - named desktop-project creation under a selected parent and manifest-file opening;
 - v2 project manifest plus native UTF-8 chart text at `<difficulty>.spc` beside the manifest;
-- native parser/exporter for chart, bpm, track, tap, hold, flick and skyarea;
+- native parser/exporter for chart, bpm, track, lane, tap, hold, flick and skyarea;
 - exact decimal `beats` Rational storage, microsecond time persistence, deterministic Field group IDs, and left/right Field boundary easing;
 - unknown and invalid native rows retained with warnings;
 - welcome-page `.spc/.txt` import that creates a new project after difficulty/level selection;
-- manifest editor extensions for offset and lane visibility, excluded from native text with save warnings;
+- manifest editor extension for offset; legacy lane-visibility mirrors remain compatible while native lane events are written to SPC;
 - browser `infalsus-portable-v2` envelope and atomic desktop text saves;
 - shared creator-resource archiving for audio and PNG/JPEG/WebP jackets, stored beside the manifest;
 - no old JSON chart migration and no `sam` container support;

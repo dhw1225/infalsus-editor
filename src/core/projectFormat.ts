@@ -50,6 +50,10 @@ function extensionForChart(chart: ChartV1) {
   };
 }
 
+function nativeLaneKey(timeUs: number, lane: number): string {
+  return `${Math.round(timeUs / 1_000)}:${lane}`;
+}
+
 /** Create the v2 manifest that accompanies native chart text. */
 export function manifestForBundle(bundle: ProjectBundleV1): ProjectManifestV2 {
   const charts = DIFFICULTIES
@@ -81,13 +85,18 @@ function chartWithManifestExtensions(
   chart.difficulty = difficulty;
   chart.level = level;
   chart.baseTiming.offsetUs = reference.editorExtensions?.offsetUs ?? 0;
+  const nativeLaneKeys = new Set(
+    chart.events
+      .filter((event): event is Extract<ChartV1["events"][number], { type: "lane-visibility" }> => event.type === "lane-visibility")
+      .map((event) => nativeLaneKey(event.timeUs, event.lane)),
+  );
   const laneEvents = (reference.editorExtensions?.laneVisibility ?? []).map((event) => ({
     id: createId(),
     type: "lane-visibility" as const,
     timeUs: event.timeUs,
     lane: event.lane,
     enabled: event.enabled,
-  }));
+  })).filter((event) => !nativeLaneKeys.has(nativeLaneKey(event.timeUs, event.lane)));
   chart.events = [...chart.events, ...laneEvents].sort((left, right) => left.timeUs - right.timeUs);
   return chart;
 }

@@ -44,7 +44,7 @@ project-folder/
 }
 ```
 
-`level` 是自由文本，可以为空。`editorExtensions.offsetUs` 和 `laneVisibility` 是原生文本没有表达能力的编辑器数据；它们留在 manifest，不写入 `.spc`。保存时会报告兼容性警告。
+`level` 是自由文本，可以为空。`editorExtensions.offsetUs` 仍是原生文本没有表达能力的编辑器数据；`laneVisibility` 保留为旧工程兼容镜像，原生 `lane(...)` 文本才是当前谱面事件来源。
 
 ## 原生谱面文本
 
@@ -54,6 +54,7 @@ project-folder/
 chart(170,4)
 bpm(1000,200,0.5)
 track(1200,1.25)
+lane(1300,2,0)
 tap(1500,1,3)
 hold(2000,2,1,600)
 flick(3000,16,32,8,4)
@@ -63,11 +64,12 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 参数约定：
 
 - `chart(bpm,beats)` 保存基础 BPM 和每小节的原生 `beats`；`bpm(timeMs,bpm,beats)` 保存同样的节拍字段。十进制 `beats` 会在 TypeScript 中按十进制 token 转成精确 Rational，例如 `0.5 = 1/2`；导出时若分母无法由有限十进制表示，会警告并输出有限精度近似。
-- 原生时间单位是毫秒。内部和 manifest 扩展使用安全整数微秒；导出保留到微秒对应的 3 位毫秒小数。
+- 原生时间和时长必须是整数毫秒。内部和 manifest 扩展使用安全整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并产生警告。
+- `lane(timeMs,laneIndex,enabled)` 的轨道索引为 `0–5`，`enabled` 为 `0` 或 `1`；状态从事件时间起持续到该轨道的下一条 lane 事件。
 - `tap(timeMs,width,key)` 的第二个参数是宽度，第三个是起始轨道/按键；`hold(timeMs,key,width,lengthMs)` 的顺序不同，长度仍是毫秒。
 - `flick` 的位置和宽度使用共同分母；方向码 `16` 映射为左，`4` 映射为右，其他码保留并警告。
-- `skyarea` 的 `shape_l` 和 `shape_r` 分别是左、右边界缓动，而不是中心和宽度缓动。`0/1/2` 分别为 linear/ease-out/ease-in。可选 group ID 用于连接 Field 分段。
-- 缺失 group ID 的 Field 分段按相邻时间连接；导出时会按稳定遍历顺序分配确定性的非负 group ID。
+- `skyarea` 必须包含第 11 个 `group_id` 参数；`shape_l` 和 `shape_r` 分别是左、右边界缓动，而不是中心和宽度缓动。`0/1/2` 分别为 linear/ease-out/ease-in。
+- 编辑器新建且没有原生 group ID 的 Field 分组，导出时会按稳定遍历顺序分配确定性的非负 group ID。
 
 已知、格式错误或无法表达的行不会静默丢失：原文放入 `chart.native.unknownLines`，重新导出时追加到文件末尾并报告警告。未知行并不保证游戏接受导出的文件。
 
@@ -76,7 +78,7 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 - 所有时间、持续时间、固定点 BPM、Track 倍率和 Rational 分子/分母均为安全整数；
 - `bpmMicro = BPM × 1,000,000`，`multiplierMicro = multiplier × 1,000,000`；
 - SKY 坐标仍以 `[0,1]` 中的 Rational 中心/宽度保存，但 Field 采样先求左、右边界，再分别使用两侧缓动，最后还原中心/宽度；
-- 轨道可见性事件和 offset 只属于编辑器扩展，不属于原生 `.spc`。
+- offset 只属于编辑器扩展；轨道可见性事件通过原生 `lane(...)` 保存，manifest 中的 `laneVisibility` 仅用于旧工程兼容。
 
 ## 浏览器便携工程
 

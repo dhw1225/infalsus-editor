@@ -3,6 +3,7 @@ import {
   createEmptyProject,
   exportNativeChart,
   parseNativeChart,
+  parseNativeProject,
   parsePortableProject,
   parseProjectBundle,
   serializePortableProject,
@@ -73,6 +74,7 @@ describe("native chart text", () => {
     "bpm(1000,200,3)",
     "bpm(1200,210,4)",
     "bpm(1400,220,7)",
+    "lane(1500,2,0)",
     "track(1600,1.25)",
   ].join("\n");
 
@@ -80,7 +82,18 @@ describe("native chart text", () => {
     const { chart, warnings } = parseNativeChart(synthetic);
     expect(warnings).toEqual([]);
     expect(chart.notes.map((note) => note.type)).toEqual(["tap", "hold", "flick", "field"]);
-    expect(chart.events.map((event) => event.type)).toEqual(["tempo", "tempo", "tempo", "scroll-speed"]);
+    expect(chart.events.map((event) => event.type)).toEqual([
+      "tempo",
+      "tempo",
+      "tempo",
+      "lane-visibility",
+      "scroll-speed",
+    ]);
+    expect(chart.events.find((event) => event.type === "lane-visibility")).toMatchObject({
+      timeUs: 1_500_000,
+      lane: 2,
+      enabled: false,
+    });
     expect(chart.notes[0]).toMatchObject({ laneStart: 3, laneSpan: 2 });
     expect(chart.baseTiming.beats).toEqual({ numerator: 1, denominator: 2 });
     expect(chart.events.filter((event) => event.type === "tempo").map((event) => event.beats)).toEqual([
@@ -103,6 +116,7 @@ describe("native chart text", () => {
     expect(exported.text).toContain("bpm(1000,200,3)");
     expect(exported.text).toContain("bpm(1200,210,4)");
     expect(exported.text).toContain("bpm(1400,220,7)");
+    expect(exported.text).toContain("lane(1500,2,0)");
     expect(exported.text).toContain("tap(100,2,3)");
 
     const second = parseNativeChart(exported.text).chart;
@@ -117,7 +131,7 @@ describe("native chart text", () => {
       "chart(170,4)",
       "unknown(1,2)",
       "tap(100,not-a-number,2)",
-      "lane(120,1,0)",
+      "lane(120,6,0)",
       "not a command",
     ].join("\n");
     const parsed = parseNativeChart(input);
@@ -125,7 +139,7 @@ describe("native chart text", () => {
     expect(parsed.chart.native?.unknownLines).toEqual([
       "unknown(1,2)",
       "tap(100,not-a-number,2)",
-      "lane(120,1,0)",
+      "lane(120,6,0)",
       "not a command",
     ]);
     const exported = exportNativeChart(parsed.chart);
@@ -133,10 +147,44 @@ describe("native chart text", () => {
     expect(exported.text).toContain("tap(100,not-a-number,2)");
     expect(exported.warnings).toContain("4 unknown or unsupported native lines were appended unchanged");
   });
+
+  it("keeps strict native time and Field group boundaries", () => {
+    const input = [
+      "chart(170,4)",
+      "tap(100.5,1,2)",
+      "lane(120,1,2)",
+      "skyarea(400,2,4,1,3,4,1,1,2,600)",
+    ].join("\n");
+    const parsed = parseNativeChart(input);
+
+    expect(parsed.warnings).toHaveLength(3);
+    expect(parsed.chart.notes).toHaveLength(0);
+    expect(parsed.chart.events).toHaveLength(0);
+    expect(parsed.chart.native?.unknownLines).toEqual([
+      "tap(100.5,1,2)",
+      "lane(120,1,2)",
+      "skyarea(400,2,4,1,3,4,1,1,2,600)",
+    ]);
+  });
+
+  it("rounds internal sub-millisecond times only at native export", () => {
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    chart.notes.push({ id: "sub-ms", type: "tap", timeUs: 100_500, laneStart: 2, laneSpan: 1 });
+    chart.events.push({ id: "lane-sub-ms", type: "lane-visibility", timeUs: 200_500, lane: 2, enabled: false });
+
+    const exported = exportNativeChart(chart);
+
+    expect(exported.text).toContain("tap(101,1,2)");
+    expect(exported.text).toContain("lane(201,2,0)");
+    expect(exported.warnings).toEqual(expect.arrayContaining([
+      expect.stringContaining("Tap time"),
+      expect.stringContaining("Lane time"),
+    ]));
+  });
 });
 
 describe("portable native project envelope", () => {
-  it("keeps offset and lane visibility in the manifest while excluding them from SPC", () => {
+  it("keeps offset in the manifest and writes lane visibility to SPC", () => {
     const project = createEmptyProject("minimal", "9", "Portable");
     const chart = project.charts.minimal!;
     project.manifest.assets.audio = "creator-audio.ogg";
@@ -145,12 +193,9 @@ describe("portable native project envelope", () => {
     chart.events.push({ id: "lane", type: "lane-visibility", timeUs: 500_000, lane: 2, enabled: false });
 
     const portable = serializePortableProject(project);
-    expect(portable.warnings).toEqual(expect.arrayContaining([
-      expect.stringContaining("offsetUs"),
-      expect.stringContaining("Lane visibility event lane"),
-    ]));
+    expect(portable.warnings).toEqual([expect.stringContaining("offsetUs")]);
     const envelope = JSON.parse(portable.text);
-    expect(envelope.charts.minimal).not.toContain("lane(");
+    expect(envelope.charts.minimal).toContain("lane(500,2,0)");
     expect(envelope.manifest.charts[0].editorExtensions).toEqual({
       offsetUs: 12_345,
       laneVisibility: [{ timeUs: 500_000, lane: 2, enabled: false }],
@@ -164,6 +209,24 @@ describe("portable native project envelope", () => {
       jacket: "creator-jacket.webp",
     });
     expect(reopened.charts.minimal?.baseTiming.offsetUs).toBe(12_345);
+    expect(reopened.charts.minimal?.events).toContainEqual({
+      id: expect.any(String),
+      type: "lane-visibility",
+      timeUs: 500_000,
+      lane: 2,
+      enabled: false,
+    });
+    expect(reopened.charts.minimal?.events.filter((event) => event.type === "lane-visibility")).toHaveLength(1);
+  });
+
+  it("loads legacy manifest lane mirrors when native text has no lane rows", () => {
+    const project = createEmptyProject("minimal", "9", "Legacy");
+    project.manifest.charts[0].editorExtensions!.laneVisibility = [
+      { timeUs: 500_000, lane: 2, enabled: false },
+    ];
+
+    const reopened = parseNativeProject(project.manifest, { minimal: "chart(170,4)" }).bundle;
+
     expect(reopened.charts.minimal?.events).toContainEqual({
       id: expect.any(String),
       type: "lane-visibility",

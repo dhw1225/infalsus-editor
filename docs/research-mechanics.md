@@ -18,7 +18,7 @@ The game directory was inspected read-only. No game files are stored in this rep
 | Native `skyarea` shape_l/shape_r represent left/right boundary easing | Community corroborated; runtime meaning unverified | `grammar.txt` names both shapes and the sample contains asymmetric pairs; editor interpolation follows this mapping |
 | The installed Demo contains hashed `sam` files but no plaintext chart fixture was found | Locally confirmed | Read-only directory inspection; no container was copied or unpacked |
 | Six ground lanes; side lanes are 0 and 5 | Locally confirmed | Parser plane mapping and six keyboard input slots |
-| Visual lane enable/disable marker prefabs exist, but no corresponding public native SPC command has been identified | Locally confirmed metadata; native compatibility unsupported | Read-only `Track` field metadata exposes `visualLaneEnableMarkerPrefab` / `visualLaneDisableMarkerPrefab`; the community grammar and current native text mapping contain no lane command |
+| Native `lane(start_time,lane_index,enabled)` rows control per-lane visibility; editor placement remains allowed in OFF spans | Community corroborated; editor behavior chosen for authoring | The supplied community format summary defines the row and its 0/1 state; the editor maps it to `LaneVisibilityEvent` and preserves the visual-only authoring behavior |
 | Tap/Hold use start lane plus span, not an end-lane index | Locally confirmed | Parser and logical lane range calculation |
 | Any covered key sustains a spanning Hold | Locally confirmed + community corroborated | Input loop ORs covered lanes; community gameplay guide |
 | Hold may be re-pressed and has no release judgement | Community corroborated | Community gameplay guide |

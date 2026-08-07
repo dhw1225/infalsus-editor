@@ -23,7 +23,7 @@ function orderedLaneEvents(
     .sort((left, right) => left.event.timeUs - right.event.timeUs || left.index - right.index);
 }
 
-/** Lanes are visible before their first editor-extension event. */
+/** Lanes are visible before their first native lane event. */
 export function laneVisibleAt(
   events: readonly ControlEvent[],
   lane: number,
