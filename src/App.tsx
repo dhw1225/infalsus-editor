@@ -554,7 +554,6 @@ export default function App() {
     );
   }
 
-  const beat = timing.beatAt(store.currentTimeUs);
   return (
     <>
       <div className="app-shell">
@@ -592,7 +591,7 @@ export default function App() {
               <span className="status-dot" />
               <span>{store.statusMessage}</span>
               <span className="status-spacer" />
-              <span>Beat {formatBeatPosition(beat)}</span>
+              <span>Beat {formatBeatPosition(timing, store.currentTimeUs)}</span>
               <span>{chart.notes.length} notes</span>
               <span>{chart.events.length} events</span>
             </footer>

@@ -276,14 +276,23 @@ test("normalizes native-millisecond duration displays without rewriting untouche
 
   const beats = page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input");
   const milliseconds = page.locator(".inspector-panel .field-row").filter({ hasText: "持续时间 (ms)" }).locator("input");
-  await milliseconds.fill("571");
+  await milliseconds.fill("570");
   await milliseconds.press("Tab");
-  await expect(milliseconds).toHaveValue("571");
+  await expect(milliseconds).toHaveValue("570");
+  await expect(beats).toHaveValue("1");
+
+  await milliseconds.fill("568");
+  await milliseconds.press("Tab");
+  await expect(milliseconds).toHaveValue("568");
+  await expect(beats).not.toHaveValue("1");
+
+  await milliseconds.fill("570");
+  await milliseconds.press("Tab");
   await expect(beats).toHaveValue("1");
 
   await beats.click();
   await page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input").click();
-  await expect(milliseconds).toHaveValue("571");
+  await expect(milliseconds).toHaveValue("570");
 });
 
 test("validates transport controls and previews visual lane events", async ({ page }) => {

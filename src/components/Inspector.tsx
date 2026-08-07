@@ -3,6 +3,7 @@ import {
   rationalFromFloat,
   rationalToNumber,
   formatBeatCount,
+  formatBeatDuration,
   microsecondsToMilliseconds,
   millisecondsToMicroseconds,
   parseBeatCount,
@@ -183,7 +184,7 @@ function DurationFields({
   return (
     <>
       <BeatCountField
-        value={formatBeatCount(timing.beatsBetween(startUs, endUs))}
+        value={formatBeatDuration(timing, startUs, endUs)}
         onCommit={(beats) => onDurationUsChange(timing.durationUsForBeats(startUs, beats))}
       />
       <PositiveNumberField

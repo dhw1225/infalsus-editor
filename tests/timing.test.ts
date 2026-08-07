@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createEmptyChart,
   formatBeatCount,
+  formatBeatDuration,
   formatBeatPosition,
   formatMilliseconds,
   microsecondsToMilliseconds,
@@ -83,9 +84,49 @@ describe("TimingMap", () => {
     expect(formatBeatCount(0.250_000_1)).toBe("1/4");
     expect(formatBeatCount(0.999_25)).toBe("1");
     expect(formatBeatCount(0.998)).toBe("0.998");
-    expect(formatBeatPosition(0.999_25)).toBe("1");
-    expect(formatBeatPosition(0.625)).toBe("0.625");
     expect(() => parseBeatCount("1/0")).toThrow(/positive fraction/);
+  });
+
+  it("snaps time-derived beat displays by millisecond distance", () => {
+    const timing105 = new TimingMap(createEmptyChart("minimal", 105));
+
+    expect(formatBeatDuration(timing105, 0, 570_000)).toBe("1");
+    expect(formatBeatPosition(timing105, 570_000)).toBe("1");
+
+    const timing60 = new TimingMap(createEmptyChart("minimal", 60));
+    expect(formatBeatDuration(timing60, 0, 998_000)).toBe("1");
+    expect(formatBeatDuration(timing60, 0, 997_999)).toBe("0.997999");
+    expect(formatBeatDuration(timing60, 0, 997_396)).toBe("0.997396");
+    expect(formatBeatPosition(timing60, 998_000)).toBe("1");
+    expect(formatBeatPosition(timing60, 997_999)).toBe("0.998");
+    expect(formatBeatPosition(timing60, 625_000)).toBe("5/8");
+    expect(formatBeatPosition(timing60, 333_333)).toBe("1/3");
+    expect(formatBeatPosition(timing60, -1_000_000)).toBe("-1");
+  });
+
+  it("uses a 1 ms snap window for BPM at or above 300", () => {
+    const normal = new TimingMap(createEmptyChart("minimal", 299.999));
+    const high = new TimingMap(createEmptyChart("minimal", 300));
+
+    expect(normal.beatSnapToleranceUs(0)).toBe(2_000);
+    expect(high.beatSnapToleranceUs(0)).toBe(1_000);
+    expect(formatBeatDuration(high, 0, 200_500)).toBe("1");
+  });
+
+  it("uses the highest BPM across a duration when choosing the snap window", () => {
+    const chart = createEmptyChart("minimal", 105);
+    chart.events.push({
+      id: "fast-tempo",
+      type: "tempo",
+      timeUs: 500_000,
+      bpmMicro: 300_000_000,
+      beats: { numerator: 4, denominator: 1 },
+    });
+    const timing = new TimingMap(chart);
+    const oneBeatDurationUs = timing.durationUsForBeats(0, 1);
+
+    expect(timing.beatSnapToleranceUs(0, oneBeatDurationUs)).toBe(1_000);
+    expect(formatBeatDuration(timing, 0, oneBeatDurationUs - 500)).toBe("1");
   });
 
   it("rounds user-facing time to integer milliseconds without changing the microsecond model", () => {

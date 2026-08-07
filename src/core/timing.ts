@@ -4,6 +4,9 @@ import type { BaseTiming, ChartV1, Rational, TempoEvent } from "./types";
 const MINUTE_US_TIMES_BPM_SCALE = 60_000_000_000_000;
 const MUSICAL_DENOMINATORS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 48, 64, 96, 192];
 const BEAT_DISPLAY_TOLERANCE = 0.001;
+const BEAT_SNAP_TOLERANCE_US = 2_000;
+const HIGH_BPM_BEAT_SNAP_TOLERANCE_US = 1_000;
+const HIGH_BPM_THRESHOLD_MICRO = 300_000_000;
 
 export const MICROSECONDS_PER_MILLISECOND = 1_000;
 
@@ -74,12 +77,72 @@ export function formatBeatCount(beatCount: number): string {
   return String(Number(beatCount.toFixed(6)));
 }
 
-export function formatBeatPosition(beatCount: number): string {
-  if (!Number.isFinite(beatCount)) return "0";
-  const rounded = Math.round(beatCount);
-  return Math.abs(beatCount - rounded) <= BEAT_DISPLAY_TOLERANCE
-    ? String(rounded)
-    : beatCount.toFixed(3);
+interface MusicalBeatCandidate {
+  beat: Rational;
+  value: number;
+}
+
+interface TimedBeatCandidate extends MusicalBeatCandidate {
+  timeErrorUs: number;
+  beatError: number;
+}
+
+function musicalBeatCandidates(
+  beatCount: number,
+  positiveOnly: boolean,
+  denominators: readonly number[] = MUSICAL_DENOMINATORS,
+): MusicalBeatCandidate[] {
+  if (!Number.isFinite(beatCount)) return [];
+  const seen = new Set<string>();
+  const candidates: MusicalBeatCandidate[] = [];
+  for (const denominator of denominators) {
+    const numerator = Math.round(beatCount * denominator);
+    if (!Number.isSafeInteger(numerator)) continue;
+    const beat = rational(numerator, denominator);
+    if (positiveOnly && beat.numerator <= 0) continue;
+    const key = `${beat.numerator}/${beat.denominator}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    candidates.push({ beat, value: rationalToNumber(beat) });
+  }
+  return candidates;
+}
+
+function closestTimedBeat(
+  beatCount: number,
+  actualTimeUs: number,
+  toleranceUs: number,
+  positiveOnly: boolean,
+  candidateTimeUs: (beat: number) => number,
+  denominators: readonly number[] = MUSICAL_DENOMINATORS,
+): TimedBeatCandidate | undefined {
+  let best: TimedBeatCandidate | undefined;
+  for (const candidate of musicalBeatCandidates(beatCount, positiveOnly, denominators)) {
+    const idealTimeUs = candidateTimeUs(candidate.value);
+    if (!Number.isFinite(idealTimeUs)) continue;
+    const timeErrorUs = Math.abs(idealTimeUs - actualTimeUs);
+    if (timeErrorUs > toleranceUs) continue;
+    const timedCandidate: TimedBeatCandidate = {
+      ...candidate,
+      timeErrorUs,
+      beatError: Math.abs(candidate.value - beatCount),
+    };
+    if (!best
+      || timedCandidate.timeErrorUs < best.timeErrorUs
+      || (timedCandidate.timeErrorUs === best.timeErrorUs
+        && (timedCandidate.beatError < best.beatError
+          || (timedCandidate.beatError === best.beatError
+            && timedCandidate.beat.denominator < best.beat.denominator)))) {
+      best = timedCandidate;
+    }
+  }
+  return best;
+}
+
+function formatMusicalBeat(beat: Rational): string {
+  return beat.denominator === 1
+    ? String(beat.numerator)
+    : `${beat.numerator}/${beat.denominator}`;
 }
 
 export interface GridLine {
@@ -111,6 +174,25 @@ export class TimingMap {
       bpm = event.bpmMicro;
     }
     return bpm;
+  }
+
+  private maxBpmMicroBetween(startUs: number, endUs: number): number {
+    if (!Number.isFinite(startUs) || !Number.isFinite(endUs)) return this.base.bpmMicro;
+    const lower = Math.min(startUs, endUs);
+    const upper = Math.max(startUs, endUs);
+    let maxBpmMicro = this.bpmMicroAt(lower);
+    for (const event of this.tempoEvents) {
+      if (event.timeUs <= lower) continue;
+      if (event.timeUs >= upper) break;
+      maxBpmMicro = Math.max(maxBpmMicro, event.bpmMicro);
+    }
+    return maxBpmMicro;
+  }
+
+  beatSnapToleranceUs(startUs: number, endUs = startUs): number {
+    return this.maxBpmMicroBetween(startUs, endUs) >= HIGH_BPM_THRESHOLD_MICRO
+      ? HIGH_BPM_BEAT_SNAP_TOLERANCE_US
+      : BEAT_SNAP_TOLERANCE_US;
   }
 
   barBeatsAt(timeUs: number): Rational {
@@ -240,6 +322,35 @@ export class TimingMap {
     }
     return lines;
   }
+}
+
+export function formatBeatDuration(timing: TimingMap, startUs: number, endUs: number): string {
+  const beatCount = timing.beatsBetween(startUs, endUs);
+  if (!Number.isFinite(beatCount) || beatCount <= 0) return "0";
+  const candidate = closestTimedBeat(
+    beatCount,
+    endUs - startUs,
+    timing.beatSnapToleranceUs(startUs, endUs),
+    true,
+    (beat) => timing.durationUsForBeats(startUs, beat),
+  );
+  return candidate
+    ? formatMusicalBeat(candidate.beat)
+    : String(Number(beatCount.toFixed(6)));
+}
+
+export function formatBeatPosition(timing: TimingMap, timeUs: number): string {
+  if (!Number.isFinite(timeUs)) return "0";
+  const beatCount = timing.beatAt(timeUs);
+  if (!Number.isFinite(beatCount)) return "0";
+  const candidate = closestTimedBeat(
+    beatCount,
+    timeUs,
+    timing.beatSnapToleranceUs(timeUs),
+    false,
+    (beat) => timing.timeAtBeat(beat),
+  );
+  return candidate ? formatMusicalBeat(candidate.beat) : beatCount.toFixed(3);
 }
 
 export function bpmMicroToNumber(bpmMicro: number): number {
