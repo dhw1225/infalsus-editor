@@ -78,6 +78,7 @@ interface EditorState {
   clipboard?: EditorClipboard;
   snapSubdivision: number;
   snapEnabled: boolean;
+  showGrid: boolean;
   currentTimeUs: number;
   playbackRate: number;
   trackSpeed: number;
@@ -109,6 +110,7 @@ interface EditorState {
   setActiveFieldSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
+  setShowGrid: (showGrid: boolean) => void;
   setCurrentTimeUs: (timeUs: number) => void;
   setPlaybackRate: (rate: number) => void;
   setTrackSpeed: (speed: number) => void;
@@ -227,6 +229,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   noteEditGesture: undefined,
   snapSubdivision: 4,
   snapEnabled: true,
+  showGrid: true,
   currentTimeUs: 0,
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
@@ -412,6 +415,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
+  setShowGrid: (showGrid) => set({ showGrid }),
   setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
   setPlaybackRate: (playbackRate) => set((state) => {
     const normalized = normalizePlaybackRate(playbackRate);

@@ -4,6 +4,46 @@ import type { Easing, FieldPoint, FieldSegment } from "./types";
 export const FIELD_BOUNDARY_TOLERANCE = 0.02;
 export const FIELD_SAFE_DURATION_US = 300_000;
 export const FIELD_FORCED_MISS_US = 500_000;
+const FIELD_JOIN_EPSILON = 1e-6;
+
+export interface FieldBoundarySpan {
+  left: number;
+  right: number;
+}
+
+/**
+ * Returns the parts that belong to exactly one of two Field endpoint spans.
+ * Shared area at a segment join can therefore be filled continuously while
+ * separated endpoint pieces retain their visible boundary line.
+ */
+export function fieldJoinSpans(
+  previous: FieldBoundarySpan,
+  next: FieldBoundarySpan,
+): FieldBoundarySpan[] {
+  const previousLeft = Math.min(previous.left, previous.right);
+  const previousRight = Math.max(previous.left, previous.right);
+  const nextLeft = Math.min(next.left, next.right);
+  const nextRight = Math.max(next.left, next.right);
+  const points = [...new Set([previousLeft, previousRight, nextLeft, nextRight])]
+    .sort((left, right) => left - right);
+  const spans: FieldBoundarySpan[] = [];
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    const left = points[index];
+    const right = points[index + 1];
+    if (right - left <= FIELD_JOIN_EPSILON) continue;
+    const middle = (left + right) / 2;
+    const inPrevious = middle > previousLeft && middle < previousRight;
+    const inNext = middle > nextLeft && middle < nextRight;
+    if (inPrevious === inNext) continue;
+    const previousSpan = spans.at(-1);
+    if (previousSpan && Math.abs(previousSpan.right - left) <= FIELD_JOIN_EPSILON) {
+      previousSpan.right = right;
+    } else {
+      spans.push({ left, right });
+    }
+  }
+  return spans;
+}
 
 export function applyEasing(easing: Easing, progress: number): number {
   const t = Math.min(1, Math.max(0, progress));

@@ -729,3 +729,70 @@ test("imports a jacket filename without embedding image bytes in portable projec
   });
   await expect(page.getByRole("alertdialog")).toContainText("PNG、JPEG 或 WebP");
 });
+
+test("highlights selected surfaces and keeps adjacent ground edges visible", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Surface Highlight Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByLabel("吸附").uncheck();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
+  const singleGround = groundLaneCoordinatePoint(layout, 1.5, 0.42);
+  const adjacentGround = groundLaneCoordinatePoint(layout, 2.5, 0.42);
+  const skyNote = skyPoint(layout, 0.5, 0.42);
+
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: singleGround });
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
+
+  await page.getByText("Hold", { exact: true }).click();
+  await viewport.click({ position: adjacentGround });
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
+  const span = page.getByText("跨度", { exact: true }).locator("..").locator("input");
+  await span.fill("2");
+  await expect(span).toHaveValue("2");
+
+  await page.getByText("左 Flick", { exact: true }).click();
+  await viewport.click({ position: skyNote });
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
+
+  await viewport.focus();
+  await page.keyboard.press("v");
+  await viewport.click({ position: singleGround });
+  await page.keyboard.down("Control");
+  await viewport.click({ position: skyNote });
+  await page.keyboard.up("Control");
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground,sky");
+  await page.screenshot({ path: "test-results/selection-surfaces-ground-edges.png", fullPage: true });
+
+  await page.getByText("BPM", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 4.5, 0.62) });
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "");
+});
+
+test("toggles the subdivision grid without hiding the track", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Grid Toggle Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  const gridToggle = page.getByRole("button", { name: "显示网格" });
+  await expect(gridToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(viewport).toHaveAttribute("data-grid-visible", "true");
+
+  await gridToggle.click();
+  await expect(gridToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(viewport).toHaveAttribute("data-grid-visible", "false");
+  await expect(viewport.locator("canvas")).toBeVisible();
+
+  await gridToggle.click();
+  await expect(gridToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(viewport).toHaveAttribute("data-grid-visible", "true");
+});

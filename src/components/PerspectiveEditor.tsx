@@ -14,6 +14,7 @@ import {
   createFlickVisualShape,
   depthAtY,
   disabledLaneIntervals,
+  fieldJoinSpans,
   formatMilliseconds,
   fieldBoundsAt,
   groundBoundaryPoint,
@@ -70,12 +71,17 @@ const THEME = {
   tempo: 0xff668e,
   scroll: 0xffa55e,
   laneEvent: 0x84e0ff,
+  surfaceGround: 0x2b9dcc,
+  surfaceGroundEdge: 0x73dfff,
+  surfaceSky: 0x8874df,
+  surfaceSkyEdge: 0xd1c4ff,
   selected: 0xffffff,
   hovered: 0x91efff,
 } as const;
 
 interface EditorLayers {
   track: Container;
+  surfaceHighlight: Container;
   grid: Container;
   bodies: Container;
   field: Container;
@@ -267,6 +273,7 @@ export function PerspectiveEditor({
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
+  const showGrid = useEditorStore((state) => state.showGrid);
   const playing = useEditorStore((state) => state.playing);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
@@ -304,6 +311,7 @@ export function PerspectiveEditor({
           }
           const layers: EditorLayers = {
             track: new Container(),
+            surfaceHighlight: new Container(),
             grid: new Container(),
             bodies: new Container(),
             field: new Container(),
@@ -314,6 +322,7 @@ export function PerspectiveEditor({
           };
           app.stage.addChild(
             layers.track,
+            layers.surfaceHighlight,
             layers.grid,
             layers.bodies,
             layers.field,
@@ -609,6 +618,7 @@ export function PerspectiveEditor({
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
+    clearLayer(layers.surfaceHighlight);
     clearLayer(layers.grid);
     clearLayer(layers.events);
     clearLayer(layers.overlay);
@@ -616,6 +626,63 @@ export function PerspectiveEditor({
     const height = app.screen.height;
     const layout = createPerspectiveLayout(width, height);
     const selected = new Set(selectedIds);
+    const selectedGround = chart.notes.some((note) => (
+      selected.has(note.id) && (note.type === "tap" || note.type === "hold")
+    ));
+    const selectedSky = chart.notes.some((note) => (
+      selected.has(note.id) && (note.type === "flick" || note.type === "field")
+    ));
+    const addSurfaceHighlight = (
+      polygon: PerspectivePoint[],
+      fillColor: number,
+      fillAlpha: number,
+      edgeColor: number,
+      edgeAlpha: number,
+    ) => {
+      const highlight = new Graphics()
+        .poly(flatten(polygon))
+        .fill({ color: fillColor, alpha: fillAlpha })
+        .stroke({ color: edgeColor, alpha: edgeAlpha, width: 1 });
+      highlight.eventMode = "none";
+      layers.surfaceHighlight.addChild(highlight);
+    };
+    if (selectedGround) {
+      addSurfaceHighlight(
+        groundRibbon(layout, 0, 1, 0, 1),
+        THEME.surfaceGround,
+        0.15,
+        THEME.leftEdge,
+        0.36,
+      );
+      addSurfaceHighlight(
+        groundRibbon(layout, 1, 4, 0, 1),
+        THEME.surfaceGround,
+        0.195,
+        THEME.surfaceGroundEdge,
+        0.42,
+      );
+      addSurfaceHighlight(
+        groundRibbon(layout, 5, 1, 0, 1),
+        THEME.surfaceGround,
+        0.15,
+        THEME.rightEdge,
+        0.36,
+      );
+    }
+    if (selectedSky) {
+      addSurfaceHighlight(
+        [
+          skyPoint(layout, 0, 0),
+          skyPoint(layout, 1, 0),
+          skyPoint(layout, 1, 1),
+          skyPoint(layout, 0, 1),
+        ],
+        THEME.surfaceSky,
+        0.225,
+        THEME.surfaceSkyEdge,
+        0.48,
+      );
+    }
     const visibleKeys = new Set<string>();
     const selectableShapes = new Map<string, PerspectivePoint[][]>();
     const registerSelectionShape = (id: string, polygon: PerspectivePoint[]) => {
@@ -823,29 +890,31 @@ export function PerspectiveEditor({
     }
     layers.grid.addChild(hiddenLanes);
 
-    const minorGrid = new Graphics();
-    const beatGrid = new Graphics();
-    const measureGrid = new Graphics();
-    for (const gridLine of timing.gridLines(currentTimeUs, visibleEndUs, snapSubdivision)) {
-      const depth = depthFor(gridLine.timeUs);
-      if (!inView(depth)) continue;
-      const target = gridLine.major
-        ? measureGrid
-        : Number.isInteger(gridLine.beat) ? beatGrid : minorGrid;
-      const groundPoints = Array.from({ length: 7 }, (_, index) => groundBoundaryPoint(layout, index, depth));
-      line(target, groundPoints);
-      line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
-      if (gridLine.major) {
-        const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
-        const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
-        const marker = groundBoundaryPoint(layout, 0, depth);
-        addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 9, THEME.measure);
+    if (showGrid) {
+      const minorGrid = new Graphics();
+      const beatGrid = new Graphics();
+      const measureGrid = new Graphics();
+      for (const gridLine of timing.gridLines(currentTimeUs, visibleEndUs, snapSubdivision)) {
+        const depth = depthFor(gridLine.timeUs);
+        if (!inView(depth)) continue;
+        const target = gridLine.major
+          ? measureGrid
+          : Number.isInteger(gridLine.beat) ? beatGrid : minorGrid;
+        const groundPoints = Array.from({ length: 7 }, (_, index) => groundBoundaryPoint(layout, index, depth));
+        line(target, groundPoints);
+        line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
+        if (gridLine.major) {
+          const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
+          const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
+          const marker = groundBoundaryPoint(layout, 0, depth);
+          addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 9, THEME.measure);
+        }
       }
+      minorGrid.stroke({ color: THEME.subdivision, alpha: 0.42, width: 1 });
+      beatGrid.stroke({ color: THEME.beat, alpha: 0.68, width: 1.2 });
+      measureGrid.stroke({ color: THEME.measure, alpha: 0.88, width: 1.8 });
+      layers.grid.addChild(minorGrid, beatGrid, measureGrid);
     }
-    minorGrid.stroke({ color: THEME.subdivision, alpha: 0.42, width: 1 });
-    beatGrid.stroke({ color: THEME.beat, alpha: 0.68, width: 1.2 });
-    measureGrid.stroke({ color: THEME.measure, alpha: 0.88, width: 1.8 });
-    layers.grid.addChild(minorGrid, beatGrid, measureGrid);
 
     const renderGroundHead = (note: Extract<NoteV1, { type: "tap" | "hold" }>) => {
       const depth = depthFor(note.timeUs);
@@ -907,6 +976,37 @@ export function PerspectiveEditor({
       }
     };
 
+    const drawFieldEndpoint = (
+      graphic: Graphics,
+      left: PerspectivePoint,
+      right: PerspectivePoint,
+    ) => {
+      line(graphic, [left, right])
+        .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
+    };
+
+    const drawFieldJoin = (
+      graphic: Graphics,
+      previous: Extract<NoteV1, { type: "field" }>['segments'][number],
+      next: Extract<NoteV1, { type: "field" }>['segments'][number],
+      timeUs: number,
+    ) => {
+      const depth = depthFor(timeUs);
+      if (!inView(depth)) return;
+      const previousBounds = fieldBoundsAt(previous, timeUs);
+      const nextBounds = fieldBoundsAt(next, timeUs);
+      for (const span of fieldJoinSpans(previousBounds, nextBounds)) {
+        const left = Math.max(0, Math.min(1, span.left));
+        const right = Math.max(0, Math.min(1, span.right));
+        if (right - left <= 1e-6) continue;
+        drawFieldEndpoint(
+          graphic,
+          skyPoint(layout, left, depth),
+          skyPoint(layout, right, depth),
+        );
+      }
+    };
+
     for (const note of chart.notes) {
       if (note.type === "hold") {
         const bodyStartUs = Math.max(currentTimeUs, note.timeUs);
@@ -945,7 +1045,7 @@ export function PerspectiveEditor({
       } else if (note.type === "flick") {
         renderFlick(note);
       } else {
-        for (const segment of note.segments) {
+        for (const [segmentIndex, segment] of note.segments.entries()) {
           const startUs = Math.max(currentTimeUs, segment.startUs);
           const endUs = Math.min(visibleEndUs, segment.endUs);
           if (endUs <= startUs) continue;
@@ -975,10 +1075,20 @@ export function PerspectiveEditor({
           node.body.poly(flatten(polygon)).fill({ color: THEME.field, alpha: 0.38 });
           line(node.detail, leftPoints).stroke({ color: THEME.fieldEdge, alpha: 0.94, width: 2.2 });
           line(node.detail, rightPoints).stroke({ color: THEME.fieldEdge, alpha: 0.94, width: 2.2 });
-          line(node.detail, [leftPoints[0], rightPoints[0]])
-            .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
-          line(node.detail, [leftPoints.at(-1)!, rightPoints.at(-1)!])
-            .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
+          const previous = note.segments[segmentIndex - 1];
+          const next = note.segments[segmentIndex + 1];
+          const clippedStart = startUs > segment.startUs;
+          const clippedEnd = endUs < segment.endUs;
+          const connectedToPrevious = previous?.endUs === segment.startUs;
+          const connectedToNext = next?.startUs === segment.endUs;
+          if (clippedStart || !connectedToPrevious) {
+            drawFieldEndpoint(node.detail, leftPoints[0], rightPoints[0]);
+          } else if (previous) {
+            drawFieldJoin(node.detail, previous, segment, segment.startUs);
+          }
+          if (clippedEnd || !connectedToNext) {
+            drawFieldEndpoint(node.detail, leftPoints.at(-1)!, rightPoints.at(-1)!);
+          }
           node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
           bindNoteInteraction(node, note, "FIELD", segment.id);
           decorateSelection(node, polygon);
@@ -1315,6 +1425,11 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-disabled-lane-intervals", String(hiddenLaneIntervals.length));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
+    hostRef.current?.setAttribute("data-grid-visible", String(showGrid));
+    hostRef.current?.setAttribute(
+      "data-highlighted-layers",
+      [selectedGround ? "ground" : "", selectedSky ? "sky" : ""].filter(Boolean).join(","),
+    );
   }, [
     activeFieldSegmentId,
     chart,
@@ -1323,6 +1438,7 @@ export function PerspectiveEditor({
     onSelectionIntent,
     playing,
     rendererReady,
+    showGrid,
     selectedIds,
     sizeVersion,
     snapEnabled,

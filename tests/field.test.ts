@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyEasing,
   FIELD_BOUNDARY_TOLERANCE,
+  fieldJoinSpans,
   fieldBoundsAt,
   fieldPointAt,
   initialFieldSafetyState,
@@ -40,6 +41,15 @@ describe("Field interpolation and safety", () => {
     const tolerant = fieldBoundsAt(segment, 0, true);
     expect(strict.left - tolerant.left).toBeCloseTo(FIELD_BOUNDARY_TOLERANCE);
     expect(tolerant.right - strict.right).toBeCloseTo(FIELD_BOUNDARY_TOLERANCE);
+  });
+
+  it("keeps overlapping Field join areas seamless and exposes separated spans", () => {
+    expect(fieldJoinSpans({ left: 0.2, right: 0.5 }, { left: 0.3, right: 0.7 }))
+      .toEqual([{ left: 0.2, right: 0.3 }, { left: 0.5, right: 0.7 }]);
+    expect(fieldJoinSpans({ left: 0.2, right: 0.5 }, { left: 0.2, right: 0.5 }))
+      .toEqual([]);
+    expect(fieldJoinSpans({ left: 0.2, right: 0.4 }, { left: 0.6, right: 0.8 }))
+      .toEqual([{ left: 0.2, right: 0.4 }, { left: 0.6, right: 0.8 }]);
   });
 
   it("breaks after 150 ms continuously outside and enforces a 500 ms miss period", () => {
