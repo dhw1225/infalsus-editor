@@ -4,6 +4,7 @@ import { useEditorStore } from "../store/editorStore";
 
 const TOOLS: Array<{ tool: Tool; glyph: string; shortcut: string }> = [
   { tool: "select", glyph: "⌁", shortcut: "V" },
+  { tool: "time-range", glyph: "⇥", shortcut: "R" },
   { tool: "tap", glyph: "◆", shortcut: "1" },
   { tool: "hold", glyph: "▮", shortcut: "2" },
   { tool: "flick-left", glyph: "←", shortcut: "3" },
@@ -36,4 +37,3 @@ export function ToolPalette() {
     </aside>
   );
 }
-

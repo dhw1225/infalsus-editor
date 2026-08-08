@@ -353,6 +353,74 @@ function EventInspector({ event }: { event: ControlEvent }) {
   );
 }
 
+function TimeRangeSelectionPanel() {
+  const startUs = useEditorStore((state) => state.timeRangeStartUs);
+  const endUs = useEditorStore((state) => state.timeRangeEndUs);
+  const phase = useEditorStore((state) => state.timeRangePhase);
+  const selectedCount = useEditorStore((state) => state.selectedIds.length);
+  const applyTimeRangeSelection = useEditorStore((state) => state.applyTimeRangeSelection);
+  const clearTimeRangeSelection = useEditorStore((state) => state.clearTimeRangeSelection);
+  const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
+  const [startDraft, setStartDraft] = useState("");
+  const [endDraft, setEndDraft] = useState("");
+
+  useEffect(() => {
+    setStartDraft(startUs === undefined ? "" : String(microsecondsToMilliseconds(startUs)));
+  }, [startUs]);
+
+  useEffect(() => {
+    setEndDraft(endUs === undefined ? "" : String(microsecondsToMilliseconds(endUs)));
+  }, [endUs]);
+
+  const apply = () => {
+    const startMs = Number(startDraft);
+    const endMs = Number(endDraft);
+    if (!startDraft.trim() || !endDraft.trim() || !Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      setStatusMessage("请输入有效的范围起点和终点");
+      return;
+    }
+    applyTimeRangeSelection(
+      millisecondsToMicroseconds(startMs),
+      millisecondsToMicroseconds(endMs),
+    );
+  };
+
+  return (
+    <div className="time-range-panel">
+      <div className="subsection-heading time-range-heading"><span>时间范围选择</span><span>{selectedCount} 个对象</span></div>
+      <p className="time-range-hint">
+        {phase === "end" ? "请点击画布设置终点" : "可点击画布，或在下方输入完整范围"}
+      </p>
+      <label className="field-row">
+        <span>起点 (ms)</span>
+        <input
+          aria-label="范围起点 (ms)"
+          type="number"
+          step="1"
+          value={startDraft}
+          onChange={(event) => setStartDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") apply(); }}
+        />
+      </label>
+      <label className="field-row">
+        <span>终点 (ms)</span>
+        <input
+          aria-label="范围终点 (ms)"
+          type="number"
+          step="1"
+          value={endDraft}
+          onChange={(event) => setEndDraft(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") apply(); }}
+        />
+      </label>
+      <div className="time-range-actions">
+        <button type="button" onClick={apply}>应用范围</button>
+        <button type="button" onClick={clearTimeRangeSelection}>清除范围</button>
+      </div>
+    </div>
+  );
+}
+
 export function Inspector() {
   const bundle = useEditorStore((state) => state.bundle);
   const difficulty = useEditorStore((state) => state.activeDifficulty);
@@ -364,6 +432,7 @@ export function Inspector() {
   const cutSelected = useEditorStore((state) => state.cutSelected);
   const deleteSelected = useEditorStore((state) => state.deleteSelected);
   const playing = useEditorStore((state) => state.playing);
+  const tool = useEditorStore((state) => state.tool);
   if (!bundle || !difficulty) return null;
   const chart = activeChart({ bundle, activeDifficulty: difficulty });
   if (!chart) return null;
@@ -379,6 +448,7 @@ export function Inspector() {
   return (
     <aside className="inspector-panel">
       <div className="panel-kicker">INSPECTOR</div>
+      {tool === "time-range" && <TimeRangeSelectionPanel />}
       {selectedIds.length > 0 && (
         <div className="selection-actions">
           <button type="button" onClick={copySelected} title="Ctrl+C">复制</button>

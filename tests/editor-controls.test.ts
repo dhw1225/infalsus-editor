@@ -3,6 +3,7 @@ import {
   disabledLaneIntervals,
   laneVisibleAt,
   normalizePlaybackRate,
+  objectIdsInTimeRange,
   parsePlaybackRateInput,
   selectionHorizontalMode,
   snapSubdivisionLabel,
@@ -55,6 +56,49 @@ describe("editor control normalization", () => {
     expect(selectionHorizontalMode([flick], [])).toBe("sky");
     expect(selectionHorizontalMode([tap, flick], [])).toBe("none");
     expect(selectionHorizontalMode([tap], [tempo])).toBe("none");
+  });
+
+  it("selects complete-chart objects by inclusive authoring start time", () => {
+    const notes: NoteV1[] = [
+      { id: "tap", type: "tap", timeUs: 100, laneStart: 1, laneSpan: 1 },
+      { id: "hold", type: "hold", timeUs: 200, durationUs: 1_000, laneStart: 2, laneSpan: 1 },
+      {
+        id: "flick",
+        type: "flick",
+        timeUs: 300,
+        center: { numerator: 1, denominator: 2 },
+        width: { numerator: 1, denominator: 4 },
+        direction: "left",
+      },
+      {
+        id: "field",
+        type: "field",
+        segments: [{
+          id: "field-segment",
+          startUs: 400,
+          endUs: 1_400,
+          start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
+          end: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },
+          leftEasing: "linear",
+          rightEasing: "linear",
+        }],
+      },
+      { id: "outside", type: "tap", timeUs: 401, laneStart: 3, laneSpan: 1 },
+    ];
+    const events: ControlEvent[] = [
+      { id: "tempo", type: "tempo", timeUs: 100, bpmMicro: 120_000_000, beats: { numerator: 4, denominator: 1 } },
+      { id: "scroll", type: "scroll-speed", timeUs: 400, multiplierMicro: 1_000_000 },
+      { id: "outside-event", type: "lane-visibility", timeUs: 401, lane: 2, enabled: false },
+    ];
+
+    expect(objectIdsInTimeRange(notes, events, 400, 100)).toEqual([
+      "tap",
+      "hold",
+      "flick",
+      "field",
+      "tempo",
+      "scroll",
+    ]);
   });
 });
 

@@ -63,6 +63,56 @@ describe("command history", () => {
     expect(useEditorStore.getState().selectedIds).toEqual([id]);
   });
 
+  it("keeps selection IDs across time scrolling and applies full-chart time ranges", () => {
+    const tapId = useEditorStore.getState().addAt(100_000, 1)!;
+    useEditorStore.getState().setTool("tap");
+    const secondTapId = useEditorStore.getState().addAt(250_000, 3)!;
+    useEditorStore.getState().setTool("hold");
+    const holdId = useEditorStore.getState().addAt(400_000, 2)!;
+    useEditorStore.getState().setTool("field");
+    const fieldId = useEditorStore.getState().addAt(600_000, 0.5)!;
+    useEditorStore.getState().setTool("tempo");
+    const tempoId = useEditorStore.getState().addAt(250_000, 0)!;
+    useEditorStore.getState().setTool("scroll");
+    const scrollId = useEditorStore.getState().addAt(600_000, 0)!;
+    useEditorStore.getState().setTool("lane");
+    const laneId = useEditorStore.getState().addAt(700_000, 2)!;
+
+    useEditorStore.getState().setSelection([tapId, secondTapId]);
+    useEditorStore.getState().setCurrentTimeUs(2_000_000);
+    expect(useEditorStore.getState().selectedIds).toEqual([tapId, secondTapId]);
+
+    const field = useEditorStore.getState().bundle?.charts.minimal?.notes.find((note) => note.id === fieldId);
+    if (field?.type !== "field") throw new Error("Expected Field");
+    useEditorStore.getState().setActiveFieldSegment(field.segments[0].id);
+    const historyLength = useEditorStore.getState().past.length;
+    useEditorStore.getState().setTool("time-range");
+    useEditorStore.getState().setTimeRangeStart(600_000);
+    expect(useEditorStore.getState().timeRangePhase).toBe("end");
+    expect(useEditorStore.getState().applyTimeRangeSelection(600_000, 250_000)).toBe(true);
+
+    const state = useEditorStore.getState();
+    expect(state.tool).toBe("select");
+    expect(state.timeRangeStartUs).toBe(250_000);
+    expect(state.timeRangeEndUs).toBe(600_000);
+    expect(state.selectedIds).toEqual([secondTapId, holdId, fieldId, tempoId, scrollId]);
+    expect(state.selectedIds).not.toContain(tapId);
+    expect(state.selectedIds).not.toContain(laneId);
+    expect(state.activeFieldSegmentId).toBeUndefined();
+    expect(state.past).toHaveLength(historyLength);
+
+    expect(useEditorStore.getState().beginNoteEdit("移动范围选区")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(100_000, 0);
+    useEditorStore.getState().commitNoteEdit();
+    const movedChart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(movedChart?.notes.find((note) => note.id === secondTapId)).toMatchObject({ timeUs: 350_000 });
+    expect(movedChart?.notes.find((note) => note.id === holdId)).toMatchObject({ timeUs: 500_000 });
+    const movedField = movedChart?.notes.find((note) => note.id === fieldId);
+    expect(movedField?.type).toBe("field");
+    if (movedField?.type === "field") expect(movedField.segments[0].startUs).toBe(700_000);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
   it("keeps normalized track speed as a session-only preference", () => {
     useEditorStore.getState().setTrackSpeed(7.26);
     expect(useEditorStore.getState().trackSpeed).toBe(7.3);
@@ -177,6 +227,23 @@ describe("command history", () => {
     note = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
     expect(note).toMatchObject({ type: "tap", timeUs: 450_000, laneStart: 5 });
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
+  it("pins batch movement membership when the selection changes during a gesture", () => {
+    const firstId = useEditorStore.getState().addAt(100_000, 1)!;
+    useEditorStore.getState().setTool("tap");
+    const secondId = useEditorStore.getState().addAt(200_000, 2)!;
+    useEditorStore.getState().setSelection([firstId, secondId]);
+    expect(useEditorStore.getState().beginNoteEdit("稳定批量移动")).toBe(true);
+
+    // Simulate a focus/viewport-driven selection update while the drag is live.
+    useEditorStore.getState().setSelection([firstId]);
+    useEditorStore.getState().previewSelectionMove(300_000, 0);
+    useEditorStore.getState().commitNoteEdit();
+
+    const chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === firstId)).toMatchObject({ timeUs: 400_000 });
+    expect(chart?.notes.find((note) => note.id === secondId)).toMatchObject({ timeUs: 500_000 });
   });
 
   it("moves an entire Field while preserving durations and resizes only one endpoint", () => {

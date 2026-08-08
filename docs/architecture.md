@@ -23,7 +23,7 @@ The single authoring canvas projects chart objects through one visual timing map
 
 Pixi keeps persistent scene-layer containers for the static track, grid, bodies, Fields, note heads, events, editing feedback, and overlays. Static calibrated surfaces rebuild only after a resize; visible chart objects keep ID-keyed containers whose Graphics geometry is refreshed from chart state and the current Web Audio time. Lightweight glow modulation derives from that playback time rather than accumulated frame deltas. Rendering never mutates chart data. Waveform decoding remains available to the audio layer but no waveform is drawn in the perspective editor.
 
-Selection, marquee geometry and the cross-project clipboard are transient editor state. Batch movement, cut, paste and mirror enter the same Immer patch history as single-object edits. Ground overlap and mirror calculations are pure core operations; the Pixi layer only supplies visible screen polygons and pointer intent.
+Selection IDs, time-range endpoints, marquee geometry and the cross-project clipboard are transient editor state. Selection IDs are independent of Pixi viewport visibility, and a batch movement gesture snapshots its member IDs at gesture start. The time-range selector scans the complete chart by authoring start time; it replaces the selection and returns to Select without entering document history. Batch movement, cut, paste and mirror enter the same Immer patch history as single-object edits. Ground overlap and mirror calculations are pure core operations; the Pixi layer only supplies visible screen polygons and pointer intent.
 
 ## Persistence
 

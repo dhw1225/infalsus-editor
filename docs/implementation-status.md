@@ -15,6 +15,7 @@
 - Tap, Hold, Flick, segmented Field, BPM, Track, validated custom playback rate, per-kind hit-sound gain, audio transport, validation, undo/redo and autosave recovery;
 - editor-only visual-lane OFF/ON preview with aligned control-event anchors and horizontal lane-event movement;
 - marquee and Ctrl multi-selection for notes/events, batch time/horizontal transforms, session copy/cut/paste, track-centre mirror, and ground-note overlap protection.
+- stable selection IDs across timeline viewport changes, gesture-pinned batch movement membership, and inclusive full-chart time-range selection with canvas or inspector endpoints;
 - restrained selected-layer tinting for GROUND/SKY note selections;
 - session-only subdivision-grid visibility toggle and overlap-aware Field join boundaries;
 

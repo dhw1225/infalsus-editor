@@ -1,4 +1,4 @@
-import type { ControlEvent, NoteV1 } from "./types";
+import { noteStartUs, type ControlEvent, type NoteV1 } from "./types";
 
 export const PLAYBACK_RATE_MIN = 0.01;
 export const PLAYBACK_RATE_MAX = 9.99;
@@ -39,6 +39,30 @@ export function snapSubdivisionLabel(subdivision: number): string {
 }
 
 export type SelectionHorizontalMode = "ground" | "sky" | "none";
+
+/**
+ * Returns all chart object IDs whose authoring start time is inside the
+ * inclusive range. This deliberately operates on the complete chart rather
+ * than the currently visible Pixi viewport.
+ */
+export function objectIdsInTimeRange(
+  notes: readonly NoteV1[],
+  events: readonly ControlEvent[],
+  startUs: number,
+  endUs: number,
+): string[] {
+  if (!Number.isFinite(startUs) || !Number.isFinite(endUs)) return [];
+  const lower = Math.min(startUs, endUs);
+  const upper = Math.max(startUs, endUs);
+  return [
+    ...notes.filter((note) => {
+      const timeUs = noteStartUs(note);
+      return timeUs >= lower && timeUs <= upper;
+    }).map((note) => note.id),
+    ...events.filter((event) => event.timeUs >= lower && event.timeUs <= upper)
+      .map((event) => event.id),
+  ];
+}
 
 /**
  * Lane-visibility events share the integer ground-lane horizontal domain.

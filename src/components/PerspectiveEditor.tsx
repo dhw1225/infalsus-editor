@@ -269,6 +269,9 @@ export function PerspectiveEditor({
   const currentTimeUs = useEditorStore((state) => state.currentTimeUs);
   const trackSpeed = useEditorStore((state) => state.trackSpeed);
   const selectedIds = useEditorStore((state) => state.selectedIds);
+  const timeRangeStartUs = useEditorStore((state) => state.timeRangeStartUs);
+  const timeRangeEndUs = useEditorStore((state) => state.timeRangeEndUs);
+  const timeRangePhase = useEditorStore((state) => state.timeRangePhase);
   const activeFieldSegmentId = useEditorStore((state) => state.activeFieldSegmentId);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
@@ -697,6 +700,43 @@ export function PerspectiveEditor({
     let visibleNoteHeads = 0;
     const depthFor = (timeUs: number) => visualTiming.depthAt(timeUs, currentTimeUs, trackSpeed);
 
+    const rangeTimeAtPointer = (event: FederatedPointerEvent): number | undefined => {
+      const state = useEditorStore.getState();
+      const groundPosition = groundPositionAtScreen(layout, event.global.x, event.global.y);
+      const skyPosition = skyPositionAtScreen(layout, event.global.x, event.global.y);
+      const depth = groundPosition?.depth ?? skyPosition?.depth;
+      if (depth === undefined) return undefined;
+      const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, depth, state.trackSpeed);
+      return state.snapEnabled
+        ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
+        : Math.round(rawTimeUs);
+    };
+
+    const handleRangePointer = (
+      event: FederatedPointerEvent,
+      fallbackTimeUs?: number,
+    ): boolean => {
+      if (event.button !== 0) return false;
+      onSelectionIntent();
+      const state = useEditorStore.getState();
+      const rawTimeUs = rangeTimeAtPointer(event);
+      const timeUs = rawTimeUs ?? (fallbackTimeUs === undefined
+        ? undefined
+        : state.snapEnabled
+          ? timing.snapTimeUs(fallbackTimeUs, state.snapSubdivision)
+          : Math.round(fallbackTimeUs));
+      if (timeUs === undefined) {
+        state.setStatusMessage("请在 GROUND 或 SKY 轨道内设置时间范围");
+        return false;
+      }
+      if (state.timeRangePhase === "start" || state.timeRangeStartUs === undefined) {
+        state.setTimeRangeStart(timeUs);
+      } else {
+        state.applyTimeRangeSelection(state.timeRangeStartUs, timeUs);
+      }
+      return true;
+    };
+
     const placeAtPointer = (event: FederatedPointerEvent): boolean => {
       const state = useEditorStore.getState();
       if (state.tool === "select") return false;
@@ -780,6 +820,13 @@ export function PerspectiveEditor({
     ) => {
       node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
         event.stopPropagation();
+        if (useEditorStore.getState().tool === "time-range") {
+          if (event.button === 0) handleRangePointer(
+            event,
+            note.type === "field" ? note.segments[0]?.startUs : note.timeUs,
+          );
+          return;
+        }
         if (event.button === 2) {
           if (note.type === "flick" || note.type === "field") {
             onSelectionIntent();
@@ -1183,6 +1230,10 @@ export function PerspectiveEditor({
       marker.hitArea = new Rectangle(x - 10, y - 10, 20, 20);
       marker.on("pointerdown", (pointerEvent: FederatedPointerEvent) => {
         pointerEvent.stopPropagation();
+        if (useEditorStore.getState().tool === "time-range") {
+          if (pointerEvent.button === 0) handleRangePointer(pointerEvent, event.timeUs);
+          return;
+        }
         if (pointerEvent.button === 2) {
           onSelectionIntent();
           useEditorStore.getState().setSelection([event.id]);
@@ -1228,6 +1279,20 @@ export function PerspectiveEditor({
     addText(layers.overlay, "GROUND", Math.max(8, groundLeft.x + 6), layout.groundJudgeY + 9, 9, THEME.lane);
     addText(layers.overlay, "SKY", Math.max(8, skyLine[0].x + 12), layout.skyJudgeY - 19, 9, THEME.skyEdge);
     addText(layers.overlay, formatMilliseconds(currentTimeUs), Math.min(width - 90, groundRight.x - 70), layout.groundJudgeY + 9, 9, THEME.lane);
+    const renderTimeRangeMarker = (timeUs: number | undefined, label: string, color: number) => {
+      if (timeUs === undefined) return;
+      const depth = depthFor(timeUs);
+      if (!inView(depth)) return;
+      const point = groundTimePoint(layout, depth);
+      const marker = new Graphics();
+      line(marker, [{ x: 0, y: point.y }, { x: width, y: point.y }])
+        .stroke({ color, alpha: 0.72, width: 1.2 });
+      marker.eventMode = "none";
+      layers.overlay.addChild(marker);
+      addText(layers.overlay, `${label} ${formatMilliseconds(timeUs)}`, 8, point.y - 13, 9, color);
+    };
+    renderTimeRangeMarker(timeRangeStartUs, "范围起点", THEME.lane);
+    renderTimeRangeMarker(timeRangeEndUs, "范围终点", THEME.skyEdge);
 
     const finishScrub = () => {
       if (!scrubRef.current) return;
@@ -1396,6 +1461,10 @@ export function PerspectiveEditor({
     });
     app.stage.on("pointerdown", (event: FederatedPointerEvent) => {
       const state = useEditorStore.getState();
+      if (state.tool === "time-range") {
+        handleRangePointer(event);
+        return;
+      }
       if (event.button === 2) {
         onSelectionIntent();
         placeAtPointer(event);
@@ -1423,6 +1492,9 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
     hostRef.current?.setAttribute("data-visible-note-heads", String(visibleNoteHeads));
     hostRef.current?.setAttribute("data-disabled-lane-intervals", String(hiddenLaneIntervals.length));
+    hostRef.current?.setAttribute("data-time-range-phase", timeRangePhase);
+    hostRef.current?.setAttribute("data-time-range-start-us", timeRangeStartUs === undefined ? "" : String(timeRangeStartUs));
+    hostRef.current?.setAttribute("data-time-range-end-us", timeRangeEndUs === undefined ? "" : String(timeRangeEndUs));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
     hostRef.current?.setAttribute("data-grid-visible", String(showGrid));
@@ -1440,6 +1512,9 @@ export function PerspectiveEditor({
     rendererReady,
     showGrid,
     selectedIds,
+    timeRangeEndUs,
+    timeRangePhase,
+    timeRangeStartUs,
     sizeVersion,
     snapEnabled,
     snapSubdivision,

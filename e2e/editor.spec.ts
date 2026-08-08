@@ -562,6 +562,64 @@ test("marquee-selects, pauses on selection, and copies notes with control events
   await expect(page.getByText("1 events", { exact: true })).toBeVisible();
 });
 
+test("selects a full time range, returns to Select, and retains IDs while scrolling", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Time Range Selection Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByLabel("吸附").uncheck();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const notePoints = [
+    groundLaneCoordinatePoint(layout, 1.5, 0.25),
+    groundLaneCoordinatePoint(layout, 2.5, 0.42),
+    groundLaneCoordinatePoint(layout, 3.5, 0.60),
+    groundLaneCoordinatePoint(layout, 4.5, 0.85),
+  ];
+
+  for (const point of notePoints) {
+    await page.getByText("Tap", { exact: true }).click();
+    await viewport.click({ position: point });
+  }
+  await page.getByText("BPM", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.50) });
+  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+
+  const rangeButton = page.locator(".tool-palette .tool-button").nth(1);
+  await expect(rangeButton).toHaveText(/范围选择/);
+  await rangeButton.click();
+  const rangeStart = groundLaneCoordinatePoint(layout, 1.5, 0.18);
+  const rangeEnd = groundLaneCoordinatePoint(layout, 5.5, 0.72);
+  await viewport.click({ position: rangeStart });
+  await expect(viewport).toHaveAttribute("data-time-range-phase", "end");
+  await viewport.click({ position: rangeEnd });
+  await expect(viewport).toHaveAttribute("data-tool", "select");
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 4 个对象", { exact: true })).toBeVisible();
+
+  await viewport.hover();
+  for (let index = 0; index < 18; index += 1) await page.mouse.wheel(0, 100);
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 4 个对象", { exact: true })).toBeVisible();
+  for (let index = 0; index < 18; index += 1) await page.mouse.wheel(0, -100);
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 4 个对象", { exact: true })).toBeVisible();
+
+  await rangeButton.click();
+  await page.getByLabel("范围起点 (ms)").fill("5000");
+  await page.getByLabel("范围终点 (ms)").fill("0");
+  await page.getByRole("button", { name: "应用范围" }).click();
+  await expect(viewport).toHaveAttribute("data-tool", "select");
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 5 个对象", { exact: true })).toBeVisible();
+
+  await page.keyboard.down("Control");
+  await viewport.click({ position: notePoints[0] });
+  await page.keyboard.up("Control");
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 4 个对象", { exact: true })).toBeVisible();
+});
+
 test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {
   const hitSoundRequests: string[] = [];
   await page.route("**/key-sounds/**", (route) => {

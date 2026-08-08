@@ -24,6 +24,7 @@ import {
   noteSkyBounds,
   normalizePlaybackRate,
   normalizeTrackSpeed,
+  objectIdsInTimeRange,
   rationalFromFloat,
   resizeSkyPoint,
   selectionHorizontalMode,
@@ -53,6 +54,7 @@ interface NoteEditGesture {
   label: string;
   before: ProjectBundleV1;
   activeDifficulty: Difficulty;
+  selectedIds: string[];
   patches: Patch[];
   inversePatches: Patch[];
 }
@@ -73,6 +75,9 @@ interface EditorState {
   activeDifficulty?: Difficulty;
   tool: Tool;
   selectedIds: string[];
+  timeRangeStartUs?: number;
+  timeRangeEndUs?: number;
+  timeRangePhase: "start" | "end";
   activeFieldSegmentId?: string;
   noteEditGesture?: NoteEditGesture;
   clipboard?: EditorClipboard;
@@ -107,6 +112,9 @@ interface EditorState {
   setTool: (tool: Tool) => void;
   setSelection: (ids: string[], fieldSegmentId?: string) => void;
   toggleSelection: (id: string, fieldSegmentId?: string) => void;
+  setTimeRangeStart: (timeUs: number) => void;
+  applyTimeRangeSelection: (startUs: number, endUs: number) => boolean;
+  clearTimeRangeSelection: () => void;
   setActiveFieldSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
@@ -225,6 +233,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeDifficulty: undefined,
   tool: "select",
   selectedIds: [],
+  timeRangeStartUs: undefined,
+  timeRangeEndUs: undefined,
+  timeRangePhase: "start",
   activeFieldSegmentId: undefined,
   noteEditGesture: undefined,
   snapSubdivision: 4,
@@ -273,6 +284,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bundle,
       activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyBefore),
       selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
       activeFieldSegmentId: undefined,
       past: state.past.slice(0, -1),
       future: [entry, ...state.future],
@@ -289,6 +303,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       bundle,
       activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyAfter),
       selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
       activeFieldSegmentId: undefined,
       past: [...state.past, entry],
       future: state.future.slice(1),
@@ -301,6 +318,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bundle: createEmptyProject(difficulty, level, title),
     activeDifficulty: difficulty,
     selectedIds: [],
+    timeRangeStartUs: undefined,
+    timeRangeEndUs: undefined,
+    timeRangePhase: "start",
     activeFieldSegmentId: undefined,
     noteEditGesture: undefined,
     currentTimeUs: 0,
@@ -316,6 +336,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bundle,
     activeDifficulty: firstDifficulty(bundle),
     selectedIds: [],
+    timeRangeStartUs: undefined,
+    timeRangeEndUs: undefined,
+    timeRangePhase: "start",
     activeFieldSegmentId: undefined,
     noteEditGesture: undefined,
     currentTimeUs: 0,
@@ -343,7 +366,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
       sortChartReferences(draft);
     }, difficulty);
-    set({ selectedIds: [], activeFieldSegmentId: undefined });
+    set({
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeFieldSegmentId: undefined,
+    });
     return true;
   },
 
@@ -367,7 +396,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         (reference) => reference.difficulty !== difficulty,
       );
     }, nextDifficulty);
-    set({ selectedIds: [], activeFieldSegmentId: undefined });
+    set({
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeFieldSegmentId: undefined,
+    });
     return true;
   },
 
@@ -375,6 +410,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bundle,
     activeDifficulty: firstDifficulty(bundle),
     selectedIds: [],
+    timeRangeStartUs: undefined,
+    timeRangeEndUs: undefined,
+    timeRangePhase: "start",
     activeFieldSegmentId: undefined,
     noteEditGesture: undefined,
     currentTimeUs: 0,
@@ -393,13 +431,25 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   })),
   setActiveDifficulty: (activeDifficulty) => set((state) => (
     state.bundle?.charts[activeDifficulty]
-      ? { activeDifficulty, selectedIds: [], activeFieldSegmentId: undefined }
+      ? {
+        activeDifficulty,
+        selectedIds: [],
+        timeRangeStartUs: undefined,
+        timeRangeEndUs: undefined,
+        timeRangePhase: "start",
+        activeFieldSegmentId: undefined,
+      }
       : state
   )),
-  setTool: (tool) => set({ tool }),
+  setTool: (tool) => set((state) => ({
+    tool,
+    timeRangePhase: tool === "time-range" && state.tool !== "time-range"
+      ? "start"
+      : state.timeRangePhase,
+  })),
   setSelection: (selectedIds, activeFieldSegmentId) => set({
     selectedIds: [...new Set(selectedIds)],
-    activeFieldSegmentId: selectedIds.length === 1 ? activeFieldSegmentId : undefined,
+    activeFieldSegmentId: new Set(selectedIds).size === 1 ? activeFieldSegmentId : undefined,
   }),
   toggleSelection: (id, fieldSegmentId) => set((state) => {
     const selectedIds = state.selectedIds.includes(id)
@@ -411,6 +461,42 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ? fieldSegmentId
         : undefined,
     };
+  }),
+  setTimeRangeStart: (timeUs) => set((state) => {
+    if (!Number.isFinite(timeUs)) return state;
+    return {
+      timeRangeStartUs: Math.round(timeUs),
+      timeRangeEndUs: undefined,
+      timeRangePhase: "end",
+      statusMessage: "已设置范围起点，请设置终点",
+    };
+  }),
+  applyTimeRangeSelection: (startUs, endUs) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty
+      || !Number.isFinite(startUs) || !Number.isFinite(endUs)) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const lower = Math.round(Math.min(startUs, endUs));
+    const upper = Math.round(Math.max(startUs, endUs));
+    const selectedIds = objectIdsInTimeRange(chart.notes, chart.events, lower, upper);
+    set({
+      tool: "select",
+      timeRangeStartUs: lower,
+      timeRangeEndUs: upper,
+      timeRangePhase: "start",
+      selectedIds,
+      activeFieldSegmentId: undefined,
+      statusMessage: selectedIds.length > 0
+        ? `时间范围内已选择 ${selectedIds.length} 个对象`
+        : "时间范围内未找到对象",
+    });
+    return true;
+  },
+  clearTimeRangeSelection: () => set({
+    timeRangeStartUs: undefined,
+    timeRangeEndUs: undefined,
+    timeRangePhase: "start",
   }),
   setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
@@ -634,6 +720,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         label,
         before: state.bundle,
         activeDifficulty: state.activeDifficulty,
+        selectedIds: [...state.selectedIds],
         patches: [],
         inversePatches: [],
       },
@@ -646,7 +733,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!gesture) return state;
     const sourceChart = gesture.before.charts[gesture.activeDifficulty];
     if (!sourceChart) return state;
-    const selected = new Set(state.selectedIds);
+    const selected = new Set(gesture.selectedIds);
     const sourceNotes = sourceChart.notes.filter((note) => selected.has(note.id));
     const sourceEvents = sourceChart.events.filter((event) => selected.has(event.id));
     if (sourceNotes.length + sourceEvents.length === 0) return state;

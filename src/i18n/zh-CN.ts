@@ -3,6 +3,7 @@ export const zhCN = {
   unofficial: "社区制谱器",
   tools: {
     select: "选择",
+    "time-range": "范围选择",
     tap: "Tap",
     hold: "Hold",
     "flick-left": "左 Flick",

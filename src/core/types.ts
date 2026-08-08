@@ -6,6 +6,7 @@ export const SKY_TRACK_MAX = 1;
 export type Difficulty = "minimal" | "evolved" | "ultimate" | "forbidden";
 export type Tool =
   | "select"
+  | "time-range"
   | "tap"
   | "hold"
   | "flick-left"

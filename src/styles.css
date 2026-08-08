@@ -97,6 +97,13 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 .selection-actions button:hover:not(:disabled) { background: #242d43; border-color: #52617f; }
 .selection-actions button:disabled { opacity: .35; cursor: default; }
 .multi-selection-summary { display: grid; gap: 6px; color: #8f9bb2; font-size: 11px; padding: 2px 3px 10px; }
+.time-range-panel { margin: 0 2px 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.time-range-heading { margin: 0 0 8px; padding-top: 0; border-top: 0; display: flex; justify-content: space-between; }
+.time-range-heading span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.time-range-hint { margin: 0 2px 8px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.time-range-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 9px; }
+.time-range-actions button { border: 1px solid #303a52; border-radius: 5px; background: #1a2030; color: #cdd8eb; padding: 6px 5px; cursor: pointer; font-size: 10px; }
+.time-range-actions button:hover { background: #242d43; border-color: #52617f; }
 .note-chip { border-radius: 4px; padding: 4px 7px; color: #10131d; background: #e9f7ff; font-weight: 900; font-size: 10px; letter-spacing: .08em; }
 .note-chip.hold { background: #79d5ff; }.note-chip.flick { background: #ffd257; }.note-chip.field { background: #b273ff; }.note-chip.event { color: #fff; background: #d05278; }
 .field-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; margin: 7px 0; color: #8f9bb2; font-size: 11px; }

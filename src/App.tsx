@@ -446,6 +446,7 @@ export default function App() {
         const index = Number(event.key) - 1;
         if (index >= 0 && index < shortcuts.length) store.setTool(shortcuts[index]);
         if (key === "v") store.setTool("select");
+        if (key === "r") store.setTool("time-range");
         if (key === "m") store.mirrorSelected();
       }
     };
