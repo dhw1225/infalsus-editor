@@ -2,8 +2,7 @@
 
 ## Safety and intellectual-property boundary
 
-- `D:\SteamLibrary\steamapps\common\In Falsus Demo` and every other game installation are read-only research inputs.
-- Synthetic fixtures and original visual assets are required for tests and demonstrations.
+- `D:\SteamLibrary\steamapps\common\In Falsus Demo` are read-only research inputs.
 - Behavioural compatibility is unofficial. Never describe the project as endorsed by lowiro or the game developers.
 
 ## Architecture invariants

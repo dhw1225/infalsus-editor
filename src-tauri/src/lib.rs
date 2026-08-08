@@ -9,8 +9,6 @@ use std::{
 };
 use tauri::ipc::Response;
 
-const FORBIDDEN_GAME_PATH_FRAGMENT: &str = "steamlibrary\\steamapps\\common\\in falsus demo";
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChartPayload {
@@ -65,20 +63,8 @@ struct AssetStatus {
     status: &'static str,
 }
 
-fn normalized_path_text(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase().replace('/', "\\")
-}
-
-fn rejects_game_install(path: &Path) -> Result<(), String> {
-    if normalized_path_text(path).contains(FORBIDDEN_GAME_PATH_FRAGMENT) {
-        return Err("Refusing to access creator assets inside the In Falsus installation".into());
-    }
-    Ok(())
-}
-
 fn ensure_safe_existing_directory(path: &Path) -> Result<PathBuf, String> {
     let absolute = path.canonicalize().map_err(|error| error.to_string())?;
-    rejects_game_install(&absolute)?;
     if !absolute.is_dir() {
         return Err("Project path must be an existing directory".into());
     }
@@ -146,7 +132,6 @@ fn safe_relative_asset_path(value: &str) -> Result<PathBuf, String> {
 
 fn canonical_creator_asset(path: &Path) -> Result<PathBuf, String> {
     let absolute = path.canonicalize().map_err(|error| error.to_string())?;
-    rejects_game_install(&absolute)?;
     if !absolute.is_file() {
         return Err("Creator asset is not a file".into());
     }
@@ -359,7 +344,6 @@ fn load_project(manifest_path: String) -> Result<Value, String> {
     let manifest_path = Path::new(&manifest_path)
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    rejects_game_install(&manifest_path)?;
     if !manifest_path.is_file() {
         return Err("Project manifest path is not a file".into());
     }
@@ -465,10 +449,49 @@ mod tests {
         assert!(safe_relative_asset_path("assets/song.ogg").is_err());
         assert!(safe_relative_asset_path("charts/song.ogg").is_err());
         assert!(safe_relative_asset_path("../song.ogg").is_err());
-        assert!(rejects_game_install(Path::new(
-            r"D:\SteamLibrary\steamapps\common\In Falsus Demo\asset.ogg"
-        ))
-        .is_err());
+    }
+
+    #[test]
+    fn allows_projects_inside_a_game_install_directory() {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let fixture_root = std::env::temp_dir().join(format!("infalsus-editor-game-path-{suffix}"));
+        let parent = fixture_root
+            .join("SteamLibrary")
+            .join("steamapps")
+            .join("common")
+            .join("In Falsus Demo");
+        fs::create_dir_all(&parent).unwrap();
+
+        let created = create_project(CreateProjectPayload {
+            parent_dir: parent.to_string_lossy().into_owned(),
+            folder_name: "Community Chart".into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[]}"#.into(),
+            charts: vec![ChartPayload {
+                relative_path: "minimal.spc".into(),
+                text: "chart(170,4)\n".into(),
+            }],
+        })
+        .unwrap();
+        let project_dir = parent.join("Community Chart");
+        assert_eq!(
+            PathBuf::from(&created.project_dir).canonicalize().unwrap(),
+            project_dir.canonicalize().unwrap(),
+        );
+        assert!(project_dir.join("project.ifproj.json").is_file());
+        assert!(project_dir.join("minimal.spc").is_file());
+
+        load_project(
+            project_dir
+                .join("project.ifproj.json")
+                .to_string_lossy()
+                .into_owned(),
+        )
+        .unwrap();
+
+        fs::remove_dir_all(fixture_root).unwrap();
     }
 
     #[test]

@@ -1,20 +1,20 @@
 # 原生谱面文本兼容性
 
-原生 `.spc/.txt` 文本是本项目 v2 工程的谱面源文件，解析器位于 `src/core/spc.ts`。它只处理 UTF-8 明文，不解包、不复制游戏安装目录中的哈希 `sam` 容器。
+原生 `.spc/.txt` 文本是本项目 v2 工程的谱面源文件，解析器位于 `src/core/spc.ts`。它只处理 UTF-8 明文，不处理游戏安装目录中的哈希 `sam` 容器。
 
 ## 命令映射
 
-| 原生命令                                       | 内部模型                                 | 状态                                                    |
-| ---------------------------------------------- | ---------------------------------------- | ------------------------------------------------------- |
-| `chart(bpm,beats)`                             | `baseTiming.bpmMicro` + Rational `beats` | 支持；`beats` 精确保留十进制语义                        |
-| `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                |
-| `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                    |
-| `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告                 |
+| 原生命令                                       | 内部模型                                 | 状态                                                     |
+| ---------------------------------------------- | ---------------------------------------- | -------------------------------------------------------- |
+| `chart(bpm,beats)`                             | `baseTiming.bpmMicro` + Rational `beats` | 支持；`beats` 精确保留十进制语义                         |
+| `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                 |
+| `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                     |
+| `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告                  |
 | `skyarea(...,shape_l,shape_r,length,group_id)` | 一个 `FieldSegment`                      | 支持；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
-| `bpm(timeMs,bpm,beats)`                        | `TempoEvent`                             | 支持；三参数格式                                        |
-| `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率                                              |
-| `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                     |
-| 其他命令、无法解析或无法表达的行               | `chart.native.unknownLines`              | 原文保留并产生警告                                      |
+| `bpm(timeMs,bpm,beats)`                        | `TempoEvent`                             | 支持；三参数格式                                         |
+| `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率                                               |
+| `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                        |
+| 其他命令、无法解析或无法表达的行               | `chart.native.unknownLines`              | 原文保留并产生警告                                       |
 
 原生文本没有难度、曲名、定数、音频引用或 offset。欢迎页导入时由对话框提供难度/定数并从文件名初始化曲名；offset 进入 manifest，lane visibility 通过原生 `lane(...)` 写入 `.spc`。manifest 中的 `laneVisibility` 仅作为旧工程兼容镜像。
 

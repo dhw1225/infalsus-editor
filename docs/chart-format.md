@@ -11,7 +11,7 @@ project-folder/
 └── creator-jacket.webp
 ```
 
-路径相对于工程目录，必须是直接子文件，不能包含 `..` 或绝对路径。桌面端新建时选择父目录并创建全新的工程子目录；打开时选择其中固定命名的 `project.ifproj.json`。谱面文本、音频与 PNG/JPEG/WebP 曲绘都写到 manifest 所在目录。游戏安装目录是只读研究输入，保存目标会被拒绝落在那里。
+路径相对于工程目录，必须是直接子文件，不能包含 `..` 或绝对路径。桌面端新建时选择父目录并创建全新的工程子目录；打开时选择其中固定命名的 `project.ifproj.json`。谱面文本、音频与 PNG/JPEG/WebP 曲绘都写到 manifest 所在目录。
 
 当前只读取 schema v2；没有旧 JSON 谱面迁移路径。自动保存使用独立的 v2 key。
 

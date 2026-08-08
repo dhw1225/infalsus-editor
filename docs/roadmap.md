@@ -18,7 +18,3 @@ Done means a creator can import their own audio, chart every supported note/cont
 - Timestamp keyboard and pointer samples against the audio clock.
 - Implement ground and Flick judgement windows, Hold/Field tick states, score categories, offset calibration, practice loops, and results.
 - Measure browser pointer delivery. Add Windows Raw Input only if event gaps exceed 8 ms under a high-polling-rate mouse test.
-
-## Milestone 3 — Expansion
-
-- Cross-platform validation, skins made only from user/original resources, macros, richer native compatibility, and optional community workflows.
