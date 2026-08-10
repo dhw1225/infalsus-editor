@@ -110,7 +110,7 @@ test("renders rich SkyArea shapes over readable ground notes in the timeline", a
   await page.getByRole("button", { name: "下一个对象" }).click();
   await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
   await expect(page.locator(".statusbar span").nth(1)).toContainText("SkyArea");
-  await expect(page.getByTestId("perspective-editor")).toHaveAttribute("data-visible-field-segments", "5");
+  await expect(page.getByTestId("perspective-editor")).toHaveAttribute("data-visible-skyarea-segments", "5");
   await page.waitForTimeout(300);
   await page.screenshot({
     path: "test-results/timeline-skyarea-rich-selected-1440x900.png",

@@ -1,7 +1,7 @@
 import { noteSamples } from "./sampling";
-import type { ChartV1, FieldSegment, NoteV1 } from "./types";
+import { isSkyAreaNote, type ChartV1, type SkyAreaSegment, type NoteV1 } from "./types";
 
-export type HitSoundKind = "floor" | "side" | "flick" | "sky" | "tick" | "hold" | "field";
+export type HitSoundKind = "floor" | "side" | "flick" | "sky" | "tick" | "hold" | "sky-area";
 
 export interface HitSoundEvent {
   id: string;
@@ -9,7 +9,7 @@ export interface HitSoundEvent {
   kind: HitSoundKind;
   noteId: string;
   segmentId?: string;
-  /** Set for a persistent Hold/Field sound. */
+  /** Set for a persistent Hold/SkyArea sound. */
   endTimeUs?: number;
 }
 
@@ -57,7 +57,7 @@ export function chartHitSoundEvents(chart: ChartV1): HitSoundEvent[] {
         kind: "hold",
         noteId: note.id,
       });
-    } else if (note.type === "field" && note.segments.length > 0) {
+    } else if (isSkyAreaNote(note) && note.segments.length > 0) {
       const segments = [...note.segments].sort((left, right) => left.startUs - right.startUs);
       const first = segments[0];
       addEvent({
@@ -74,7 +74,7 @@ export function chartHitSoundEvents(chart: ChartV1): HitSoundEvent[] {
 
 function addPersistentFieldEvents(
   noteId: string,
-  segments: FieldSegment[],
+  segments: SkyAreaSegment[],
   addEvent: (event: HitSoundEventInput) => void,
 ): void {
   let startUs = segments[0]?.startUs;
@@ -86,11 +86,11 @@ function addPersistentFieldEvents(
       endUs = Math.max(endUs, segment.endUs);
       continue;
     }
-    addEvent({ timeUs: startUs, endTimeUs: endUs, kind: "field", noteId });
+    addEvent({ timeUs: startUs, endTimeUs: endUs, kind: "sky-area", noteId });
     startUs = segment.startUs;
     endUs = segment.endUs;
   }
-  addEvent({ timeUs: startUs, endTimeUs: endUs, kind: "field", noteId });
+  addEvent({ timeUs: startUs, endTimeUs: endUs, kind: "sky-area", noteId });
 }
 
 export class HitSoundScheduleCursor {

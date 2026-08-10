@@ -7,7 +7,7 @@ import {
 } from "../src/core";
 
 describe("hit-sound event mapping", () => {
-  it("maps resource-backed heads, ticks, and persistent Hold/Field sounds", () => {
+  it("maps resource-backed heads, ticks, and persistent Hold/SkyArea sounds", () => {
     const chart = createEmptyChart("ultimate", 120);
     chart.notes.push(
       { id: "floor", type: "tap", timeUs: 200_000, laneStart: 2, laneSpan: 1 },
@@ -41,7 +41,7 @@ describe("hit-sound event mapping", () => {
     expect(mapped.sort((left, right) => Number(left[0]) - Number(right[0]) || String(left[1]).localeCompare(String(right[1]))))
       .toEqual([
       [0, "hold", 500_000],
-      [0, "field", 500_000],
+      [0, "sky-area", 500_000],
       [0, "floor", undefined],
       [0, "sky", undefined],
       [100_000, "flick", undefined],
@@ -54,7 +54,7 @@ describe("hit-sound event mapping", () => {
     ].sort((left, right) => Number(left[0]) - Number(right[0]) || String(left[1]).localeCompare(String(right[1]))));
     expect(events.filter((event) => event.timeUs === 250_000).map((event) => event.noteId).sort())
       .toEqual(["field", "hold"]);
-    expect(events.filter((event) => event.noteId === "field" && event.kind === "field")).toHaveLength(1);
+    expect(events.filter((event) => event.noteId === "field" && event.kind === "sky-area")).toHaveLength(1);
   });
 
   it("removes exact duplicate samples without merging different notes", () => {

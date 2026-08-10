@@ -5,7 +5,7 @@ import {
   tickIntervalUs,
   TimingMap,
   type HoldNote,
-  type SkyAreaGroup,
+  type SkyAreaNote,
 } from "../src/core";
 
 describe("native sampling preview", () => {
@@ -30,9 +30,9 @@ describe("native sampling preview", () => {
       .toEqual(["head", "tick", "tail"]);
   });
 
-  it("starts Field sampling after the first interval and deduplicates segment joins", () => {
+  it("starts SkyArea sampling after the first interval and deduplicates segment joins", () => {
     const chart = createEmptyChart("forbidden", 120);
-    const field: SkyAreaGroup = {
+    const skyArea: SkyAreaNote = {
       id: "field",
       type: "field",
       segments: [
@@ -57,7 +57,7 @@ describe("native sampling preview", () => {
       ],
     };
 
-    expect(noteSamples(field, chart).map((sample) => sample.timeUs)).toEqual([250_000, 500_000, 750_000, 1_000_000]);
+    expect(noteSamples(skyArea, chart).map((sample) => sample.timeUs)).toEqual([250_000, 500_000, 750_000, 1_000_000]);
   });
 
   it("uses the BPM active at the note start across a later tempo event", () => {

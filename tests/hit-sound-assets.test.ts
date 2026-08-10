@@ -32,10 +32,10 @@ describe("provided hit-sound assets", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reduces only the persistent Field sound", () => {
-    expect(HIT_SOUND_GAIN_BY_KIND.field).toBe(0.6);
+  it("reduces only the persistent SkyArea sound", () => {
+    expect(HIT_SOUND_GAIN_BY_KIND["sky-area"]).toBe(0.6);
     expect(Object.entries(HIT_SOUND_GAIN_BY_KIND)
-      .filter(([kind]) => kind !== "field")
+      .filter(([kind]) => kind !== "sky-area")
       .every(([, gain]) => gain === 1)).toBe(true);
   });
 

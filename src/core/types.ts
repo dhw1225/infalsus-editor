@@ -11,7 +11,7 @@ export type Tool =
   | "hold"
   | "flick-left"
   | "flick-right"
-  | "field"
+  | "sky-area"
   | "tempo"
   | "scroll"
   | "lane";
@@ -136,31 +136,40 @@ export interface FlickNote extends NoteBase {
   nativeCode?: number;
 }
 
-export interface FieldPoint {
+export interface SkyAreaPoint {
   center: Rational;
   width: Rational;
 }
 
-export interface FieldSegment {
+export interface SkyAreaSegment {
   id: string;
   startUs: number;
   endUs: number;
-  start: FieldPoint;
-  end: FieldPoint;
+  start: SkyAreaPoint;
+  end: SkyAreaPoint;
   /** Native skyarea shape_l easing for the left boundary. */
   leftEasing: Easing;
   /** Native skyarea shape_r easing for the right boundary. */
   rightEasing: Easing;
 }
 
-export interface SkyAreaGroup extends NoteBase {
+export interface SkyAreaNote extends NoteBase {
   type: "field";
-  segments: FieldSegment[];
+  segments: SkyAreaSegment[];
   /** Preserved explicit group identifier from native text, when present. */
   nativeGroupId?: number;
 }
 
-export type NoteV1 = TapNote | HoldNote | FlickNote | SkyAreaGroup;
+export type NoteV1 = TapNote | HoldNote | FlickNote | SkyAreaNote;
+
+/**
+ * Compatibility boundary for the native/portable DTO discriminator. Domain
+ * code should use this guard instead of branching on the persisted "field"
+ * value directly.
+ */
+export function isSkyAreaNote(note: NoteV1 | ControlEvent): note is SkyAreaNote {
+  return note.type === "field";
+}
 
 export interface NativeSpcExtensions {
   sourceVersion?: string;
@@ -200,14 +209,14 @@ export interface ValidationIssue {
 }
 
 export function noteStartUs(note: NoteV1): number {
-  return note.type === "field"
+  return isSkyAreaNote(note)
     ? (note.segments.length > 0 ? Math.min(...note.segments.map((segment) => segment.startUs)) : 0)
     : note.timeUs;
 }
 
 export function noteEndUs(note: NoteV1): number {
   if (note.type === "hold") return note.timeUs + note.durationUs;
-  if (note.type === "field") {
+  if (isSkyAreaNote(note)) {
     return note.segments.length > 0
       ? Math.max(...note.segments.map((segment) => segment.endUs))
       : 0;

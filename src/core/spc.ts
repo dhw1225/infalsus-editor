@@ -5,10 +5,10 @@ import type {
   ChartV1,
   Difficulty,
   Easing,
-  FieldSegment,
+  SkyAreaSegment,
   FlickDirection,
   Rational,
-  SkyAreaGroup,
+  SkyAreaNote,
 } from "./types";
 import { NATIVE_CHART_FORMAT_VERSION } from "./types";
 
@@ -180,7 +180,7 @@ function nativeRationalDecimal(value: Rational): { text: string; exact: boolean 
   }
 }
 
-function fieldPointFromNative(position: NativeArgument, positionDenominator: NativeArgument, width: NativeArgument): {
+function skyAreaPointFromNative(position: NativeArgument, positionDenominator: NativeArgument, width: NativeArgument): {
   center: Rational;
   width: Rational;
 } {
@@ -194,11 +194,11 @@ function fieldPointFromNative(position: NativeArgument, positionDenominator: Nat
   };
 }
 
-function findOrCreateFieldGroup(
-  groups: Map<number, SkyAreaGroup>,
+function findOrCreateSkyAreaNote(
+  groups: Map<number, SkyAreaNote>,
   explicitId: number,
-  segment: FieldSegment,
-): SkyAreaGroup {
+  segment: SkyAreaSegment,
+): SkyAreaNote {
   let group = groups.get(explicitId);
   if (!group) {
     group = { id: createId(), type: "field", segments: [], nativeGroupId: explicitId };
@@ -223,7 +223,7 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
   const chart = createEmptyChart(difficulty);
   chart.native = { sourceVersion: NATIVE_CHART_FORMAT_VERSION, unknownLines: [] };
   const warnings: string[] = [];
-  const explicitGroups = new Map<number, SkyAreaGroup>();
+  const explicitGroups = new Map<number, SkyAreaNote>();
   let headerSeen = false;
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -342,9 +342,9 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           const startUs = timeMsToUs(arg(args, 0, name).value, `${name} time`);
           const durationUs = timeMsToUs(arg(args, 9, name).value, `${name} length`);
           if (durationUs <= 0) throw new Error("skyarea length must be positive");
-          const start = fieldPointFromNative(arg(args, 1, name), arg(args, 2, name), arg(args, 3, name));
-          const end = fieldPointFromNative(arg(args, 4, name), arg(args, 5, name), arg(args, 6, name));
-          const segment: FieldSegment = {
+          const start = skyAreaPointFromNative(arg(args, 1, name), arg(args, 2, name), arg(args, 3, name));
+          const end = skyAreaPointFromNative(arg(args, 4, name), arg(args, 5, name), arg(args, 6, name));
+          const segment: SkyAreaSegment = {
             id: createId(),
             startUs,
             endUs: startUs + durationUs,
@@ -354,7 +354,7 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
             rightEasing: easingFromNative(arg(args, 8, name).value),
           };
           const explicitId = nonNegativeInteger(arg(args, 10, name).value, "skyarea group id");
-          findOrCreateFieldGroup(explicitGroups, explicitId, segment);
+          findOrCreateSkyAreaNote(explicitGroups, explicitId, segment);
           break;
         }
         default:

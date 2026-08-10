@@ -7,7 +7,7 @@ export * from "./timeline";
 export * from "./defaults";
 export * from "./timing";
 export * from "./sampling";
-export * from "./field";
+export * from "./skyArea";
 export * from "./validation";
 export * from "./spc";
 export * from "./projectFormat";

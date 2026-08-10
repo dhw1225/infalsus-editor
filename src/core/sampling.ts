@@ -1,5 +1,5 @@
 import { TimingMap } from "./timing";
-import type { ChartV1, FieldSegment, HoldNote, NoteV1 } from "./types";
+import { isSkyAreaNote, type ChartV1, type SkyAreaSegment, type HoldNote, type NoteV1 } from "./types";
 
 export type SampleKind = "head" | "tick" | "tail";
 
@@ -69,9 +69,9 @@ export function holdSamples(note: HoldNote, timing: TimingMap): JudgementSample[
   );
 }
 
-export function fieldSegmentSamples(
+export function skyAreaSegmentSamples(
   noteId: string,
-  segment: FieldSegment,
+  segment: SkyAreaSegment,
   timing: TimingMap,
 ): JudgementSample[] {
   return intervalSamples(
@@ -90,14 +90,14 @@ export function noteSamples(note: NoteV1, chart: ChartV1): JudgementSample[] {
     return [{ timeUs: note.timeUs, kind: "head", noteId: note.id }];
   }
   if (note.type === "hold") return holdSamples(note, timing);
+  if (!isSkyAreaNote(note)) return [];
 
   const byTime = new Map<number, JudgementSample>();
   for (const segment of note.segments) {
-    for (const sample of fieldSegmentSamples(note.id, segment, timing)) {
+    for (const sample of skyAreaSegmentSamples(note.id, segment, timing)) {
       const existing = byTime.get(sample.timeUs);
       if (!existing || sample.kind === "tail") byTime.set(sample.timeUs, sample);
     }
   }
   return [...byTime.values()].sort((a, b) => a.timeUs - b.timeUs);
 }
-

@@ -148,7 +148,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
     .toHaveValue("1/2");
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "终点宽度" }).locator("input"))
     .toHaveValue("1/4");
-  const fieldStartMs = Number(await page.locator(".inspector-panel .field-row")
+  const skyAreaStartMs = Number(await page.locator(".inspector-panel .field-row")
     .filter({ hasText: "整链开始 (ms)" }).locator("input").inputValue());
   await durationBeats.fill("11/4");
   await durationBeats.press("Tab");
@@ -158,16 +158,16 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "分段开始 (ms)" }).locator("input"))
     .toBeDisabled();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "分段开始 (ms)" }).locator("input"))
-    .toHaveValue(String(fieldStartMs + 1_375));
+    .toHaveValue(String(skyAreaStartMs + 1_375));
   await expect(durationBeats).toHaveValue("1");
   await expect(durationMilliseconds).toHaveValue("500");
-  await page.screenshot({ path: "test-results/field-duration-smoke.png", fullPage: true });
+  await page.screenshot({ path: "test-results/skyarea-duration-smoke.png", fullPage: true });
 
-  const fieldDepth = depthAtY(layout, "sky", placements[4][2]) ?? 0;
-  const fieldStartSeconds = fieldDepth * 3.333333334 / 2;
+  const skyAreaDepth = depthAtY(layout, "sky", placements[4][2]) ?? 0;
+  const skyAreaStartSeconds = skyAreaDepth * 3.333333334 / 2;
   const timeInput = page.locator(".time-field input");
-  await timeInput.fill((fieldStartSeconds + 1.5).toFixed(3));
-  await expect(viewport).toHaveAttribute("data-visible-field-segments", "1");
+  await timeInput.fill((skyAreaStartSeconds + 1.5).toFixed(3));
+  await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "1");
 
   await timeInput.fill("0");
   await page.getByText("Tap", { exact: true }).click();
@@ -270,7 +270,7 @@ test("falls back to Canvas when WebGL is unavailable for a dense native chart", 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
   await expect(viewport).toHaveAttribute("data-renderer", "canvas");
-  await expect(viewport).toHaveAttribute("data-visible-field-segments", "2");
+  await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "0");
   await expect(viewport.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("550 notes", { exact: true })).toBeVisible();
@@ -448,34 +448,34 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await expect(holdDuration).toHaveValue(originalDuration);
 
   await page.getByLabel("吸附").uncheck();
-  const fieldStart = skyPoint(layout, 0.5, 0.3);
-  const fieldBody = skyPoint(layout, 0.5, 0.4);
+  const skyAreaStart = skyPoint(layout, 0.5, 0.3);
+  const skyAreaBody = skyPoint(layout, 0.5, 0.4);
   await page.getByText("SkyArea", { exact: true }).click();
-  await viewport.click({ position: fieldStart });
+  await viewport.click({ position: skyAreaStart });
   await expect(viewport).toHaveAttribute("data-active-width-handles", "4");
   await expect(viewport).toHaveAttribute("data-active-duration-handles", "1");
-  const fieldStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
-  const fieldCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
-  const fieldDuration = page.getByText("持续时间 (ms)", { exact: true }).locator("..").locator("input");
-  const oldFieldTime = Number(await fieldStartTime.inputValue());
-  const oldFieldCenter = rationalInputNumber(await fieldCenter.inputValue());
-  const oldFieldDuration = Number(await fieldDuration.inputValue());
-  const fieldDurationHandle = {
+  const skyAreaStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
+  const skyAreaCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
+  const skyAreaDuration = page.getByText("持续时间 (ms)", { exact: true }).locator("..").locator("input");
+  const oldSkyAreaTime = Number(await skyAreaStartTime.inputValue());
+  const oldSkyAreaCenter = rationalInputNumber(await skyAreaCenter.inputValue());
+  const oldSkyAreaDuration = Number(await skyAreaDuration.inputValue());
+  const skyAreaDurationHandle = {
     x: Number(await viewport.getAttribute("data-duration-handle-x")),
     y: Number(await viewport.getAttribute("data-duration-handle-y")),
   };
-  await viewport.hover({ position: fieldDurationHandle });
+  await viewport.hover({ position: skyAreaDurationHandle });
   await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
     .toBe("ns-resize");
   await page.mouse.down();
   await page.mouse.move(
-    (box?.x ?? 0) + fieldDurationHandle.x,
-    (box?.y ?? 0) + Math.max(layout.farSkyY + 5, fieldDurationHandle.y - 60),
+    (box?.x ?? 0) + skyAreaDurationHandle.x,
+    (box?.y ?? 0) + Math.max(layout.farSkyY + 5, skyAreaDurationHandle.y - 60),
     { steps: 5 },
   );
   await page.mouse.up();
-  await expect.poll(async () => Number(await fieldDuration.inputValue())).toBeGreaterThan(oldFieldDuration);
-  const longerFieldDuration = Number(await fieldDuration.inputValue());
+  await expect.poll(async () => Number(await skyAreaDuration.inputValue())).toBeGreaterThan(oldSkyAreaDuration);
+  const longerSkyAreaDuration = Number(await skyAreaDuration.inputValue());
 
   const currentDurationHandle = {
     x: Number(await viewport.getAttribute("data-duration-handle-x")),
@@ -489,22 +489,22 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
     { steps: 5 },
   );
   await page.mouse.up();
-  await expect.poll(async () => Number(await fieldDuration.inputValue())).toBeLessThan(longerFieldDuration);
+  await expect.poll(async () => Number(await skyAreaDuration.inputValue())).toBeLessThan(longerSkyAreaDuration);
 
-  const movedField = skyPoint(layout, 0.6, 0.48);
-  await viewport.hover({ position: fieldBody });
+  const movedSkyArea = skyPoint(layout, 0.6, 0.48);
+  await viewport.hover({ position: skyAreaBody });
   await page.mouse.down();
-  await page.mouse.move((box?.x ?? 0) + movedField.x, (box?.y ?? 0) + movedField.y, { steps: 5 });
+  await page.mouse.move((box?.x ?? 0) + movedSkyArea.x, (box?.y ?? 0) + movedSkyArea.y, { steps: 5 });
   await page.mouse.up();
-  expect(Number(await fieldStartTime.inputValue())).toBeGreaterThan(oldFieldTime);
-  expect(rationalInputNumber(await fieldCenter.inputValue())).toBeGreaterThan(oldFieldCenter);
+  expect(Number(await skyAreaStartTime.inputValue())).toBeGreaterThan(oldSkyAreaTime);
+  expect(rationalInputNumber(await skyAreaCenter.inputValue())).toBeGreaterThan(oldSkyAreaCenter);
 
-  const fieldCount = page.getByText("3 notes", { exact: true });
-  await expect(fieldCount).toBeVisible();
+  const skyAreaCount = page.getByText("3 notes", { exact: true });
+  await expect(skyAreaCount).toBeVisible();
   await page.getByText("右 Flick", { exact: true }).click();
-  await viewport.click({ position: movedField });
+  await viewport.click({ position: movedSkyArea });
   await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
-  await viewport.click({ position: movedField, button: "right" });
+  await viewport.click({ position: movedSkyArea, button: "right" });
   await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
   await expect(page.getByText("FLICK", { exact: true })).toBeVisible();
   await expect(viewport).toHaveAttribute("data-active-width-handles", "2");

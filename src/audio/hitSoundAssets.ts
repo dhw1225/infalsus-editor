@@ -7,7 +7,7 @@ export const HIT_SOUND_ASSET_FILES: Record<HitSoundKind, readonly string[]> = {
   sky: ["skylane_note_hit.ogg", "skylane_note_hit.wav"],
   tick: ["basic_tick.ogg", "basic_tick.wav"],
   hold: ["hold_floor_sides.ogg", "hold_floor_sides.wav"],
-  field: ["field_skylane_hold.ogg", "field_skylane_hold.wav"],
+  "sky-area": ["field_skylane_hold.ogg", "field_skylane_hold.wav"],
 };
 
 export const HIT_SOUND_GAIN_BY_KIND: Record<HitSoundKind, number> = {
@@ -17,7 +17,7 @@ export const HIT_SOUND_GAIN_BY_KIND: Record<HitSoundKind, number> = {
   sky: 1,
   tick: 1,
   hold: 1,
-  field: 0.6,
+  "sky-area": 0.6,
 };
 
 function assetUrl(fileName: string): string {

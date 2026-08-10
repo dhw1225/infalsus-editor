@@ -101,8 +101,8 @@ describe("native chart text", () => {
       { numerator: 4, denominator: 1 },
       { numerator: 7, denominator: 1 },
     ]);
-    const field = chart.notes.find((note) => note.type === "field");
-    expect(field?.type === "field" && field.segments[0]).toMatchObject({
+    const skyArea = chart.notes.find((note) => note.type === "field");
+    expect(skyArea?.type === "field" && skyArea.segments[0]).toMatchObject({
       leftEasing: "ease-out",
       rightEasing: "ease-in",
     });
@@ -186,7 +186,7 @@ describe("native chart text", () => {
     expect(exported.warnings).toContain("4 unknown or unsupported native lines were appended unchanged");
   });
 
-  it("keeps strict native time and Field group boundaries", () => {
+  it("keeps strict native time and SkyArea group boundaries", () => {
     const input = [
       "chart(170,4)",
       "tap(100.5,1,2)",

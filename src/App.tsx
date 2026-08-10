@@ -448,7 +448,7 @@ export default function App() {
         event.preventDefault();
         if (!document.querySelector(".timeline-surface:hover")) togglePlayback();
       } else if (!editingText) {
-        const shortcuts = ["tap", "hold", "flick-left", "flick-right", "field", "tempo", "scroll", "lane"] as const;
+        const shortcuts = ["tap", "hold", "flick-left", "flick-right", "sky-area", "tempo", "scroll", "lane"] as const;
         const index = Number(event.key) - 1;
         if (index >= 0 && index < shortcuts.length) store.setTool(shortcuts[index]);
         if (key === "v") store.setTool("select");

@@ -14,11 +14,13 @@ import {
   createEmptyProject,
   createEmptyChart,
   createId,
+  createSkyAreaNote,
   DEFAULT_TRACK_SPEED,
   DIFFICULTIES,
   clampedGroundTranslation,
   clampedSkyTranslation,
   firstGroundOverlap,
+  isSkyAreaNote,
   mirroredNote,
   laneVisibleAt,
   noteSkyBounds,
@@ -47,6 +49,7 @@ import type {
   TimelineObject,
   TimelineView,
   Tool,
+  SkyAreaNote,
 } from "../core";
 
 enablePatches();
@@ -94,7 +97,7 @@ interface EditorState {
   timeRangeStartUs?: number;
   timeRangeEndUs?: number;
   timeRangePhase: "start" | "end";
-  activeFieldSegmentId?: string;
+  activeSkyAreaSegmentId?: string;
   noteEditGesture?: NoteEditGesture;
   clipboard?: EditorClipboard;
   snapSubdivision: number;
@@ -131,13 +134,13 @@ interface EditorState {
   markSaved: (projectPath?: string) => void;
   setActiveDifficulty: (difficulty: Difficulty) => void;
   setTool: (tool: Tool) => void;
-  setSelection: (ids: string[], fieldSegmentId?: string) => void;
-  toggleSelection: (id: string, fieldSegmentId?: string) => void;
+  setSelection: (ids: string[], skyAreaSegmentId?: string) => void;
+  toggleSelection: (id: string, skyAreaSegmentId?: string) => void;
   setTimeRangeStart: (timeUs: number) => void;
   applyTimeRangeSelection: (startUs: number, endUs: number) => boolean;
   clearTimeRangeSelection: () => void;
   applySelectionInspectorUpdate: (update: SelectionInspectorUpdate) => boolean;
-  setActiveFieldSegment: (segmentId?: string) => void;
+  setActiveSkyAreaSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
   setShowGroundGrid: (showGroundGrid: boolean) => void;
@@ -158,10 +161,10 @@ interface EditorState {
   setStatusMessage: (message: string) => void;
   addAt: (timeUs: number, laneOrPosition: number) => string | undefined;
   updateNote: (id: string, updater: (note: Draft<NoteV1>) => void) => void;
-  appendFieldSegment: (noteId: string) => string | undefined;
-  removeFieldSegment: (noteId: string, segmentId: string) => void;
-  moveFieldStart: (noteId: string, startUs: number) => void;
-  setFieldSegmentDuration: (noteId: string, segmentId: string, durationUs: number) => void;
+  appendSkyAreaSegment: (noteId: string) => string | undefined;
+  removeSkyAreaSegment: (noteId: string, segmentId: string) => void;
+  moveSkyAreaStart: (noteId: string, startUs: number) => void;
+  setSkyAreaSegmentDuration: (noteId: string, segmentId: string, durationUs: number) => void;
   beginNoteEdit: (label: string) => boolean;
   /** Compatibility wrapper; movement applies to the current selection. */
   previewNoteMove: (noteId: string, deltaTimeUs: number, horizontalDelta: number) => void;
@@ -173,7 +176,7 @@ interface EditorState {
     segmentId?: string,
     endpoint?: "start" | "end",
   ) => void;
-  previewFieldSegmentEnd: (
+  previewSkyAreaSegmentEnd: (
     noteId: string,
     segmentId: string,
     requestedEndUs: number,
@@ -211,7 +214,7 @@ function sortChartReferences(bundle: Draft<ProjectBundleV1>): void {
 }
 
 function objectTimeUs(item: NoteV1 | ControlEvent): number {
-  return item.type === "field"
+  return isSkyAreaNote(item)
     ? (item.segments.length > 0 ? Math.min(...item.segments.map((segment) => segment.startUs)) : 0)
     : item.timeUs;
 }
@@ -252,7 +255,7 @@ function cloneClipboardSelection(chart: ChartV1, selectedIds: readonly string[])
 }
 
 function shiftNoteTime(note: NoteV1, deltaTimeUs: number): void {
-  if (note.type === "field") {
+  if (isSkyAreaNote(note)) {
     for (const segment of note.segments) {
       segment.startUs += deltaTimeUs;
       segment.endUs += deltaTimeUs;
@@ -282,7 +285,7 @@ function selectionHorizontalDeltas(
     (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
   );
   const skyNotes = notes.filter(
-    (note): note is Extract<NoteV1, { type: "flick" | "field" }> => note.type === "flick" || note.type === "field",
+    (note): note is FlickNote | SkyAreaNote => note.type === "flick" || isSkyAreaNote(note),
   );
   const laneEvents = events.filter(
     (event): event is Extract<ControlEvent, { type: "lane-visibility" }> => event.type === "lane-visibility",
@@ -335,7 +338,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   timeRangeStartUs: undefined,
   timeRangeEndUs: undefined,
   timeRangePhase: "start",
-  activeFieldSegmentId: undefined,
+  activeSkyAreaSegmentId: undefined,
   noteEditGesture: undefined,
   snapSubdivision: 4,
   snapEnabled: true,
@@ -391,7 +394,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       timeRangeStartUs: undefined,
       timeRangeEndUs: undefined,
       timeRangePhase: "start",
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
       past: state.past.slice(0, -1),
       future: [entry, ...state.future],
       dirty: true,
@@ -410,7 +413,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       timeRangeStartUs: undefined,
       timeRangeEndUs: undefined,
       timeRangePhase: "start",
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
       past: [...state.past, entry],
       future: state.future.slice(1),
       dirty: true,
@@ -425,7 +428,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangeStartUs: undefined,
     timeRangeEndUs: undefined,
     timeRangePhase: "start",
-    activeFieldSegmentId: undefined,
+    activeSkyAreaSegmentId: undefined,
     noteEditGesture: undefined,
     timelineView: undefined,
     timelineCollapsed: false,
@@ -447,7 +450,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangeStartUs: undefined,
     timeRangeEndUs: undefined,
     timeRangePhase: "start",
-    activeFieldSegmentId: undefined,
+    activeSkyAreaSegmentId: undefined,
     noteEditGesture: undefined,
     timelineView: undefined,
     timelineCollapsed: false,
@@ -483,7 +486,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       timeRangeStartUs: undefined,
       timeRangeEndUs: undefined,
       timeRangePhase: "start",
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
     });
     return true;
   },
@@ -513,7 +516,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       timeRangeStartUs: undefined,
       timeRangeEndUs: undefined,
       timeRangePhase: "start",
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
     });
     return true;
   },
@@ -525,7 +528,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangeStartUs: undefined,
     timeRangeEndUs: undefined,
     timeRangePhase: "start",
-    activeFieldSegmentId: undefined,
+    activeSkyAreaSegmentId: undefined,
     noteEditGesture: undefined,
     timelineView: undefined,
     timelineCollapsed: false,
@@ -553,7 +556,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         timeRangeStartUs: undefined,
         timeRangeEndUs: undefined,
         timeRangePhase: "start",
-        activeFieldSegmentId: undefined,
+        activeSkyAreaSegmentId: undefined,
       }
       : state
   )),
@@ -563,18 +566,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ? "start"
       : state.timeRangePhase,
   })),
-  setSelection: (selectedIds, activeFieldSegmentId) => set({
+  setSelection: (selectedIds, activeSkyAreaSegmentId) => set({
     selectedIds: [...new Set(selectedIds)],
-    activeFieldSegmentId: new Set(selectedIds).size === 1 ? activeFieldSegmentId : undefined,
+    activeSkyAreaSegmentId: new Set(selectedIds).size === 1 ? activeSkyAreaSegmentId : undefined,
   }),
-  toggleSelection: (id, fieldSegmentId) => set((state) => {
+  toggleSelection: (id, skyAreaSegmentId) => set((state) => {
     const selectedIds = state.selectedIds.includes(id)
       ? state.selectedIds.filter((selectedId) => selectedId !== id)
       : [...state.selectedIds, id];
     return {
       selectedIds,
-      activeFieldSegmentId: selectedIds.length === 1 && selectedIds[0] === id
-        ? fieldSegmentId
+      activeSkyAreaSegmentId: selectedIds.length === 1 && selectedIds[0] === id
+        ? skyAreaSegmentId
         : undefined,
     };
   }),
@@ -602,7 +605,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       timeRangeEndUs: upper,
       timeRangePhase: "start",
       selectedIds,
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
       statusMessage: selectedIds.length > 0
         ? `时间范围内已选择 ${selectedIds.length} 个对象`
         : "时间范围内未找到对象",
@@ -789,7 +792,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     return false;
   },
-  setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
+  setActiveSkyAreaSegment: (activeSkyAreaSegmentId) => set({ activeSkyAreaSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setShowGroundGrid: (showGroundGrid) => set({ showGroundGrid }),
@@ -847,7 +850,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!target) return undefined;
     set({
       selectedIds: [target.id],
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
       statusMessage: `${direction < 0 ? "上一个" : "下一个"}对象：${timelineObjectLabel(target.kind)}`,
     });
     return target;
@@ -887,7 +890,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (conflict) {
         set({
           selectedIds: [conflict.id],
-          activeFieldSegmentId: undefined,
+          activeSkyAreaSegmentId: undefined,
           statusMessage: "该位置已有重叠的地面按键",
         });
         return undefined;
@@ -913,21 +916,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             direction: tool === "flick-left" ? "left" : "right",
           });
           break;
-        case "field": {
+        case "sky-area": {
           const center = Math.min(0.8, Math.max(0.2, laneOrPosition));
-          chart.notes.push({
-            id,
-            type: "field",
-            segments: [{
-              id: createId(),
-              startUs: timeUs,
-              endUs: timeUs + defaultDurationUs,
-              start: { center: rationalFromFloat(center), width: rationalFromFloat(0.25) },
-              end: { center: rationalFromFloat(center), width: rationalFromFloat(0.25) },
-              leftEasing: "linear",
-              rightEasing: "linear",
-            }],
-          });
+          chart.notes.push(createSkyAreaNote(id, timeUs, defaultDurationUs, center));
           break;
         }
         case "tempo":
@@ -976,19 +967,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
-  appendFieldSegment: (noteId) => {
+  appendSkyAreaSegment: (noteId) => {
     const state = get();
     if (!state.bundle || !state.activeDifficulty) return undefined;
     const chart = chartOf(state.bundle, state.activeDifficulty);
     const note = chart.notes.find((item) => item.id === noteId);
-    if (note?.type !== "field") return undefined;
+    if (!note || !isSkyAreaNote(note)) return undefined;
     const last = note.segments.at(-1);
     if (!last) return undefined;
     const durationUs = new TimingMap(chart).durationUsForBeats(last.endUs, 1);
     const segmentId = createId();
     state.execute("追加 SkyArea 分段", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
-      if (target?.type !== "field") return;
+      if (!target || !isSkyAreaNote(target)) return;
       const previous = target.segments.at(-1);
       if (!previous) return;
       target.segments.push({
@@ -1007,16 +998,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         rightEasing: "linear",
       });
     });
-    set({ activeFieldSegmentId: segmentId });
+    set({ activeSkyAreaSegmentId: segmentId });
     return segmentId;
   },
 
-  removeFieldSegment: (noteId, segmentId) => {
+  removeSkyAreaSegment: (noteId, segmentId) => {
     const state = get();
     if (!state.activeDifficulty) return;
     state.execute("删除 SkyArea 分段", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
-      if (target?.type !== "field" || target.segments.length <= 1) return;
+      if (!target || !isSkyAreaNote(target) || target.segments.length <= 1) return;
       const index = target.segments.findIndex((segment) => segment.id === segmentId);
       if (index < 0) return;
       const removed = target.segments[index];
@@ -1029,12 +1020,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
-  moveFieldStart: (noteId, startUs) => {
+  moveSkyAreaStart: (noteId, startUs) => {
     const state = get();
     if (!state.activeDifficulty) return;
     state.execute("修改 SkyArea 起点", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
-      if (target?.type !== "field" || !target.segments[0]) return;
+      if (!target || !isSkyAreaNote(target) || !target.segments[0]) return;
       const deltaUs = Math.round(startUs) - target.segments[0].startUs;
       for (const segment of target.segments) {
         segment.startUs += deltaUs;
@@ -1043,12 +1034,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
-  setFieldSegmentDuration: (noteId, segmentId, durationUs) => {
+  setSkyAreaSegmentDuration: (noteId, segmentId, durationUs) => {
     const state = get();
     if (!state.activeDifficulty) return;
     state.execute("修改 SkyArea 分段时长", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
-      if (target?.type !== "field") return;
+      if (!target || !isSkyAreaNote(target)) return;
       const index = target.segments.findIndex((segment) => segment.id === segmentId);
       if (index < 0) return;
       const segment = target.segments[index];
@@ -1117,7 +1108,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   previewNoteMove: (noteId, deltaTimeUs, horizontalDelta) => {
     const state = get();
-    if (!state.selectedIds.includes(noteId)) set({ selectedIds: [noteId], activeFieldSegmentId: undefined });
+    if (!state.selectedIds.includes(noteId)) set({ selectedIds: [noteId], activeSkyAreaSegmentId: undefined });
     get().previewSelectionMove(deltaTimeUs, horizontalDelta);
   },
 
@@ -1125,7 +1116,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const gesture = state.noteEditGesture;
     if (!gesture) return state;
     const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
-    if (source?.type !== "flick" && source?.type !== "field") return state;
+    if (!source || (source.type !== "flick" && !isSkyAreaNote(source))) return state;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
       const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
       if (!target || target.type !== source.type) return;
@@ -1139,7 +1130,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         target.width = resized.width;
         return;
       }
-      if (target.type !== "field" || source.type !== "field" || !segmentId || !endpoint) return;
+      if (!isSkyAreaNote(target) || !isSkyAreaNote(source) || !segmentId || !endpoint) return;
       const sourceSegment = source.segments.find((segment) => segment.id === segmentId);
       const targetSegment = target.segments.find((segment) => segment.id === segmentId);
       if (!sourceSegment || !targetSegment) return;
@@ -1151,11 +1142,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
   }),
 
-  previewFieldSegmentEnd: (noteId, segmentId, requestedEndUs) => set((state) => {
+  previewSkyAreaSegmentEnd: (noteId, segmentId, requestedEndUs) => set((state) => {
     const gesture = state.noteEditGesture;
     if (!gesture || !Number.isFinite(requestedEndUs)) return state;
     const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
-    if (source?.type !== "field") return state;
+    if (!source || !isSkyAreaNote(source)) return state;
     const sourceIndex = source.segments.findIndex((segment) => segment.id === segmentId);
     if (sourceIndex < 0) return state;
     const sourceSegment = source.segments[sourceIndex];
@@ -1163,7 +1154,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const deltaUs = nextEndUs - sourceSegment.endUs;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
       const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
-      if (target?.type !== "field") return;
+      if (!target || !isSkyAreaNote(target)) return;
       const targetIndex = target.segments.findIndex((segment) => segment.id === segmentId);
       if (targetIndex < 0) return;
       target.segments[targetIndex].endUs = nextEndUs;
@@ -1233,7 +1224,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       target.notes = target.notes.filter((note) => !selected.has(note.id));
       target.events = target.events.filter((event) => !selected.has(event.id));
     });
-    set({ clipboard, selectedIds: [], activeFieldSegmentId: undefined });
+    set({ clipboard, selectedIds: [], activeSkyAreaSegmentId: undefined });
     return true;
   },
 
@@ -1247,7 +1238,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const note = structuredClone(source);
       note.id = createId();
       shiftNoteTime(note, deltaTimeUs);
-      if (note.type === "field") {
+      if (isSkyAreaNote(note)) {
         note.nativeGroupId = undefined;
         for (const segment of note.segments) segment.id = createId();
       }
@@ -1270,7 +1261,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     set({
       selectedIds: [...notes.map((note) => note.id), ...events.map((event) => event.id)],
-      activeFieldSegmentId: undefined,
+      activeSkyAreaSegmentId: undefined,
     });
     return true;
   },
@@ -1318,7 +1309,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       chart.notes = chart.notes.filter((note) => !selected.has(note.id));
       chart.events = chart.events.filter((event) => !selected.has(event.id));
     });
-    set({ selectedIds: [], activeFieldSegmentId: undefined });
+    set({ selectedIds: [], activeSkyAreaSegmentId: undefined });
   },
 }));
 

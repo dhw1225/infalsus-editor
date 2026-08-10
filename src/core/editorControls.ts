@@ -1,4 +1,4 @@
-import { noteStartUs, type ControlEvent, type NoteV1 } from "./types";
+import { isSkyAreaNote, noteStartUs, type ControlEvent, type NoteV1 } from "./types";
 
 export const PLAYBACK_RATE_MIN = 0.01;
 export const PLAYBACK_RATE_MAX = 9.99;
@@ -74,7 +74,7 @@ export function selectionHorizontalMode(
 ): SelectionHorizontalMode {
   if (events.some((event) => event.type !== "lane-visibility")) return "none";
   const groundNotes = notes.filter((note) => note.type === "tap" || note.type === "hold");
-  const skyNotes = notes.filter((note) => note.type === "flick" || note.type === "field");
+  const skyNotes = notes.filter((note) => note.type === "flick" || isSkyAreaNote(note));
   const hasGroundDomain = groundNotes.length > 0 || events.length > 0;
   const hasSkyDomain = skyNotes.length > 0;
   if (hasGroundDomain && !hasSkyDomain && groundNotes.length + skyNotes.length === notes.length) {

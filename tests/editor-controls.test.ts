@@ -74,7 +74,7 @@ describe("editor control normalization", () => {
         id: "field",
         type: "field",
         segments: [{
-          id: "field-segment",
+          id: "skyArea-segment",
           startUs: 400,
           endUs: 1_400,
           start: { center: { numerator: 1, denominator: 2 }, width: { numerator: 1, denominator: 4 } },

@@ -14,9 +14,9 @@ import {
   createFlickVisualShape,
   depthAtY,
   disabledLaneIntervals,
-  fieldJoinSpans,
+  skyAreaJoinSpans,
   formatMilliseconds,
-  fieldBoundsAt,
+  skyAreaBoundsAt,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
   groundLaneTimePoint,
@@ -24,6 +24,7 @@ import {
   groundSpanPoints,
   groundTimePoint,
   laneAtX,
+  isSkyAreaNote,
   noteSamples,
   rationalToNumber,
   rectangleIntersectsPolygon,
@@ -35,8 +36,11 @@ import {
   TimingMap,
   VisualTimingMap,
   type ChartV1,
+  type FlickNote,
   type NoteV1,
   type PerspectivePoint,
+  type SkyAreaNote,
+  type SkyAreaSegment,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
 
@@ -65,9 +69,9 @@ const THEME = {
   holdCore: 0xf4ffff,
   flickLeft: 0xb884ff,
   flickRight: 0x73efb4,
-  field: 0xc3acff,
-  fieldEdge: 0xf8efff,
-  fieldGlow: 0x7247e1,
+  skyArea: 0xc3acff,
+  skyAreaEdge: 0xf8efff,
+  skyAreaGlow: 0x7247e1,
   tempo: 0xff668e,
   scroll: 0xffa55e,
   laneEvent: 0x84e0ff,
@@ -84,7 +88,7 @@ interface EditorLayers {
   surfaceHighlight: Container;
   grid: Container;
   bodies: Container;
-  field: Container;
+  skyArea: Container;
   notes: Container;
   events: Container;
   edit: Container;
@@ -279,7 +283,7 @@ export function PerspectiveEditor({
   const timeRangeStartUs = useEditorStore((state) => state.timeRangeStartUs);
   const timeRangeEndUs = useEditorStore((state) => state.timeRangeEndUs);
   const timeRangePhase = useEditorStore((state) => state.timeRangePhase);
-  const activeFieldSegmentId = useEditorStore((state) => state.activeFieldSegmentId);
+  const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
@@ -325,7 +329,7 @@ export function PerspectiveEditor({
             surfaceHighlight: new Container(),
             grid: new Container(),
             bodies: new Container(),
-            field: new Container(),
+            skyArea: new Container(),
             notes: new Container(),
             events: new Container(),
             edit: new Container(),
@@ -336,7 +340,7 @@ export function PerspectiveEditor({
             layers.surfaceHighlight,
             layers.grid,
             layers.bodies,
-            layers.field,
+            layers.skyArea,
             layers.notes,
             layers.events,
             layers.edit,
@@ -503,13 +507,16 @@ export function PerspectiveEditor({
       const selected = new Set(state.selectedIds);
       const selectedNotes = activeChart?.notes.filter((item) => selected.has(item.id)) ?? [];
       const selectedEvents = activeChart?.events.filter((item) => selected.has(item.id)) ?? [];
-      const anchor = selectedNotes.find((item) => item.id === state.selectedIds[0])
-        ?? selectedEvents.find((item) => item.id === state.selectedIds[0]);
+      const anchorNote = selectedNotes.find((item) => item.id === state.selectedIds[0]);
+      const anchorEvent = selectedEvents.find((item) => item.id === state.selectedIds[0]);
+      const anchor = anchorNote ?? anchorEvent;
       const app = appRef.current;
       if (!activeChart || !anchor || !app) return;
       const horizontalMode = selectionHorizontalMode(selectedNotes, selectedEvents);
       if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && horizontalMode === "none") return;
-      const anchorTimeUs = anchor.type === "field" ? anchor.segments[0]?.startUs : anchor.timeUs;
+      const anchorTimeUs = anchorNote
+        ? isSkyAreaNote(anchorNote) ? anchorNote.segments[0]?.startUs : anchorNote.timeUs
+        : anchorEvent!.timeUs;
       if (anchorTimeUs === undefined || !state.beginNoteEdit("方向键移动按键")) return;
       const keyboardTiming = new TimingMap(activeChart);
       const keyboardVisualTiming = new VisualTimingMap(activeChart);
@@ -641,7 +648,7 @@ export function PerspectiveEditor({
       selected.has(note.id) && (note.type === "tap" || note.type === "hold")
     ));
     const selectedSky = chart.notes.some((note) => (
-      selected.has(note.id) && (note.type === "flick" || note.type === "field")
+      selected.has(note.id) && (note.type === "flick" || isSkyAreaNote(note))
     ));
     const singleGridSurface = showGroundGrid !== showSkyGrid;
     const highlightedGround = singleGridSurface ? showGroundGrid : selectedGround;
@@ -706,7 +713,7 @@ export function PerspectiveEditor({
     };
     const visibleEndUs = visualTiming.timeAtDepth(currentTimeUs, 1, trackSpeed);
     const pulse = playing ? 0.86 + Math.sin(currentTimeUs / 120_000) * 0.12 : 0.94;
-    let visibleFieldSegments = 0;
+    let visibleSkyAreaSegments = 0;
     let visibleWidthHandles = 0;
     let visibleDurationHandles = 0;
     let activeDurationHandle: PerspectivePoint | undefined;
@@ -755,7 +762,7 @@ export function PerspectiveEditor({
       if (state.tool === "select") return false;
       const skyTool = state.tool === "flick-left"
         || state.tool === "flick-right"
-        || state.tool === "field";
+        || state.tool === "sky-area";
       const groundTool = state.tool === "tap"
         || state.tool === "hold"
         || state.tool === "lane"
@@ -829,19 +836,19 @@ export function PerspectiveEditor({
       node: VisualNode,
       note: NoteV1,
       label: string,
-      fieldSegmentId?: string,
+      skyAreaSegmentId?: string,
     ) => {
       node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
         event.stopPropagation();
         if (useEditorStore.getState().tool === "time-range") {
           if (event.button === 0) handleRangePointer(
             event,
-            note.type === "field" ? note.segments[0]?.startUs : note.timeUs,
+            isSkyAreaNote(note) ? note.segments[0]?.startUs : note.timeUs,
           );
           return;
         }
         if (event.button === 2) {
-          if (note.type === "flick" || note.type === "field") {
+          if (note.type === "flick" || isSkyAreaNote(note)) {
             onSelectionIntent();
             placeAtPointer(event);
           } else {
@@ -854,11 +861,11 @@ export function PerspectiveEditor({
         onSelectionIntent();
         const state = useEditorStore.getState();
         if (event.ctrlKey) {
-          state.toggleSelection(note.id, fieldSegmentId);
+          state.toggleSelection(note.id, skyAreaSegmentId);
           return;
         }
         const alreadySelected = state.selectedIds.includes(note.id);
-        if (!alreadySelected) state.setSelection([note.id], fieldSegmentId);
+        if (!alreadySelected) state.setSelection([note.id], skyAreaSegmentId);
         state.setStatusMessage(`已选择 ${label}`);
         const layer = note.type === "tap" || note.type === "hold" ? "ground" : "sky";
         const groundPosition = layer === "ground"
@@ -876,7 +883,7 @@ export function PerspectiveEditor({
           startY: event.global.y,
           startDepth: position.depth,
           startHorizontal: groundPosition?.laneCoordinate ?? skyPosition!.ratio,
-          anchorTimeUs: note.type === "field" ? note.segments[0]?.startUs ?? 0 : note.timeUs,
+          anchorTimeUs: isSkyAreaNote(note) ? note.segments[0]?.startUs ?? 0 : note.timeUs,
           started: false,
         };
       });
@@ -897,7 +904,7 @@ export function PerspectiveEditor({
 
     const renderWidthHandle = (
       key: string,
-      note: Extract<NoteV1, { type: "flick" | "field" }>,
+      note: FlickNote | SkyAreaNote,
       ratio: number,
       timeUs: number,
       edge: "left" | "right",
@@ -926,7 +933,7 @@ export function PerspectiveEditor({
         onSelectionIntent();
         const state = useEditorStore.getState();
         state.setSelection([note.id], segmentId);
-        if (!state.beginNoteEdit(`调整 ${note.type.toUpperCase()} 宽度`)) return;
+        if (!state.beginNoteEdit(`调整 ${isSkyAreaNote(note) ? "SkyArea" : "Flick"} 宽度`)) return;
         pointerEditRef.current = {
           kind: "resize",
           noteId: note.id,
@@ -939,8 +946,8 @@ export function PerspectiveEditor({
     };
 
     const renderDurationHandle = (
-      note: Extract<NoteV1, { type: "field" }>,
-      segment: Extract<NoteV1, { type: "field" }>["segments"][number],
+      note: SkyAreaNote,
+      segment: SkyAreaSegment,
     ) => {
       const depth = depthFor(segment.endUs);
       if (!inView(depth)) return;
@@ -964,7 +971,7 @@ export function PerspectiveEditor({
         point.x - 7, point.y,
       ])
         .fill({ color: THEME.selected, alpha: 0.98 })
-        .stroke({ color: THEME.fieldEdge, alpha: 0.98, width: 1.4 });
+        .stroke({ color: THEME.skyAreaEdge, alpha: 0.98, width: 1.4 });
       node.interaction.circle(point.x, point.y, 14)
         .fill({ color: 0xffffff, alpha: 0.001 });
       node.interaction.cursor = "ns-resize";
@@ -1094,30 +1101,30 @@ export function PerspectiveEditor({
       }
     };
 
-    const drawFieldEndpoint = (
+    const drawSkyAreaEndpoint = (
       graphic: Graphics,
       left: PerspectivePoint,
       right: PerspectivePoint,
     ) => {
       line(graphic, [left, right])
-        .stroke({ color: THEME.fieldEdge, alpha: 0.7, width: 1.5 });
+        .stroke({ color: THEME.skyAreaEdge, alpha: 0.7, width: 1.5 });
     };
 
-    const drawFieldJoin = (
+    const drawSkyAreaJoin = (
       graphic: Graphics,
-      previous: Extract<NoteV1, { type: "field" }>['segments'][number],
-      next: Extract<NoteV1, { type: "field" }>['segments'][number],
+      previous: SkyAreaSegment,
+      next: SkyAreaSegment,
       timeUs: number,
     ) => {
       const depth = depthFor(timeUs);
       if (!inView(depth)) return;
-      const previousBounds = fieldBoundsAt(previous, timeUs);
-      const nextBounds = fieldBoundsAt(next, timeUs);
-      for (const span of fieldJoinSpans(previousBounds, nextBounds)) {
+      const previousBounds = skyAreaBoundsAt(previous, timeUs);
+      const nextBounds = skyAreaBoundsAt(next, timeUs);
+      for (const span of skyAreaJoinSpans(previousBounds, nextBounds)) {
         const left = Math.max(0, Math.min(1, span.left));
         const right = Math.max(0, Math.min(1, span.right));
         if (right - left <= 1e-6) continue;
-        drawFieldEndpoint(
+        drawSkyAreaEndpoint(
           graphic,
           skyPoint(layout, left, depth),
           skyPoint(layout, right, depth),
@@ -1173,26 +1180,26 @@ export function PerspectiveEditor({
             const timeUs = startUs + (endUs - startUs) * index / 28;
             const depth = depthFor(timeUs);
             if (!inView(depth)) continue;
-            const bounds = fieldBoundsAt(segment, timeUs);
+            const bounds = skyAreaBoundsAt(segment, timeUs);
             leftPoints.push(skyPoint(layout, bounds.left, depth));
             rightPoints.push(skyPoint(layout, bounds.right, depth));
           }
           if (leftPoints.length < 2) continue;
-          visibleFieldSegments += 1;
+          visibleSkyAreaSegments += 1;
           const polygon = [...leftPoints, ...rightPoints.slice().reverse()];
           registerSelectionShape(note.id, polygon);
           const node = acquire(
             `${note.id}:segment:${segment.id}`,
             note.id,
-            "field",
-            layers.field,
+            "sky-area",
+            layers.skyArea,
             "SKYAREA",
           );
-          line(node.glow, leftPoints).stroke({ color: THEME.fieldGlow, alpha: 0.34 * pulse, width: 11 });
-          line(node.glow, rightPoints).stroke({ color: THEME.fieldGlow, alpha: 0.34 * pulse, width: 11 });
-          node.body.poly(flatten(polygon)).fill({ color: THEME.field, alpha: 0.38 });
-          line(node.detail, leftPoints).stroke({ color: THEME.fieldEdge, alpha: 0.94, width: 2.2 });
-          line(node.detail, rightPoints).stroke({ color: THEME.fieldEdge, alpha: 0.94, width: 2.2 });
+          line(node.glow, leftPoints).stroke({ color: THEME.skyAreaGlow, alpha: 0.34 * pulse, width: 11 });
+          line(node.glow, rightPoints).stroke({ color: THEME.skyAreaGlow, alpha: 0.34 * pulse, width: 11 });
+          node.body.poly(flatten(polygon)).fill({ color: THEME.skyArea, alpha: 0.38 });
+          line(node.detail, leftPoints).stroke({ color: THEME.skyAreaEdge, alpha: 0.94, width: 2.2 });
+          line(node.detail, rightPoints).stroke({ color: THEME.skyAreaEdge, alpha: 0.94, width: 2.2 });
           const previous = note.segments[segmentIndex - 1];
           const next = note.segments[segmentIndex + 1];
           const clippedStart = startUs > segment.startUs;
@@ -1200,19 +1207,19 @@ export function PerspectiveEditor({
           const connectedToPrevious = previous?.endUs === segment.startUs;
           const connectedToNext = next?.startUs === segment.endUs;
           if (clippedStart || !connectedToPrevious) {
-            drawFieldEndpoint(node.detail, leftPoints[0], rightPoints[0]);
+            drawSkyAreaEndpoint(node.detail, leftPoints[0], rightPoints[0]);
           } else if (previous) {
-            drawFieldJoin(node.detail, previous, segment, segment.startUs);
+            drawSkyAreaJoin(node.detail, previous, segment, segment.startUs);
           }
           if (clippedEnd || !connectedToNext) {
-            drawFieldEndpoint(node.detail, leftPoints.at(-1)!, rightPoints.at(-1)!);
+            drawSkyAreaEndpoint(node.detail, leftPoints.at(-1)!, rightPoints.at(-1)!);
           }
           node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
           bindNoteInteraction(node, note, "SKYAREA", segment.id);
           decorateSelection(node, polygon);
         }
         if (selected.size === 1 && selected.has(note.id)) {
-          const activeSegment = note.segments.find((segment) => segment.id === activeFieldSegmentId)
+          const activeSegment = note.segments.find((segment) => segment.id === activeSkyAreaSegmentId)
             ?? note.segments[0];
           if (activeSegment) {
             for (const endpoint of ["start", "end"] as const) {
@@ -1244,7 +1251,7 @@ export function PerspectiveEditor({
         }
       }
 
-      if ((note.type === "hold" || note.type === "field")
+      if ((note.type === "hold" || isSkyAreaNote(note))
         && (hoveredId === note.id || selected.has(note.id))) {
         const node = acquire(`${note.id}:handles`, note.id, "handles", layers.edit, note.type.toUpperCase());
         for (const sample of noteSamples(note, chart)) {
@@ -1260,7 +1267,7 @@ export function PerspectiveEditor({
           } else {
             const segment = note.segments.find((item) => item.id === sample.segmentId);
             if (!segment) continue;
-            const bounds = fieldBoundsAt(segment, sample.timeUs);
+            const bounds = skyAreaBoundsAt(segment, sample.timeUs);
             point = skyPoint(layout, (bounds.left + bounds.right) / 2, depth);
           }
           node.detail.circle(point.x, point.y, 3.2)
@@ -1473,7 +1480,7 @@ export function PerspectiveEditor({
         const targetEndUs = state.snapEnabled
           ? timing.snapTimeUs(rawEndUs, state.snapSubdivision)
           : Math.round(rawEndUs);
-        state.previewFieldSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
+        state.previewSkyAreaSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
         return;
       }
       if (edit.kind === "resize") {
@@ -1570,7 +1577,7 @@ export function PerspectiveEditor({
     });
 
     hostRef.current?.setAttribute("data-visible-end-us", String(visibleEndUs));
-    hostRef.current?.setAttribute("data-visible-field-segments", String(visibleFieldSegments));
+    hostRef.current?.setAttribute("data-visible-skyarea-segments", String(visibleSkyAreaSegments));
     hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
     hostRef.current?.setAttribute("data-active-duration-handles", String(visibleDurationHandles));
     hostRef.current?.setAttribute("data-duration-handle-x", activeDurationHandle ? String(activeDurationHandle.x) : "");
@@ -1589,7 +1596,7 @@ export function PerspectiveEditor({
       [highlightedGround ? "ground" : "", highlightedSky ? "sky" : ""].filter(Boolean).join(","),
     );
   }, [
-    activeFieldSegmentId,
+    activeSkyAreaSegmentId,
     chart,
     currentTimeUs,
     hoveredId,

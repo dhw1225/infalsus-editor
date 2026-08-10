@@ -1,8 +1,8 @@
 import { rationalToNumber } from "./rational";
-import { applyEasing } from "./field";
+import { applyEasing } from "./skyArea";
 import { TimingMap } from "./timing";
-import { noteEndUs, noteStartUs } from "./types";
-import type { ChartV1, ControlEvent, Easing, NoteV1 } from "./types";
+import { isSkyAreaNote, noteEndUs, noteStartUs } from "./types";
+import type { ChartV1, ControlEvent, Easing, NoteV1, SkyAreaNote } from "./types";
 
 export const TIMELINE_MIN_TIME_US = -5_000_000;
 export const TIMELINE_MIN_VIEW_SPAN_US = 250_000;
@@ -19,7 +19,9 @@ export interface LoopRange {
   endUs: number;
 }
 
-export type TimelineObjectKind = NoteV1["type"] | ControlEvent["type"];
+export type TimelineObjectKind = Exclude<NoteV1["type"], SkyAreaNote["type"]>
+  | "sky-area"
+  | ControlEvent["type"];
 
 export interface TimelineSkySegmentPreview {
   startUs: number;
@@ -54,7 +56,7 @@ const TIMELINE_KIND_ORDER: Record<TimelineObjectKind, number> = {
   tap: 3,
   hold: 4,
   flick: 5,
-  field: 6,
+  "sky-area": 6,
 };
 
 const TIMELINE_KIND_LABELS: Record<TimelineObjectKind, string> = {
@@ -64,7 +66,7 @@ const TIMELINE_KIND_LABELS: Record<TimelineObjectKind, string> = {
   tap: "Tap",
   hold: "Hold",
   flick: "Flick",
-  field: "SkyArea",
+  "sky-area": "SkyArea",
 };
 
 export function timelineObjectLabel(kind: TimelineObjectKind): string {
@@ -86,13 +88,14 @@ export function timelineObjects(chart: ChartV1): TimelineObject[] {
       laneStart: event.type === "lane-visibility" ? event.lane : undefined,
       laneSpan: event.type === "lane-visibility" ? 1 : undefined,
     })),
-    ...chart.notes.map((note, sourceIndex) => {
+    ...chart.notes.map<TimelineObject>((note, sourceIndex) => {
+      const skyArea = isSkyAreaNote(note);
       const skyBounds = note.type === "flick"
         ? skyPreviewBounds([{ center: note.center, width: note.width }])
-        : note.type === "field"
+        : skyArea
           ? skyPreviewBounds(note.segments.flatMap((segment) => [segment.start, segment.end]))
           : undefined;
-      const skySegments = note.type === "field"
+      const skySegments = skyArea
         ? note.segments.map((segment) => ({
           startUs: segment.startUs,
           endUs: segment.endUs,
@@ -106,7 +109,7 @@ export function timelineObjects(chart: ChartV1): TimelineObject[] {
         : undefined;
       return {
         id: note.id,
-        kind: note.type,
+        kind: skyArea ? "sky-area" : note.type,
         startUs: noteStartUs(note),
         endUs: noteEndUs(note),
         sourceIndex,

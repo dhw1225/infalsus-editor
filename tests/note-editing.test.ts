@@ -58,8 +58,8 @@ describe("note editing geometry", () => {
     expect(clampedGroundTranslation(notes, 4)).toBe(1);
   });
 
-  it("mirrors Field geometry and swaps its native boundary easing", () => {
-    const field = mirroredNote({
+  it("mirrors SkyArea geometry and swaps its native boundary easing", () => {
+    const skyArea = mirroredNote({
       id: "field",
       type: "field",
       segments: [{
@@ -72,12 +72,12 @@ describe("note editing geometry", () => {
         rightEasing: "ease-out",
       }],
     });
-    expect(field.type).toBe("field");
-    if (field.type !== "field") return;
-    expect(rationalToNumber(field.segments[0].start.center)).toBeCloseTo(0.75);
-    expect(rationalToNumber(field.segments[0].end.center)).toBeCloseTo(0.25);
-    expect(field.segments[0].leftEasing).toBe("ease-out");
-    expect(field.segments[0].rightEasing).toBe("ease-in");
+    expect(skyArea.type).toBe("field");
+    if (skyArea.type !== "field") return;
+    expect(rationalToNumber(skyArea.segments[0].start.center)).toBeCloseTo(0.75);
+    expect(rationalToNumber(skyArea.segments[0].end.center)).toBeCloseTo(0.25);
+    expect(skyArea.segments[0].leftEasing).toBe("ease-out");
+    expect(skyArea.segments[0].rightEasing).toBe("ease-in");
   });
 
   it("mirrors Flick direction and normalizes only an existing native code", () => {

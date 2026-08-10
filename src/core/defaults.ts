@@ -1,9 +1,10 @@
-import { rational } from "./rational";
+import { rational, rationalFromFloat } from "./rational";
 import type {
   ChartV1,
   Difficulty,
   ProjectBundleV1,
   ProjectManifestV1,
+  SkyAreaNote,
 } from "./types";
 
 export const DIFFICULTIES: Difficulty[] = [
@@ -25,6 +26,32 @@ export function createId(): string {
     return crypto.randomUUID();
   }
   return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function createSkyAreaNote(
+  id: string,
+  startUs: number,
+  durationUs: number,
+  center: number,
+  width = 0.25,
+): SkyAreaNote {
+  const point = {
+    center: rationalFromFloat(center),
+    width: rationalFromFloat(width),
+  };
+  return {
+    id,
+    type: "field",
+    segments: [{
+      id: createId(),
+      startUs,
+      endUs: startUs + durationUs,
+      start: point,
+      end: { center: { ...point.center }, width: { ...point.width } },
+      leftEasing: "linear",
+      rightEasing: "linear",
+    }],
+  };
 }
 
 export function titleFromNativeFileName(fileName: string): string {

@@ -1,8 +1,9 @@
 import { rationalToNumber } from "./rational";
+import { isSkyAreaNote } from "./types";
 import type {
   ChartV1,
   Difficulty,
-  FieldSegment,
+  SkyAreaSegment,
   NoteV1,
   ValidationIssue,
 } from "./types";
@@ -18,19 +19,19 @@ function activeLanesForDifficulty(difficulty: Difficulty): Set<number> {
   }
 }
 
-function validateFieldSegment(segment: FieldSegment, groupId: string): ValidationIssue[] {
+function validateSkyAreaSegment(segment: SkyAreaSegment, groupId: string): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   if (segment.endUs <= segment.startUs) {
-    issues.push({ severity: "error", code: "field.duration", message: "SkyArea 段的结束时间必须晚于开始时间。", objectId: groupId });
+    issues.push({ severity: "error", code: "sky-area.duration", message: "SkyArea 段的结束时间必须晚于开始时间。", objectId: groupId });
   }
   for (const [label, point] of [["起点", segment.start], ["终点", segment.end]] as const) {
     const center = rationalToNumber(point.center);
     const width = rationalToNumber(point.width);
     if (width <= 0 || width > 1) {
-      issues.push({ severity: "error", code: "field.width", message: `${label}宽度必须在 0 到 1 之间。`, objectId: groupId });
+      issues.push({ severity: "error", code: "sky-area.width", message: `${label}宽度必须在 0 到 1 之间。`, objectId: groupId });
     }
     if (center - width / 2 < 0 || center + width / 2 > 1) {
-      issues.push({ severity: "error", code: "field.bounds", message: `${label}边界超出天空轨道。`, objectId: groupId });
+      issues.push({ severity: "error", code: "sky-area.bounds", message: `${label}边界超出天空轨道。`, objectId: groupId });
     }
   }
   return issues;
@@ -75,15 +76,15 @@ function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
     }
   }
 
-  if (note.type === "field") {
+  if (isSkyAreaNote(note)) {
     if (note.segments.length === 0) {
-      issues.push({ severity: "error", code: "field.empty", message: "SkyArea 至少需要一个分段。", objectId: note.id });
+      issues.push({ severity: "error", code: "sky-area.empty", message: "SkyArea 至少需要一个分段。", objectId: note.id });
     }
     note.segments.forEach((segment, index) => {
-      issues.push(...validateFieldSegment(segment, note.id));
+      issues.push(...validateSkyAreaSegment(segment, note.id));
       const previous = note.segments[index - 1];
       if (previous && Math.abs(previous.endUs - segment.startUs) > 2_000) {
-        issues.push({ severity: "warning", code: "field.gap", message: "同组 SkyArea 分段之间存在超过 2 ms 的时间间隙。", objectId: note.id });
+        issues.push({ severity: "warning", code: "sky-area.gap", message: "同组 SkyArea 分段之间存在超过 2 ms 的时间间隙。", objectId: note.id });
       }
     });
   }

@@ -83,7 +83,7 @@ describe("timeline SkyArea geometry", () => {
     );
 
     const objects = timelineObjects(chart);
-    expect(objects.filter((object) => object.kind === "field")).toHaveLength(2);
+    expect(objects.filter((object) => object.kind === "sky-area")).toHaveLength(2);
     expect(objects.find((object) => object.id === "segmented")?.skySegments).toHaveLength(2);
     expect(objects.find((object) => object.id === "segmented")?.skySegments?.[1]).toMatchObject({
       startUs: 1_100_000,

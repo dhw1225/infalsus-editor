@@ -146,11 +146,11 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 .field-row input:disabled { color: #718096; background: #0d121d; cursor: not-allowed; }
 .field-row input[type="checkbox"] { justify-self: start; accent-color: var(--purple); }
 .subsection-heading { margin: 15px 2px 8px; padding-top: 11px; border-top: 1px solid var(--line); color: #78859e; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
-.field-chain-heading { display: flex; align-items: center; justify-content: space-between; }
-.field-chain-actions { display: flex; gap: 4px; }
-.field-chain-actions button, .segment-tabs button { border: 1px solid #35415a; border-radius: 4px; background: #171d2b; color: #aebbd0; cursor: pointer; }
-.field-chain-actions button { width: 23px; height: 21px; padding: 0; }
-.field-chain-actions button:disabled { opacity: .35; cursor: default; }
+.skyarea-chain-heading { display: flex; align-items: center; justify-content: space-between; }
+.skyarea-chain-actions { display: flex; gap: 4px; }
+.skyarea-chain-actions button, .segment-tabs button { border: 1px solid #35415a; border-radius: 4px; background: #171d2b; color: #aebbd0; cursor: pointer; }
+.skyarea-chain-actions button { width: 23px; height: 21px; padding: 0; }
+.skyarea-chain-actions button:disabled { opacity: .35; cursor: default; }
 .segment-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 2px 10px; }
 .segment-tabs button { min-width: 27px; padding: 3px 7px; font-size: 10px; }
 .segment-tabs button.active { color: #0c111a; border-color: var(--cyan); background: var(--cyan); font-weight: 800; }

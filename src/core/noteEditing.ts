@@ -1,5 +1,5 @@
 import { rational, rationalFromFloat, rationalToNumber, subtractRational } from "./rational";
-import type { FieldPoint, NoteV1, Rational } from "./types";
+import type { FlickNote, SkyAreaNote, SkyAreaPoint, NoteV1, Rational } from "./types";
 
 const SKY_MIN_WIDTH = 0.01;
 
@@ -199,7 +199,7 @@ export function translatedSkyCenter(center: Rational, delta: number): Rational {
   return rationalFromFloat(rationalToNumber(center) + delta);
 }
 
-export function noteSkyBounds(note: Extract<NoteV1, { type: "flick" | "field" }>): SkyBounds[] {
+export function noteSkyBounds(note: FlickNote | SkyAreaNote): SkyBounds[] {
   if (note.type === "flick") return [skyBounds(note.center, note.width)];
   return note.segments.flatMap((segment) => [
     skyBounds(segment.start.center, segment.start.width),
@@ -208,11 +208,11 @@ export function noteSkyBounds(note: Extract<NoteV1, { type: "flick" | "field" }>
 }
 
 export function resizeSkyPoint(
-  point: FieldPoint,
+  point: SkyAreaPoint,
   edge: "left" | "right",
   requestedEdge: number,
   minimumWidth = SKY_MIN_WIDTH,
-): FieldPoint {
+): SkyAreaPoint {
   const bounds = skyBounds(point.center, point.width);
   const safeMinimumWidth = clamp(minimumWidth, Number.EPSILON, 1);
   const fixedEdge = edge === "left" ? bounds.right : bounds.left;

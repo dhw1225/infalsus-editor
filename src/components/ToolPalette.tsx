@@ -9,7 +9,7 @@ const TOOLS: Array<{ tool: Tool; glyph: string; shortcut: string }> = [
   { tool: "hold", glyph: "▮", shortcut: "2" },
   { tool: "flick-left", glyph: "←", shortcut: "3" },
   { tool: "flick-right", glyph: "→", shortcut: "4" },
-  { tool: "field", glyph: "〰", shortcut: "5" },
+  { tool: "sky-area", glyph: "〰", shortcut: "5" },
   { tool: "tempo", glyph: "♩", shortcut: "6" },
   { tool: "scroll", glyph: "⇅", shortcut: "7" },
   { tool: "lane", glyph: "⊘", shortcut: "8" },

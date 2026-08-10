@@ -17,7 +17,7 @@ const positiveRationalSchema = rationalSchema.extend({
   numerator: safeInteger.positive(),
 });
 
-const fieldPointSchema = z.object({
+const skyAreaPointSchema = z.object({
   center: rationalSchema,
   width: rationalSchema,
 });
@@ -49,20 +49,20 @@ const flickSchema = z.object({
   nativeCode: safeInteger.optional(),
 });
 
-const fieldSegmentSchema = z.object({
+const skyAreaSegmentSchema = z.object({
   id: uuidLike,
   startUs: safeInteger,
   endUs: safeInteger,
-  start: fieldPointSchema,
-  end: fieldPointSchema,
+  start: skyAreaPointSchema,
+  end: skyAreaPointSchema,
   leftEasing: z.enum(["linear", "ease-in", "ease-out"]),
   rightEasing: z.enum(["linear", "ease-in", "ease-out"]),
 });
 
-const fieldSchema = z.object({
+const skyAreaSchema = z.object({
   id: uuidLike,
   type: z.literal("field"),
-  segments: z.array(fieldSegmentSchema),
+  segments: z.array(skyAreaSegmentSchema),
   nativeGroupId: safeInteger.optional(),
 });
 
@@ -70,7 +70,7 @@ const noteSchema = z.discriminatedUnion("type", [
   tapSchema,
   holdSchema,
   flickSchema,
-  fieldSchema,
+  skyAreaSchema,
 ]);
 
 const tempoSchema = z.object({

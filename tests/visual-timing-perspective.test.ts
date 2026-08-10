@@ -23,7 +23,7 @@ import {
   VisualTimingMap,
   xAt,
   yAt,
-  type SkyAreaGroup,
+  type SkyAreaNote,
 } from "../src/core";
 
 describe("游戏式视觉时间映射", () => {
@@ -164,8 +164,8 @@ describe("双层透视几何", () => {
     );
   });
 
-  it("uses every Field segment when calculating its time range", () => {
-    const field: SkyAreaGroup = {
+  it("uses every SkyArea segment when calculating its time range", () => {
+    const skyArea: SkyAreaNote = {
       id: "field",
       type: "field",
       segments: [
@@ -190,7 +190,7 @@ describe("双层透视几何", () => {
       ],
     };
 
-    expect(noteStartUs(field)).toBe(500_000);
-    expect(noteEndUs(field)).toBe(3_000_000);
+    expect(noteStartUs(skyArea)).toBe(500_000);
+    expect(noteEndUs(skyArea)).toBe(3_000_000);
   });
 });

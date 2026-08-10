@@ -10,7 +10,7 @@
 | `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                 |
 | `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                     |
 | `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告                  |
-| `skyarea(...,shape_l,shape_r,length,group_id)` | 一个内部 `FieldSegment`                 | 支持；软件内称为 SkyArea；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
+| `skyarea(...,shape_l,shape_r,length,group_id)` | 一个内部 `SkyAreaSegment`               | 支持；持久化 DTO 仍使用 `type: "field"`；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
 | `bpm(timeMs,bpm,beats)`                        | `TempoEvent`                             | 支持；三参数格式                                         |
 | `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率                                               |
 | `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                        |

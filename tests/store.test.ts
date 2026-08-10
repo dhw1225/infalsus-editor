@@ -149,8 +149,8 @@ describe("command history", () => {
     const secondTapId = useEditorStore.getState().addAt(250_000, 3)!;
     useEditorStore.getState().setTool("hold");
     const holdId = useEditorStore.getState().addAt(400_000, 2)!;
-    useEditorStore.getState().setTool("field");
-    const fieldId = useEditorStore.getState().addAt(600_000, 0.5)!;
+    useEditorStore.getState().setTool("sky-area");
+    const skyAreaId = useEditorStore.getState().addAt(600_000, 0.5)!;
     useEditorStore.getState().setTool("tempo");
     const tempoId = useEditorStore.getState().addAt(250_000, 0)!;
     useEditorStore.getState().setTool("scroll");
@@ -162,9 +162,9 @@ describe("command history", () => {
     useEditorStore.getState().setCurrentTimeUs(2_000_000);
     expect(useEditorStore.getState().selectedIds).toEqual([tapId, secondTapId]);
 
-    const field = useEditorStore.getState().bundle?.charts.minimal?.notes.find((note) => note.id === fieldId);
-    if (field?.type !== "field") throw new Error("Expected Field");
-    useEditorStore.getState().setActiveFieldSegment(field.segments[0].id);
+    const skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes.find((note) => note.id === skyAreaId);
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    useEditorStore.getState().setActiveSkyAreaSegment(skyArea.segments[0].id);
     const historyLength = useEditorStore.getState().past.length;
     useEditorStore.getState().setTool("time-range");
     useEditorStore.getState().setTimeRangeStart(600_000);
@@ -175,10 +175,10 @@ describe("command history", () => {
     expect(state.tool).toBe("select");
     expect(state.timeRangeStartUs).toBe(250_000);
     expect(state.timeRangeEndUs).toBe(600_000);
-    expect(state.selectedIds).toEqual([secondTapId, holdId, fieldId, tempoId, scrollId]);
+    expect(state.selectedIds).toEqual([secondTapId, holdId, skyAreaId, tempoId, scrollId]);
     expect(state.selectedIds).not.toContain(tapId);
     expect(state.selectedIds).not.toContain(laneId);
-    expect(state.activeFieldSegmentId).toBeUndefined();
+    expect(state.activeSkyAreaSegmentId).toBeUndefined();
     expect(state.past).toHaveLength(historyLength);
 
     expect(useEditorStore.getState().beginNoteEdit("移动范围选区")).toBe(true);
@@ -187,23 +187,23 @@ describe("command history", () => {
     const movedChart = useEditorStore.getState().bundle?.charts.minimal;
     expect(movedChart?.notes.find((note) => note.id === secondTapId)).toMatchObject({ timeUs: 350_000 });
     expect(movedChart?.notes.find((note) => note.id === holdId)).toMatchObject({ timeUs: 500_000 });
-    const movedField = movedChart?.notes.find((note) => note.id === fieldId);
+    const movedField = movedChart?.notes.find((note) => note.id === skyAreaId);
     expect(movedField?.type).toBe("field");
     if (movedField?.type === "field") expect(movedField.segments[0].startUs).toBe(700_000);
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
   });
 
-  it("moves selected notes, every Field segment, and control events in one history entry", () => {
+  it("moves selected notes, every SkyArea segment, and control events in one history entry", () => {
     useEditorStore.getState().execute("准备 Inspector 批量移动", (draft) => {
       draft.charts.minimal!.notes.push(
         { id: "inspector-tap", type: "tap", timeUs: 100_000, laneStart: 1, laneSpan: 1 },
         { id: "inspector-hold", type: "hold", timeUs: 200_000, durationUs: 600_000, laneStart: 2, laneSpan: 1 },
         {
-          id: "inspector-field",
+          id: "inspector-skyArea",
           type: "field",
           segments: [
             {
-              id: "inspector-field-a",
+              id: "inspector-skyArea-a",
               startUs: 300_000,
               endUs: 500_000,
               start: { center: rationalFromFloat(0.25), width: rationalFromFloat(0.2) },
@@ -212,7 +212,7 @@ describe("command history", () => {
               rightEasing: "linear",
             },
             {
-              id: "inspector-field-b",
+              id: "inspector-skyArea-b",
               startUs: 500_000,
               endUs: 800_000,
               start: { center: rationalFromFloat(0.5), width: rationalFromFloat(0.2) },
@@ -232,7 +232,7 @@ describe("command history", () => {
     const selectedIds = [
       "inspector-tap",
       "inspector-hold",
-      "inspector-field",
+      "inspector-skyArea",
       "inspector-tempo",
       "inspector-scroll",
       "inspector-lane",
@@ -251,10 +251,10 @@ describe("command history", () => {
     const chart = state.bundle?.charts.minimal;
     expect(chart?.notes.find((note) => note.id === "inspector-tap")).toMatchObject({ timeUs: 225_001 });
     expect(chart?.notes.find((note) => note.id === "inspector-hold")).toMatchObject({ timeUs: 325_001 });
-    const field = chart?.notes.find((note) => note.id === "inspector-field");
-    expect(field?.type).toBe("field");
-    if (field?.type === "field") {
-      expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+    const skyArea = chart?.notes.find((note) => note.id === "inspector-skyArea");
+    expect(skyArea?.type).toBe("field");
+    if (skyArea?.type === "field") {
+      expect(skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
         [425_001, 625_001],
         [625_001, 925_001],
       ]);
@@ -263,9 +263,9 @@ describe("command history", () => {
 
     useEditorStore.getState().undo();
     state = useEditorStore.getState();
-    expect(state.bundle?.charts.minimal?.notes.find((note) => note.id === "inspector-field"))
+    expect(state.bundle?.charts.minimal?.notes.find((note) => note.id === "inspector-skyArea"))
       .toMatchObject({ type: "field" });
-    const restoredField = state.bundle?.charts.minimal?.notes.find((note) => note.id === "inspector-field");
+    const restoredField = state.bundle?.charts.minimal?.notes.find((note) => note.id === "inspector-skyArea");
     if (restoredField?.type === "field") expect(restoredField.segments[0].startUs).toBe(300_000);
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().bundle?.charts.minimal?.events.find((event) => event.id === "inspector-tempo")?.timeUs)
@@ -386,7 +386,7 @@ describe("command history", () => {
     expect(useEditorStore.getState().past).toHaveLength(historyLength);
   });
 
-  it("creates Hold and Field durations as one BPM-aware quarter note", () => {
+  it("creates Hold and SkyArea durations as one BPM-aware quarter note", () => {
     useEditorStore.getState().execute("设置 BPM", (draft) => {
       draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
     });
@@ -397,32 +397,32 @@ describe("command history", () => {
     expect(hold?.type).toBe("hold");
     if (hold?.type === "hold") expect(hold.durationUs).toBe(500_000);
 
-    useEditorStore.getState().setTool("field");
+    useEditorStore.getState().setTool("sky-area");
     useEditorStore.getState().addAt(0, 0.5);
-    const field = useEditorStore.getState().bundle?.charts.minimal?.notes[1];
-    expect(field?.type).toBe("field");
-    if (field?.type === "field") {
-      expect(field.segments[0].endUs - field.segments[0].startUs).toBe(500_000);
+    const skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[1];
+    expect(skyArea?.type).toBe("field");
+    if (skyArea?.type === "field") {
+      expect(skyArea.segments[0].endUs - skyArea.segments[0].startUs).toBe(500_000);
     }
   });
 
-  it("keeps Field segment durations and geometry independent while shifting the time chain", () => {
+  it("keeps SkyArea segment durations and geometry independent while shifting the time chain", () => {
     useEditorStore.getState().execute("设置 BPM", (draft) => {
       draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
     });
-    useEditorStore.getState().setTool("field");
+    useEditorStore.getState().setTool("sky-area");
     const noteId = useEditorStore.getState().addAt(0, 0.5)!;
-    useEditorStore.getState().appendFieldSegment(noteId);
+    useEditorStore.getState().appendSkyAreaSegment(noteId);
 
-    let field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    expect(field?.type).toBe("field");
-    if (field?.type !== "field") return;
-    const [firstId, secondId] = field.segments.map((segment) => segment.id);
+    let skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    expect(skyArea?.type).toBe("field");
+    if (skyArea?.type !== "field") return;
+    const [firstId, secondId] = skyArea.segments.map((segment) => segment.id);
 
-    useEditorStore.getState().setFieldSegmentDuration(noteId, firstId, 1_000_000);
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") return;
-    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+    useEditorStore.getState().setSkyAreaSegmentDuration(noteId, firstId, 1_000_000);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") return;
+    expect(skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
       [0, 1_000_000],
       [1_000_000, 1_500_000],
     ]);
@@ -432,53 +432,53 @@ describe("command history", () => {
       note.segments[1].start.center = { numerator: 3, denominator: 4 };
       note.segments[1].start.width = { numerator: 1, denominator: 10 };
     });
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") return;
-    expect(field.segments[0].end.center).toEqual({ numerator: 1, denominator: 2 });
-    expect(field.segments[0].end.width).toEqual({ numerator: 1, denominator: 4 });
-    expect(field.segments[1].start.center).toEqual({ numerator: 3, denominator: 4 });
-    expect(field.segments[1].start.width).toEqual({ numerator: 1, denominator: 10 });
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") return;
+    expect(skyArea.segments[0].end.center).toEqual({ numerator: 1, denominator: 2 });
+    expect(skyArea.segments[0].end.width).toEqual({ numerator: 1, denominator: 4 });
+    expect(skyArea.segments[1].start.center).toEqual({ numerator: 3, denominator: 4 });
+    expect(skyArea.segments[1].start.width).toEqual({ numerator: 1, denominator: 10 });
 
-    useEditorStore.getState().moveFieldStart(noteId, 250_000);
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") return;
-    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+    useEditorStore.getState().moveSkyAreaStart(noteId, 250_000);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") return;
+    expect(skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
       [250_000, 1_250_000],
       [1_250_000, 1_750_000],
     ]);
 
-    useEditorStore.getState().removeFieldSegment(noteId, firstId);
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") return;
-    expect(field.segments).toHaveLength(1);
-    expect(field.segments[0].id).toBe(secondId);
-    expect([field.segments[0].startUs, field.segments[0].endUs]).toEqual([250_000, 750_000]);
+    useEditorStore.getState().removeSkyAreaSegment(noteId, firstId);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") return;
+    expect(skyArea.segments).toHaveLength(1);
+    expect(skyArea.segments[0].id).toBe(secondId);
+    expect([skyArea.segments[0].startUs, skyArea.segments[0].endUs]).toEqual([250_000, 750_000]);
   });
 
   it("previews a SkyArea tail from the gesture snapshot and coalesces it into one command", () => {
-    useEditorStore.getState().setTool("field");
+    useEditorStore.getState().setTool("sky-area");
     const noteId = useEditorStore.getState().addAt(0, 0.5)!;
-    const secondId = useEditorStore.getState().appendFieldSegment(noteId)!;
-    let field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    const firstId = field.segments[0].id;
-    const originalTimes = field.segments.map(({ startUs, endUs }) => [startUs, endUs]);
-    const suffixGeometry = structuredClone(field.segments[1]);
+    const secondId = useEditorStore.getState().appendSkyAreaSegment(noteId)!;
+    let skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    const firstId = skyArea.segments[0].id;
+    const originalTimes = skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs]);
+    const suffixGeometry = structuredClone(skyArea.segments[1]);
     const suffixDurationUs = suffixGeometry.endUs - suffixGeometry.startUs;
     const historyLength = useEditorStore.getState().past.length;
 
     expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 时长")).toBe(true);
-    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, 800_000);
-    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, 900_000);
+    useEditorStore.getState().previewSkyAreaSegmentEnd(noteId, firstId, 800_000);
+    useEditorStore.getState().previewSkyAreaSegmentEnd(noteId, firstId, 900_000);
     useEditorStore.getState().commitNoteEdit();
 
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    expect(skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
       [0, 900_000],
       [900_000, 900_000 + suffixDurationUs],
     ]);
-    expect(field.segments[1]).toMatchObject({
+    expect(skyArea.segments[1]).toMatchObject({
       id: secondId,
       start: suffixGeometry.start,
       end: suffixGeometry.end,
@@ -488,27 +488,27 @@ describe("command history", () => {
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
 
     useEditorStore.getState().undo();
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual(originalTimes);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    expect(skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual(originalTimes);
 
     useEditorStore.getState().redo();
     useEditorStore.getState().markSaved();
     expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 时长")).toBe(true);
-    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, -1_000_000);
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    expect(field.segments[0].endUs).toBe(1);
-    expect(field.segments[1]).toMatchObject({ startUs: 1, endUs: 1 + suffixDurationUs });
+    useEditorStore.getState().previewSkyAreaSegmentEnd(noteId, firstId, -1_000_000);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    expect(skyArea.segments[0].endUs).toBe(1);
+    expect(skyArea.segments[1]).toMatchObject({ startUs: 1, endUs: 1 + suffixDurationUs });
     useEditorStore.getState().cancelNoteEdit();
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    expect(field.segments[0].endUs).toBe(900_000);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    expect(skyArea.segments[0].endUs).toBe(900_000);
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
     expect(useEditorStore.getState().dirty).toBe(false);
 
     expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 时长")).toBe(true);
-    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, 900_000);
+    useEditorStore.getState().previewSkyAreaSegmentEnd(noteId, firstId, 900_000);
     useEditorStore.getState().commitNoteEdit();
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
     expect(useEditorStore.getState().dirty).toBe(false);
@@ -555,31 +555,31 @@ describe("command history", () => {
     expect(chart?.notes.find((note) => note.id === secondId)).toMatchObject({ timeUs: 500_000 });
   });
 
-  it("moves an entire Field while preserving durations and resizes only one endpoint", () => {
-    useEditorStore.getState().setTool("field");
+  it("moves an entire SkyArea while preserving durations and resizes only one endpoint", () => {
+    useEditorStore.getState().setTool("sky-area");
     const noteId = useEditorStore.getState().addAt(0, 0.5)!;
-    const segmentId = useEditorStore.getState().appendFieldSegment(noteId)!;
-    expect(useEditorStore.getState().beginNoteEdit("移动 Field")).toBe(true);
+    const segmentId = useEditorStore.getState().appendSkyAreaSegment(noteId)!;
+    expect(useEditorStore.getState().beginNoteEdit("移动 SkyArea")).toBe(true);
     useEditorStore.getState().previewNoteMove(noteId, 250_000, 0.4);
     useEditorStore.getState().commitNoteEdit();
 
-    let field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    const durations = field.segments.map((segment) => segment.endUs - segment.startUs);
+    let skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    const durations = skyArea.segments.map((segment) => segment.endUs - segment.startUs);
     expect(durations[0]).toBeGreaterThan(0);
     expect(durations[1]).toBe(durations[0]);
-    expect(field.segments[0].startUs).toBe(250_000);
-    expect(field.segments[1].startUs).toBe(250_000 + durations[0]);
-    expect(field.segments[0].start.center).toEqual({ numerator: 7, denominator: 8 });
+    expect(skyArea.segments[0].startUs).toBe(250_000);
+    expect(skyArea.segments[1].startUs).toBe(250_000 + durations[0]);
+    expect(skyArea.segments[0].start.center).toEqual({ numerator: 7, denominator: 8 });
 
-    const unchanged = structuredClone(field.segments[0].end);
-    expect(useEditorStore.getState().beginNoteEdit("调整 Field 宽度")).toBe(true);
+    const unchanged = structuredClone(skyArea.segments[0].end);
+    expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 宽度")).toBe(true);
     useEditorStore.getState().previewSkyResize(noteId, "left", 0.25, segmentId, "start");
     useEditorStore.getState().commitNoteEdit();
-    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
-    if (field?.type !== "field") throw new Error("Expected Field");
-    expect(field.segments[0].end).toEqual(unchanged);
-    expect(field.segments[1].start.center).not.toEqual(field.segments[0].end.center);
+    skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
+    expect(skyArea.segments[0].end).toEqual(unchanged);
+    expect(skyArea.segments[1].start.center).not.toEqual(skyArea.segments[0].end.center);
   });
 
   it("moves selected notes and control events through time while silently ignoring horizontal input", () => {

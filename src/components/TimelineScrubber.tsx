@@ -107,7 +107,7 @@ function isGroundObject(object: TimelineObject): boolean {
 }
 
 function isSkyObject(object: TimelineObject): boolean {
-  return object.kind === "flick" || object.kind === "field";
+  return object.kind === "flick" || object.kind === "sky-area";
 }
 
 function skyBandBounds(centerValue: number, widthValue: number): { top: number; bottom: number } {
@@ -469,7 +469,7 @@ export function TimelineScrubber({
           context.fillRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
           context.globalAlpha = selected.has(object.id) ? 1 : 0.72;
           context.strokeRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
-        } else if (object.kind === "field") {
+        } else if (object.kind === "sky-area") {
           const segments = object.skySegments ?? [];
           if (segments.length === 0) {
             context.fillRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
@@ -739,7 +739,7 @@ export function TimelineScrubber({
       data-waveform-levels={waveform.levels.length}
       data-waveform-points={selectedLevel?.peaks.length ?? 0}
       data-marker-mode={detailedMarkers ? "detail" : "density"}
-      data-skyarea-objects={objects.filter((object) => object.kind === "field").length}
+      data-skyarea-objects={objects.filter((object) => object.kind === "sky-area").length}
       data-skyarea-segments={objects.reduce((count, object) => count + (object.skySegments?.length ?? 0), 0)}
       data-ground-preview-rows="6"
       data-loop-enabled={loopEnabled}

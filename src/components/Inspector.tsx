@@ -10,12 +10,14 @@ import {
   rationalEquals,
   rationalToNumber,
   selectionHorizontalMode,
+  isSkyAreaNote,
   TimingMap,
   validateChart,
   type ChartV1,
   type ControlEvent,
   type NoteV1,
   type Rational,
+  type SkyAreaNote,
 } from "../core";
 import {
   activeChart,
@@ -398,12 +400,12 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
   return (
     <>
       <div className="inspector-title">
-        <span className={`note-chip ${note.type}`}>{note.type === "field" ? "SKYAREA" : note.type.toUpperCase()}</span>
+        <span className={`note-chip ${note.type}`}>{isSkyAreaNote(note) ? "SKYAREA" : note.type.toUpperCase()}</span>
         <code>{note.id.slice(0, 8)}</code>
       </div>
-      {note.type !== "field" && (
+      {!isSkyAreaNote(note) && (
         <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(note.timeUs)} step={1} onCommit={(value) => update((target) => {
-          if (target.type !== "field") target.timeUs = millisecondsToMicroseconds(value);
+          if (!isSkyAreaNote(target)) target.timeUs = millisecondsToMicroseconds(value);
         })} />
       )}
       {(note.type === "tap" || note.type === "hold") && (
@@ -439,53 +441,53 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
           })}><option value="left">向左</option><option value="right">向右</option></select></label>
         </>
       )}
-      {note.type === "field" && note.segments[0] && (
-        <FieldSegmentInspector note={note} chart={chart} />
+      {isSkyAreaNote(note) && note.segments[0] && (
+        <SkyAreaSegmentInspector note={note} chart={chart} />
       )}
     </>
   );
 }
 
-function FieldSegmentInspector({
+function SkyAreaSegmentInspector({
   note,
   chart,
 }: {
-  note: Extract<NoteV1, { type: "field" }>;
+  note: SkyAreaNote;
   chart: ChartV1;
 }) {
   const updateNote = useEditorStore((state) => state.updateNote);
-  const appendFieldSegment = useEditorStore((state) => state.appendFieldSegment);
-  const removeFieldSegment = useEditorStore((state) => state.removeFieldSegment);
-  const moveFieldStart = useEditorStore((state) => state.moveFieldStart);
-  const setFieldSegmentDuration = useEditorStore((state) => state.setFieldSegmentDuration);
-  const activeFieldSegmentId = useEditorStore((state) => state.activeFieldSegmentId);
-  const setActiveFieldSegment = useEditorStore((state) => state.setActiveFieldSegment);
-  const requestedIndex = note.segments.findIndex((item) => item.id === activeFieldSegmentId);
+  const appendSkyAreaSegment = useEditorStore((state) => state.appendSkyAreaSegment);
+  const removeSkyAreaSegment = useEditorStore((state) => state.removeSkyAreaSegment);
+  const moveSkyAreaStart = useEditorStore((state) => state.moveSkyAreaStart);
+  const setSkyAreaSegmentDuration = useEditorStore((state) => state.setSkyAreaSegmentDuration);
+  const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
+  const setActiveSkyAreaSegment = useEditorStore((state) => state.setActiveSkyAreaSegment);
+  const requestedIndex = note.segments.findIndex((item) => item.id === activeSkyAreaSegmentId);
   const safeIndex = requestedIndex >= 0 ? requestedIndex : 0;
   const segment = note.segments[safeIndex];
   useEffect(() => {
-    if (segment && activeFieldSegmentId !== segment.id) setActiveFieldSegment(segment.id);
-  }, [activeFieldSegmentId, segment, setActiveFieldSegment]);
+    if (segment && activeSkyAreaSegmentId !== segment.id) setActiveSkyAreaSegment(segment.id);
+  }, [activeSkyAreaSegmentId, segment, setActiveSkyAreaSegment]);
   if (!segment) return null;
   const updateSegment = (recipe: (target: typeof segment) => void) => updateNote(note.id, (target) => {
-    if (target.type !== "field" || !target.segments[safeIndex]) return;
+    if (!isSkyAreaNote(target) || !target.segments[safeIndex]) return;
     const current = target.segments[safeIndex] as typeof segment;
     recipe(current);
   });
   const appendSegment = () => {
-    const segmentId = appendFieldSegment(note.id);
-    if (segmentId) setActiveFieldSegment(segmentId);
+    const segmentId = appendSkyAreaSegment(note.id);
+    if (segmentId) setActiveSkyAreaSegment(segmentId);
   };
   const removeSegment = () => {
     if (note.segments.length <= 1) return;
-    removeFieldSegment(note.id, segment.id);
-    setActiveFieldSegment(note.segments[Math.max(0, safeIndex - 1)]?.id);
+    removeSkyAreaSegment(note.id, segment.id);
+    setActiveSkyAreaSegment(note.segments[Math.max(0, safeIndex - 1)]?.id);
   };
   return (
     <>
-      <div className="subsection-heading field-chain-heading">
+      <div className="subsection-heading skyarea-chain-heading">
         <span>分段链 · 共 {note.segments.length} 段</span>
-        <span className="field-chain-actions">
+        <span className="skyarea-chain-actions">
           <button type="button" onClick={appendSegment} title="从当前末端连续追加">＋</button>
           <button type="button" onClick={removeSegment} disabled={note.segments.length <= 1} title="删除当前分段">－</button>
         </span>
@@ -496,7 +498,7 @@ function FieldSegmentInspector({
             type="button"
             className={index === safeIndex ? "active" : ""}
             key={item.id}
-            onClick={() => setActiveFieldSegment(item.id)}
+            onClick={() => setActiveSkyAreaSegment(item.id)}
           >
             {index + 1}
           </button>
@@ -507,14 +509,14 @@ function FieldSegmentInspector({
         label={safeIndex === 0 ? "整链开始 (ms)" : "分段开始 (ms)"}
         value={microsecondsToMilliseconds(segment.startUs)}
         disabled={safeIndex !== 0}
-        onCommit={(value) => moveFieldStart(note.id, millisecondsToMicroseconds(value))}
+        onCommit={(value) => moveSkyAreaStart(note.id, millisecondsToMicroseconds(value))}
       />
       <DurationFields
         key={`${note.id}:${segment.id}:duration`}
         chart={chart}
         startUs={segment.startUs}
         endUs={segment.endUs}
-        onDurationUsChange={(durationUs) => setFieldSegmentDuration(note.id, segment.id, durationUs)}
+        onDurationUsChange={(durationUs) => setSkyAreaSegmentDuration(note.id, segment.id, durationUs)}
       />
       <RationalField key={`${note.id}:${segment.id}:start-center`} label="起点中心" value={segment.start.center} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.start.center = value; })} />
       <RationalField key={`${note.id}:${segment.id}:start-width`} label="起点宽度" value={segment.start.width} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.start.width = value; })} />

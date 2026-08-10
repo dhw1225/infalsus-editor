@@ -191,11 +191,11 @@ describe("AudioTransport hit-sound scheduling", () => {
     expect(source.starts[0].when).toBeCloseTo(0.1 / 1.24);
   });
 
-  it("routes only persistent Field sounds through the reduced kind gain", async () => {
+  it("routes only persistent SkyArea sounds through the reduced kind gain", async () => {
     const transport = createTransport();
     transport.setHitSoundEvents([
       { id: "floor", timeUs: 0, kind: "floor", noteId: "floor" },
-      { id: "field", timeUs: 0, endTimeUs: 500_000, kind: "field", noteId: "field" },
+      { id: "sky-area", timeUs: 0, endTimeUs: 500_000, kind: "sky-area", noteId: "sky-area" },
     ]);
     await transport.play(0);
     const context = FakeAudioContext.instances[0];
@@ -224,11 +224,11 @@ describe("AudioTransport hit-sound scheduling", () => {
 
     const resumed = createTransport();
     resumed.setHitSoundEvents([{
-      id: "field",
+      id: "sky-area",
       timeUs: 0,
       endTimeUs: 500_000,
-      kind: "field",
-      noteId: "field",
+      kind: "sky-area",
+      noteId: "sky-area",
     }]);
     resumed.seek(250_000);
     await resumed.play();
@@ -290,18 +290,18 @@ describe("AudioTransport hit-sound scheduling", () => {
     const scheduled: string[] = [];
     transport.onHitSoundScheduled((event) => scheduled.push(event.id));
     transport.setHitSoundEvents([{
-      id: "crossing-field",
+      id: "crossing-sky-area",
       timeUs: 50_000,
       endTimeUs: 150_000,
-      kind: "field",
-      noteId: "crossing-field",
+      kind: "sky-area",
+      noteId: "crossing-sky-area",
     }]);
     transport.setLoopRange({ startUs: 100_000, endUs: 200_000 });
     await transport.play(100_000);
-    expect(scheduled).toEqual(["crossing-field", "crossing-field"]);
+    expect(scheduled).toEqual(["crossing-sky-area", "crossing-sky-area"]);
     const context = FakeAudioContext.instances[0];
     context.currentTime = 0.11;
     vi.advanceTimersByTime(25);
-    expect(scheduled).toEqual(["crossing-field", "crossing-field", "crossing-field"]);
+    expect(scheduled).toEqual(["crossing-sky-area", "crossing-sky-area", "crossing-sky-area"]);
   });
 });

@@ -8,7 +8,7 @@ export const zhCN = {
     hold: "Hold",
     "flick-left": "左 Flick",
     "flick-right": "右 Flick",
-    field: "SkyArea",
+    "sky-area": "SkyArea",
     tempo: "BPM",
     scroll: "流速",
     lane: "轨道显示",
