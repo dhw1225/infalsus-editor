@@ -1,0 +1,162 @@
+import type { Draft, Patch } from "immer";
+import type { StateCreator } from "zustand";
+import type {
+  ControlEvent,
+  Difficulty,
+  FlickDirection,
+  LoopRange,
+  NoteV1,
+  ProjectBundleV1,
+  Rational,
+  TimelineObject,
+  TimelineView,
+  Tool,
+} from "../core";
+
+export interface HistoryEntry {
+  label: string;
+  patches: Patch[];
+  inversePatches: Patch[];
+  activeDifficultyBefore?: Difficulty;
+  activeDifficultyAfter?: Difficulty;
+}
+
+export interface NoteEditGesture {
+  label: string;
+  before: ProjectBundleV1;
+  activeDifficulty: Difficulty;
+  selectedIds: string[];
+  patches: Patch[];
+  inversePatches: Patch[];
+}
+
+export interface EditorClipboard {
+  notes: NoteV1[];
+  events: ControlEvent[];
+  anchorTimeUs: number;
+}
+
+export interface EditorAlert {
+  title: string;
+  message: string;
+}
+
+export type SelectionInspectorUpdate =
+  | { kind: "time-offset"; deltaUs: number }
+  | { kind: "horizontal-offset"; delta: number }
+  | { kind: "ground-shape"; laneStart?: number; laneSpan?: number }
+  | { kind: "hold-duration"; durationUs: number }
+  | { kind: "flick-properties"; width?: Rational; direction?: FlickDirection };
+
+export interface HistorySlice {
+  past: HistoryEntry[];
+  future: HistoryEntry[];
+  dirty: boolean;
+  execute: (
+    label: string,
+    recipe: (draft: Draft<ProjectBundleV1>) => void,
+    nextActiveDifficulty?: Difficulty,
+  ) => void;
+  undo: () => void;
+  redo: () => void;
+}
+
+export interface DocumentSlice {
+  bundle?: ProjectBundleV1;
+  activeDifficulty?: Difficulty;
+  projectPath?: string;
+  createProject: (difficulty: Difficulty, level: string, title: string) => void;
+  createImportedProject: (bundle: ProjectBundleV1) => void;
+  addDifficulty: (difficulty: Difficulty, level: string) => boolean;
+  removeDifficulty: (difficulty: Difficulty) => boolean;
+  loadProject: (bundle: ProjectBundleV1, projectPath?: string) => void;
+  markSaved: (projectPath?: string) => void;
+  setActiveDifficulty: (difficulty: Difficulty) => void;
+}
+
+export interface SelectionSlice {
+  tool: Tool;
+  selectedIds: string[];
+  timeRangeStartUs?: number;
+  timeRangeEndUs?: number;
+  timeRangePhase: "start" | "end";
+  activeSkyAreaSegmentId?: string;
+  noteEditGesture?: NoteEditGesture;
+  clipboard?: EditorClipboard;
+  alert?: EditorAlert;
+  statusMessage: string;
+  setTool: (tool: Tool) => void;
+  setSelection: (ids: string[], skyAreaSegmentId?: string) => void;
+  toggleSelection: (id: string, skyAreaSegmentId?: string) => void;
+  setTimeRangeStart: (timeUs: number) => void;
+  applyTimeRangeSelection: (startUs: number, endUs: number) => boolean;
+  clearTimeRangeSelection: () => void;
+  applySelectionInspectorUpdate: (update: SelectionInspectorUpdate) => boolean;
+  setActiveSkyAreaSegment: (segmentId?: string) => void;
+  showAlert: (title: string, message: string) => void;
+  dismissAlert: () => void;
+  setStatusMessage: (message: string) => void;
+  addAt: (timeUs: number, laneOrPosition: number) => string | undefined;
+  updateNote: (id: string, updater: (note: Draft<NoteV1>) => void) => void;
+  appendSkyAreaSegment: (noteId: string) => string | undefined;
+  removeSkyAreaSegment: (noteId: string, segmentId: string) => void;
+  moveSkyAreaStart: (noteId: string, startUs: number) => void;
+  setSkyAreaSegmentDuration: (noteId: string, segmentId: string, durationUs: number) => void;
+  beginNoteEdit: (label: string) => boolean;
+  /** Compatibility wrapper; movement applies to the current selection. */
+  previewNoteMove: (noteId: string, deltaTimeUs: number, horizontalDelta: number) => void;
+  previewSelectionMove: (deltaTimeUs: number, horizontalDelta: number) => void;
+  previewSkyResize: (
+    noteId: string,
+    edge: "left" | "right",
+    requestedEdge: number,
+    segmentId?: string,
+    endpoint?: "start" | "end",
+  ) => void;
+  previewSkyAreaSegmentEnd: (
+    noteId: string,
+    segmentId: string,
+    requestedEndUs: number,
+  ) => void;
+  commitNoteEdit: () => void;
+  cancelNoteEdit: () => void;
+  copySelected: () => boolean;
+  cutSelected: () => boolean;
+  pasteClipboard: () => boolean;
+  mirrorSelected: () => boolean;
+  deleteSelected: () => void;
+}
+
+export interface PlaybackSessionSlice {
+  snapSubdivision: number;
+  snapEnabled: boolean;
+  showGroundGrid: boolean;
+  showSkyGrid: boolean;
+  timelineView?: TimelineView;
+  timelineCollapsed: boolean;
+  loopRange?: LoopRange;
+  loopEnabled: boolean;
+  currentTimeUs: number;
+  playbackRate: number;
+  trackSpeed: number;
+  hitSoundVolume: number;
+  playing: boolean;
+  setSnapSubdivision: (value: number) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setShowGroundGrid: (showGroundGrid: boolean) => void;
+  setShowSkyGrid: (showSkyGrid: boolean) => void;
+  setTimelineView: (view?: TimelineView) => void;
+  setTimelineCollapsed: (collapsed: boolean) => void;
+  setLoopRange: (range?: LoopRange) => void;
+  setLoopEnabled: (enabled: boolean) => void;
+  alignBeatZeroToCurrentTime: () => boolean;
+  navigateTimelineObject: (direction: -1 | 1) => TimelineObject | undefined;
+  setCurrentTimeUs: (timeUs: number) => void;
+  setPlaybackRate: (rate: number) => void;
+  setTrackSpeed: (speed: number) => void;
+  setHitSoundVolume: (volume: number) => void;
+  setPlaying: (playing: boolean) => void;
+}
+
+export type EditorState = HistorySlice & DocumentSlice & SelectionSlice & PlaybackSessionSlice;
+export type EditorSlice<T> = StateCreator<EditorState, [], [], T>;

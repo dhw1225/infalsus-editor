@@ -1,0 +1,71 @@
+import { applyPatches, produceWithPatches } from "immer";
+import { validActiveDifficulty } from "./editorStoreHelpers";
+import type { EditorSlice, HistorySlice } from "./editorState";
+
+export const createHistorySlice: EditorSlice<HistorySlice> = (set) => ({
+  past: [],
+  future: [],
+  dirty: false,
+  execute: (label, recipe, nextActiveDifficulty) => set((state) => {
+    if (!state.bundle || state.noteEditGesture) return state;
+    const [candidate, patches, inversePatches] = produceWithPatches(state.bundle, recipe);
+    if (patches.length === 0) return state;
+    const [bundle, metadataPatches, metadataInversePatches] = produceWithPatches(candidate, (draft) => {
+      draft.manifest.metadata.updatedAt = new Date().toISOString();
+    });
+    const activeDifficultyAfter = validActiveDifficulty(bundle, nextActiveDifficulty ?? state.activeDifficulty);
+    return {
+      bundle,
+      activeDifficulty: activeDifficultyAfter,
+      past: [...state.past, {
+        label,
+        patches: [...patches, ...metadataPatches],
+        inversePatches: [...metadataInversePatches, ...inversePatches],
+        activeDifficultyBefore: state.activeDifficulty,
+        activeDifficultyAfter,
+      }].slice(-200),
+      future: [],
+      dirty: true,
+      statusMessage: label,
+    };
+  }),
+
+  undo: () => set((state) => {
+    const entry = state.past.at(-1);
+    if (!entry || !state.bundle) return state;
+    const bundle = applyPatches(state.bundle, entry.inversePatches);
+    return {
+      bundle,
+      activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyBefore),
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeSkyAreaSegmentId: undefined,
+      past: state.past.slice(0, -1),
+      future: [entry, ...state.future],
+      dirty: true,
+      statusMessage: `撤销：${entry.label}`,
+    };
+  }),
+
+  redo: () => set((state) => {
+    const entry = state.future[0];
+    if (!entry || !state.bundle) return state;
+    const bundle = applyPatches(state.bundle, entry.patches);
+    return {
+      bundle,
+      activeDifficulty: validActiveDifficulty(bundle, entry.activeDifficultyAfter),
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeSkyAreaSegmentId: undefined,
+      past: [...state.past, entry],
+      future: state.future.slice(1),
+      dirty: true,
+      statusMessage: `重做：${entry.label}`,
+    };
+  }),
+
+});

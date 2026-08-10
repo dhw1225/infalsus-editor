@@ -110,6 +110,33 @@ describe("command history", () => {
     useEditorStore.getState().setShowSkyGrid(false);
   });
 
+  it("shares one history gateway across document and editing slices while session actions stay transient", () => {
+    const initial = useEditorStore.getState();
+    initial.markSaved();
+    const bundleBeforeSession = useEditorStore.getState().bundle;
+    initial.setCurrentTimeUs(750_000);
+    initial.setPlaybackRate(1.25);
+    initial.setLoopRange({ startUs: 100_000, endUs: 400_000 });
+    expect(useEditorStore.getState().bundle).toBe(bundleBeforeSession);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+
+    expect(useEditorStore.getState().addDifficulty("ultimate", "10")).toBe(true);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(useEditorStore.getState().dirty).toBe(true);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().bundle?.charts.ultimate).toBeUndefined();
+
+    useEditorStore.getState().createProject("minimal", "", "Shared Gateway Test");
+    const historyBeforeEdit = useEditorStore.getState().past.length;
+    useEditorStore.getState().setTool("tap");
+    const noteId = useEditorStore.getState().addAt(250_000, 2);
+    expect(noteId).toBeDefined();
+    expect(useEditorStore.getState().past).toHaveLength(historyBeforeEdit + 1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().bundle?.charts.minimal?.notes).toEqual([]);
+  });
+
   it("navigates simultaneous timeline objects individually and wraps", () => {
     const state = useEditorStore.getState();
     state.execute("创建时间轴对象", (draft) => {
