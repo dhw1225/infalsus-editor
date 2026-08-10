@@ -158,6 +158,14 @@ function microToNativeDecimal(value: number): string {
   return `${sign}${whole}.${String(fraction).padStart(6, "0").replace(/0+$/, "")}`;
 }
 
+function bpmMicroToNativeDecimal(value: number): string {
+  const decimal = microToNativeDecimal(value);
+  const dotIndex = decimal.indexOf(".");
+  if (dotIndex < 0) return `${decimal}.00`;
+  const fractionalDigits = decimal.length - dotIndex - 1;
+  return fractionalDigits >= 2 ? decimal : decimal.padEnd(decimal.length + 2 - fractionalDigits, "0");
+}
+
 function nativeRationalDecimal(value: Rational): { text: string; exact: boolean } {
   const numeric = rationalToNumber(value);
   const text = numeric.toFixed(9).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/, "$1");
@@ -468,7 +476,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
       if (!beats.exact) warnings.push(`Tempo beats ${event.beats.numerator}/${event.beats.denominator} is not exactly representable as a native decimal; rounded to ${beats.text}`);
       add(
         event.timeUs,
-        `bpm(${timeUsToMs(event.timeUs, "BPM time", warnings)},${microToNativeDecimal(event.bpmMicro)},${beats.text})`,
+        `bpm(${timeUsToMs(event.timeUs, "BPM time", warnings)},${bpmMicroToNativeDecimal(event.bpmMicro)},${beats.text})`,
       );
     } else if (event.type === "scroll-speed") {
       add(
@@ -487,7 +495,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
   if (!baseBeats.exact) warnings.push(`Chart beats ${chart.baseTiming.beats.numerator}/${chart.baseTiming.beats.denominator} is not exactly representable as a native decimal; rounded to ${baseBeats.text}`);
   entries.sort((left, right) => left.timeUs - right.timeUs || left.order - right.order);
   const lines = [
-    `chart(${microToNativeDecimal(chart.baseTiming.bpmMicro)},${baseBeats.text})`,
+    `chart(${bpmMicroToNativeDecimal(chart.baseTiming.bpmMicro)},${baseBeats.text})`,
     ...entries.map((entry) => entry.line),
   ];
   if (chart.native?.unknownLines.length) {

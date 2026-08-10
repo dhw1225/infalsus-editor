@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import {
-  rationalFromFloat,
-  rationalToNumber,
+  formatRationalDisplay,
   formatBeatCount,
   formatBeatDuration,
   microsecondsToMilliseconds,
   millisecondsToMicroseconds,
   parseBeatCount,
+  parseRationalInput,
+  rationalEquals,
+  rationalToNumber,
   selectionHorizontalMode,
   TimingMap,
   validateChart,
@@ -83,6 +85,85 @@ function NumberField({
         min={min}
         max={max}
         disabled={disabled}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setDirty(true);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            reset();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function RationalField({
+  label,
+  value,
+  min,
+  max,
+  invalidTitle = "无法修改坐标",
+  invalidMessage = "请输入有效范围内的整数、小数或分数，例如 0、0.5、3/8。",
+  onCommit,
+}: {
+  label: string;
+  value: Rational;
+  min?: number;
+  max?: number;
+  invalidTitle?: string;
+  invalidMessage?: string;
+  onCommit: (value: Rational) => void;
+}) {
+  const showAlert = useEditorStore((state) => state.showAlert);
+  const display = formatRationalDisplay(value);
+  const canonical = display.text;
+  const [draft, setDraft] = useState(canonical);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    setDraft(canonical);
+    setDirty(false);
+  }, [canonical, display.exactText]);
+
+  const reset = () => {
+    setDraft(canonical);
+    setDirty(false);
+  };
+  const commit = () => {
+    if (!dirty) return;
+    const raw = draft.trim();
+    try {
+      const parsed = parseRationalInput(raw);
+      const numeric = rationalToNumber(parsed);
+      if (!Number.isFinite(numeric)
+        || (min !== undefined && numeric < min)
+        || (max !== undefined && numeric > max)) {
+        throw new Error("Rational value is outside the accepted range");
+      }
+      if (raw !== canonical && !rationalEquals(parsed, value)) onCommit(parsed);
+      reset();
+    } catch {
+      reset();
+      showAlert(invalidTitle, invalidMessage);
+    }
+  };
+
+  return (
+    <label className="field-row">
+      <span>{label}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={draft}
+        spellCheck={false}
+        title={display.approximated ? `显示近似值；精确值为 ${display.exactText}` : undefined}
         onChange={(event) => {
           setDraft(event.target.value);
           setDirty(true);
@@ -347,11 +428,11 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
       )}
       {note.type === "flick" && (
         <>
-          <NumberField label="中心" value={rationalToNumber(note.center)} step={0.01} min={0} max={1} onCommit={(value) => update((target) => {
-            if (target.type === "flick") target.center = rationalFromFloat(value);
+          <RationalField label="中心" value={note.center} min={0} max={1} onCommit={(value) => update((target) => {
+            if (target.type === "flick") target.center = value;
           })} />
-          <NumberField label="宽度" value={rationalToNumber(note.width)} step={0.01} min={0.01} max={1} onCommit={(value) => update((target) => {
-            if (target.type === "flick") target.width = rationalFromFloat(value);
+          <RationalField label="宽度" value={note.width} min={0.01} max={1} onCommit={(value) => update((target) => {
+            if (target.type === "flick") target.width = value;
           })} />
           <label className="field-row"><span>方向</span><select value={note.direction} onChange={(event) => update((target) => {
             if (target.type === "flick") target.direction = event.target.value as "left" | "right";
@@ -435,10 +516,10 @@ function FieldSegmentInspector({
         endUs={segment.endUs}
         onDurationUsChange={(durationUs) => setFieldSegmentDuration(note.id, segment.id, durationUs)}
       />
-      <NumberField key={`${note.id}:${segment.id}:start-center`} label="起点中心" value={rationalToNumber(segment.start.center)} step={0.01} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.start.center = rationalFromFloat(value); })} />
-      <NumberField key={`${note.id}:${segment.id}:start-width`} label="起点宽度" value={rationalToNumber(segment.start.width)} step={0.01} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.start.width = rationalFromFloat(value); })} />
-      <NumberField key={`${note.id}:${segment.id}:end-center`} label="终点中心" value={rationalToNumber(segment.end.center)} step={0.01} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.end.center = rationalFromFloat(value); })} />
-      <NumberField key={`${note.id}:${segment.id}:end-width`} label="终点宽度" value={rationalToNumber(segment.end.width)} step={0.01} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.end.width = rationalFromFloat(value); })} />
+      <RationalField key={`${note.id}:${segment.id}:start-center`} label="起点中心" value={segment.start.center} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.start.center = value; })} />
+      <RationalField key={`${note.id}:${segment.id}:start-width`} label="起点宽度" value={segment.start.width} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.start.width = value; })} />
+      <RationalField key={`${note.id}:${segment.id}:end-center`} label="终点中心" value={segment.end.center} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.end.center = value; })} />
+      <RationalField key={`${note.id}:${segment.id}:end-width`} label="终点宽度" value={segment.end.width} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.end.width = value; })} />
       <label className="field-row"><span>左边界曲线</span><select value={segment.leftEasing} onChange={(event) => updateSegment((target) => { target.leftEasing = event.target.value as typeof target.leftEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
       <label className="field-row"><span>右边界曲线</span><select value={segment.rightEasing} onChange={(event) => updateSegment((target) => { target.rightEasing = event.target.value as typeof target.rightEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
     </>
@@ -548,10 +629,101 @@ function BatchNumberField({
   );
 }
 
+function BatchRationalField({
+  label,
+  value,
+  min,
+  max,
+  placeholder = "多个值",
+  onApply,
+}: {
+  label: string;
+  value?: Rational;
+  min?: number;
+  max?: number;
+  placeholder?: string;
+  onApply: (value: Rational) => boolean;
+}) {
+  const showAlert = useEditorStore((state) => state.showAlert);
+  const display = value === undefined ? undefined : formatRationalDisplay(value);
+  const canonical = display?.text ?? "";
+  const [draft, setDraft] = useState(canonical);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    setDraft(canonical);
+    setDirty(false);
+  }, [canonical, display?.exactText]);
+
+  const reset = () => {
+    setDraft(canonical);
+    setDirty(false);
+  };
+  const apply = () => {
+    if (!dirty) return;
+    const raw = draft.trim();
+    try {
+      const parsed = parseRationalInput(raw);
+      const numeric = rationalToNumber(parsed);
+      if (!Number.isFinite(numeric)
+        || (min !== undefined && numeric < min)
+        || (max !== undefined && numeric > max)) {
+        throw new Error("Rational value is outside the accepted range");
+      }
+      if (value === undefined || (raw !== canonical && !rationalEquals(parsed, value))) {
+        onApply(parsed);
+      }
+      reset();
+    } catch {
+      reset();
+      showAlert(
+        "无法应用批量修改",
+        "请输入有效范围内的整数、小数或分数，例如 0、0.5、3/8。",
+      );
+    }
+  };
+
+  return (
+    <div className="batch-field">
+      <label className="field-row">
+        <span>{label}</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={draft}
+          placeholder={placeholder}
+          spellCheck={false}
+          title={display?.approximated ? `显示近似值；精确值为 ${display.exactText}` : undefined}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setDirty(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              apply();
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              reset();
+            }
+          }}
+        />
+      </label>
+      <button type="button" onClick={apply} disabled={!dirty}>应用</button>
+    </div>
+  );
+}
+
 function commonNumber<T>(items: readonly T[], read: (item: T) => number): number | undefined {
   if (items.length === 0) return undefined;
   const first = read(items[0]);
   return items.every((item) => read(item) === first) ? first : undefined;
+}
+
+function commonRational<T>(items: readonly T[], read: (item: T) => Rational): Rational | undefined {
+  if (items.length === 0) return undefined;
+  const first = read(items[0]);
+  return items.every((item) => rationalEquals(read(item), first)) ? first : undefined;
 }
 
 function MultiSelectionInspector({
@@ -641,13 +813,12 @@ function MultiSelectionInspector({
       {allFlick && (
         <>
           <div className="subsection-heading">FLICK 公共属性</div>
-          <BatchNumberField
+          <BatchRationalField
             label="宽度"
-            value={commonNumber(flickNotes, (note) => rationalToNumber(note.width))}
+            value={commonRational(flickNotes, (note) => note.width)}
             min={0.01}
             max={1}
-            step={0.01}
-            onApply={(value) => apply({ kind: "flick-properties", width: rationalFromFloat(value) })}
+            onApply={(value) => apply({ kind: "flick-properties", width: value })}
           />
           <label className="field-row">
             <span>方向</span>

@@ -112,10 +112,10 @@ describe("native chart text", () => {
     const first = parseNativeChart(synthetic).chart;
     const exported = exportNativeChart(first);
     expect(exported.warnings).toEqual([]);
-    expect(exported.text).toContain("chart(170,0.5)");
-    expect(exported.text).toContain("bpm(1000,200,3)");
-    expect(exported.text).toContain("bpm(1200,210,4)");
-    expect(exported.text).toContain("bpm(1400,220,7)");
+    expect(exported.text).toContain("chart(170.00,0.5)");
+    expect(exported.text).toContain("bpm(1000,200.00,3)");
+    expect(exported.text).toContain("bpm(1200,210.00,4)");
+    expect(exported.text).toContain("bpm(1400,220.00,7)");
     expect(exported.text).toContain("lane(1500,2,0)");
     expect(exported.text).toContain("tap(100,2,3)");
 
@@ -124,6 +124,44 @@ describe("native chart text", () => {
     expect(second.events.filter((event) => event.type === "tempo").map((event) => event.beats))
       .toEqual(first.events.filter((event) => event.type === "tempo").map((event) => event.beats));
     expect(second.notes.map((note) => note.type)).toEqual(first.notes.map((note) => note.type));
+  });
+
+  it("writes native BPM with at least two decimals without losing micro-BPM precision", () => {
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    chart.baseTiming.bpmMicro = 170_000_000;
+    chart.events.push(
+      {
+        id: "tempo-one-decimal",
+        type: "tempo",
+        timeUs: 1_000_000,
+        bpmMicro: 170_500_000,
+        beats: { numerator: 4, denominator: 1 },
+      },
+      {
+        id: "tempo-three-decimals",
+        type: "tempo",
+        timeUs: 2_000_000,
+        bpmMicro: 170_125_000,
+        beats: { numerator: 4, denominator: 1 },
+      },
+      {
+        id: "track-keeps-general-format",
+        type: "scroll-speed",
+        timeUs: 3_000_000,
+        multiplierMicro: 1_500_000,
+      },
+    );
+
+    const exported = exportNativeChart(chart);
+    expect(exported.text).toContain("chart(170.00,4)");
+    expect(exported.text).toContain("bpm(1000,170.50,4)");
+    expect(exported.text).toContain("bpm(2000,170.125,4)");
+    expect(exported.text).toContain("track(3000,1.5)");
+
+    const reparsed = parseNativeChart(exported.text).chart;
+    expect(reparsed.baseTiming.bpmMicro).toBe(chart.baseTiming.bpmMicro);
+    expect(reparsed.events.filter((event) => event.type === "tempo").map((event) => event.bpmMicro))
+      .toEqual([170_500_000, 170_125_000]);
   });
 
   it("preserves unknown, malformed, and unsupported rows with warnings", () => {

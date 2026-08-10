@@ -123,7 +123,14 @@ interface ResizePointerEdit {
   endpoint?: "start" | "end";
 }
 
-type PointerEdit = ObjectPointerEdit | ResizePointerEdit;
+interface DurationResizePointerEdit {
+  kind: "duration-resize";
+  noteId: string;
+  segmentId: string;
+  pointerOffsetY: number;
+}
+
+type PointerEdit = ObjectPointerEdit | ResizePointerEdit | DurationResizePointerEdit;
 
 interface MarqueeSelection {
   startX: number;
@@ -472,7 +479,7 @@ export function PerspectiveEditor({
         }
         if (pointerEditRef.current) {
           event.preventDefault();
-          const hadGesture = pointerEditRef.current.kind === "resize" || pointerEditRef.current.started;
+          const hadGesture = pointerEditRef.current.kind !== "move" || pointerEditRef.current.started;
           pointerEditRef.current = null;
           if (hadGesture) useEditorStore.getState().cancelNoteEdit();
         }
@@ -701,6 +708,8 @@ export function PerspectiveEditor({
     const pulse = playing ? 0.86 + Math.sin(currentTimeUs / 120_000) * 0.12 : 0.94;
     let visibleFieldSegments = 0;
     let visibleWidthHandles = 0;
+    let visibleDurationHandles = 0;
+    let activeDurationHandle: PerspectivePoint | undefined;
     let visibleNoteHeads = 0;
     const depthFor = (timeUs: number) => visualTiming.depthAt(timeUs, currentTimeUs, trackSpeed);
 
@@ -925,6 +934,57 @@ export function PerspectiveEditor({
           anchorTimeUs: timeUs,
           segmentId,
           endpoint,
+        };
+      });
+    };
+
+    const renderDurationHandle = (
+      note: Extract<NoteV1, { type: "field" }>,
+      segment: Extract<NoteV1, { type: "field" }>["segments"][number],
+    ) => {
+      const depth = depthFor(segment.endUs);
+      if (!inView(depth)) return;
+      const endpoint = skyPoint(layout, rationalToNumber(segment.end.center), depth);
+      const point = { x: endpoint.x, y: endpoint.y - 18 };
+      activeDurationHandle = point;
+      const node = acquire(
+        `${note.id}:duration:${segment.id}`,
+        note.id,
+        "duration-handle",
+        layers.edit,
+        "时长手柄",
+      );
+      visibleDurationHandles += 1;
+      line(node.detail, [endpoint, point])
+        .stroke({ color: THEME.selected, alpha: 0.9, width: 1.5 });
+      node.body.poly([
+        point.x, point.y - 7,
+        point.x + 7, point.y,
+        point.x, point.y + 7,
+        point.x - 7, point.y,
+      ])
+        .fill({ color: THEME.selected, alpha: 0.98 })
+        .stroke({ color: THEME.fieldEdge, alpha: 0.98, width: 1.4 });
+      node.interaction.circle(point.x, point.y, 14)
+        .fill({ color: 0xffffff, alpha: 0.001 });
+      node.interaction.cursor = "ns-resize";
+      node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
+        event.stopPropagation();
+        if (event.button === 2) {
+          onSelectionIntent();
+          placeAtPointer(event);
+          return;
+        }
+        if (event.button !== 0) return;
+        onSelectionIntent();
+        const state = useEditorStore.getState();
+        state.setSelection([note.id], segment.id);
+        if (!state.beginNoteEdit("调整 SkyArea 时长")) return;
+        pointerEditRef.current = {
+          kind: "duration-resize",
+          noteId: note.id,
+          segmentId: segment.id,
+          pointerOffsetY: endpoint.y - point.y,
         };
       });
     };
@@ -1179,6 +1239,7 @@ export function PerspectiveEditor({
                 endpoint,
               );
             }
+            renderDurationHandle(note, activeSegment);
           }
         }
       }
@@ -1368,7 +1429,7 @@ export function PerspectiveEditor({
       pointerEditRef.current = null;
       const state = useEditorStore.getState();
       if (cancel) state.cancelNoteEdit();
-      else if (edit.kind === "resize" || edit.started) state.commitNoteEdit();
+      else if (edit.kind !== "move" || edit.started) state.commitNoteEdit();
     };
 
     app.stage.removeAllListeners();
@@ -1405,6 +1466,16 @@ export function PerspectiveEditor({
       const edit = pointerEditRef.current;
       if (!edit) return;
       const state = useEditorStore.getState();
+      if (edit.kind === "duration-resize") {
+        const pointerDepth = depthAtY(layout, "sky", event.global.y + edit.pointerOffsetY);
+        if (pointerDepth === undefined) return;
+        const rawEndUs = visualTiming.timeAtDepth(currentTimeUs, pointerDepth, trackSpeed);
+        const targetEndUs = state.snapEnabled
+          ? timing.snapTimeUs(rawEndUs, state.snapSubdivision)
+          : Math.round(rawEndUs);
+        state.previewFieldSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
+        return;
+      }
       if (edit.kind === "resize") {
         const depth = depthFor(edit.anchorTimeUs);
         const left = skyPoint(layout, 0, depth).x;
@@ -1501,6 +1572,9 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-visible-end-us", String(visibleEndUs));
     hostRef.current?.setAttribute("data-visible-field-segments", String(visibleFieldSegments));
     hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
+    hostRef.current?.setAttribute("data-active-duration-handles", String(visibleDurationHandles));
+    hostRef.current?.setAttribute("data-duration-handle-x", activeDurationHandle ? String(activeDurationHandle.x) : "");
+    hostRef.current?.setAttribute("data-duration-handle-y", activeDurationHandle ? String(activeDurationHandle.y) : "");
     hostRef.current?.setAttribute("data-visible-note-heads", String(visibleNoteHeads));
     hostRef.current?.setAttribute("data-disabled-lane-intervals", String(hiddenLaneIntervals.length));
     hostRef.current?.setAttribute("data-time-range-phase", timeRangePhase);

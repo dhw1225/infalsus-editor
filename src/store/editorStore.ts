@@ -173,6 +173,11 @@ interface EditorState {
     segmentId?: string,
     endpoint?: "start" | "end",
   ) => void;
+  previewFieldSegmentEnd: (
+    noteId: string,
+    segmentId: string,
+    requestedEndUs: number,
+  ) => void;
   commitNoteEdit: () => void;
   cancelNoteEdit: () => void;
   copySelected: () => boolean;
@@ -1139,6 +1144,33 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const targetSegment = target.segments.find((segment) => segment.id === segmentId);
       if (!sourceSegment || !targetSegment) return;
       targetSegment[endpoint] = resizeSkyPoint(sourceSegment[endpoint], edge, requestedEdge);
+    });
+    return {
+      bundle,
+      noteEditGesture: { ...gesture, patches, inversePatches },
+    };
+  }),
+
+  previewFieldSegmentEnd: (noteId, segmentId, requestedEndUs) => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture || !Number.isFinite(requestedEndUs)) return state;
+    const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+    if (source?.type !== "field") return state;
+    const sourceIndex = source.segments.findIndex((segment) => segment.id === segmentId);
+    if (sourceIndex < 0) return state;
+    const sourceSegment = source.segments[sourceIndex];
+    const nextEndUs = Math.max(sourceSegment.startUs + 1, Math.round(requestedEndUs));
+    const deltaUs = nextEndUs - sourceSegment.endUs;
+    const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
+      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      if (target?.type !== "field") return;
+      const targetIndex = target.segments.findIndex((segment) => segment.id === segmentId);
+      if (targetIndex < 0) return;
+      target.segments[targetIndex].endUs = nextEndUs;
+      for (let suffixIndex = targetIndex + 1; suffixIndex < target.segments.length; suffixIndex += 1) {
+        target.segments[suffixIndex].startUs += deltaUs;
+        target.segments[suffixIndex].endUs += deltaUs;
+      }
     });
     return {
       bundle,

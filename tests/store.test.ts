@@ -455,6 +455,65 @@ describe("command history", () => {
     expect([field.segments[0].startUs, field.segments[0].endUs]).toEqual([250_000, 750_000]);
   });
 
+  it("previews a SkyArea tail from the gesture snapshot and coalesces it into one command", () => {
+    useEditorStore.getState().setTool("field");
+    const noteId = useEditorStore.getState().addAt(0, 0.5)!;
+    const secondId = useEditorStore.getState().appendFieldSegment(noteId)!;
+    let field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    const firstId = field.segments[0].id;
+    const originalTimes = field.segments.map(({ startUs, endUs }) => [startUs, endUs]);
+    const suffixGeometry = structuredClone(field.segments[1]);
+    const suffixDurationUs = suffixGeometry.endUs - suffixGeometry.startUs;
+    const historyLength = useEditorStore.getState().past.length;
+
+    expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 时长")).toBe(true);
+    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, 800_000);
+    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, 900_000);
+    useEditorStore.getState().commitNoteEdit();
+
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+      [0, 900_000],
+      [900_000, 900_000 + suffixDurationUs],
+    ]);
+    expect(field.segments[1]).toMatchObject({
+      id: secondId,
+      start: suffixGeometry.start,
+      end: suffixGeometry.end,
+      leftEasing: suffixGeometry.leftEasing,
+      rightEasing: suffixGeometry.rightEasing,
+    });
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+
+    useEditorStore.getState().undo();
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual(originalTimes);
+
+    useEditorStore.getState().redo();
+    useEditorStore.getState().markSaved();
+    expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 时长")).toBe(true);
+    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, -1_000_000);
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    expect(field.segments[0].endUs).toBe(1);
+    expect(field.segments[1]).toMatchObject({ startUs: 1, endUs: 1 + suffixDurationUs });
+    useEditorStore.getState().cancelNoteEdit();
+    field = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
+    if (field?.type !== "field") throw new Error("Expected Field");
+    expect(field.segments[0].endUs).toBe(900_000);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+    expect(useEditorStore.getState().dirty).toBe(false);
+
+    expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 时长")).toBe(true);
+    useEditorStore.getState().previewFieldSegmentEnd(noteId, firstId, 900_000);
+    useEditorStore.getState().commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
   it("coalesces a note gesture into one undo entry and restores it on cancel", () => {
     const noteId = useEditorStore.getState().addAt(250_000, 2)!;
     const historyLength = useEditorStore.getState().past.length;

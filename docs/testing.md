@@ -2,8 +2,8 @@
 
 验证分为三层：
 
-- Vitest 覆盖 v2 schema、native 文本解析/导出、chart/bpm/track/lane/tap/hold/flick/skyarea 命令、tap width/key 映射、整数毫秒边界、缺失 group ID 与非法 lane 警告、`beats=0.5/3/4/7`、播放倍率十进制舍入、标准分音名称、SkyArea 专属增益、轨道显示区间与事件锚点、左右 SkyArea 边界缓动、分组 SkyArea、地面半开区间冲突、框选几何、批量移动与复制/剪切/粘贴、镜像、完整 chart 的时间范围选择、时间轴滚动后的选区稳定性、批量手势成员快照、Inspector no-op history、SkyArea/控制事件整体时间偏移、GROUND/SKY 边界复用、同类公共属性批量修改和冲突原子拒绝、天地网格独立会话态、未知/非法行警告、音频/曲绘资源引用、Windows 工程文件夹名、便携工程往返和 manifest 扩展往返；同时覆盖波形金字塔、分辨率选择、时间/像素换算、自适应刻度、视窗缩放/边界、SkyArea 起点排序、直线/独立缓动曲线采样、错位分段和重合分组保真、同时间对象循环导航、循环时钟与逐轮按键音、首拍对齐历史及会话态隔离。
-- Playwright 使用仓库内合成 `.spc`、带已知脉冲的 WAV 和原创最小图片测试欢迎页导入、工程命名、难度/定数选择、曲绘导入、自定义播放倍率、滚轮方向、轨道显示预览与事件对齐、Tap/Hold/Flick/SkyArea/BPM/Track 显示、框选与 Ctrl 多选、范围选择点击/手动输入及自动返回 Select、滚动时间轴后的选区稳定性、Inspector 草稿提交/取消和批量 Apply、播放时选择暂停、含控制事件的剪贴板流程、GROUND/SKY 选中层高亮、波形显示/点击定位/缩放/居中/首拍对齐/循环回绕/折叠、同拍同位置 Tap/Flick 透明叠层截图、重合直线/曲线 SkyArea 与地面 Hold/Tap 共存截图、选中场景截图、天地分音网格独立开关及高亮优先级、SkyArea 分段连接，以及便携工程保存与重新导入。
+- Vitest 覆盖 v2 schema、native 文本解析/导出、chart/bpm/track/lane/tap/hold/flick/skyarea 命令、BPM 至少两位小数且 micro-BPM 无损往返、Rational 分数/小数精确解析与 128 分母紧凑显示、tap width/key 映射、整数毫秒边界、缺失 group ID 与非法 lane 警告、`beats=0.5/3/4/7`、播放倍率十进制舍入、标准分音名称、SkyArea 专属增益、轨道显示区间与事件锚点、左右 SkyArea 边界缓动、分组 SkyArea、SkyArea 尾部快照预览/后缀平移/最小时长/撤销取消、地面半开区间冲突、框选几何、批量移动与复制/剪切/粘贴、镜像、完整 chart 的时间范围选择、时间轴滚动后的选区稳定性、批量手势成员快照、Inspector no-op history、SkyArea/控制事件整体时间偏移、GROUND/SKY 边界复用、同类公共属性批量修改和冲突原子拒绝、天地网格独立会话态、未知/非法行警告、音频/曲绘资源引用、Windows 工程文件夹名、便携工程往返和 manifest 扩展往返；同时覆盖波形金字塔、分辨率选择、时间/像素换算、自适应刻度、视窗缩放/边界、SkyArea 起点排序、直线/独立缓动曲线采样、错位分段和重合分组保真、同时间对象循环导航、循环时钟与逐轮按键音、首拍对齐历史及会话态隔离。
+- Playwright 使用仓库内合成 `.spc`、带已知脉冲的 WAV 和原创最小图片测试欢迎页导入、工程命名、难度/定数选择、曲绘导入、自定义播放倍率、滚轮方向、轨道显示预览与事件对齐、Tap/Hold/Flick/SkyArea/BPM/Track 显示、Flick/SkyArea 分数显示与分数/小数/非法输入、多选 Flick 公共宽度、SkyArea 尾部前后拖动及 Inspector 时长同步、框选与 Ctrl 多选、范围选择点击/手动输入及自动返回 Select、滚动时间轴后的选区稳定性、Inspector 草稿提交/取消和批量 Apply、播放时选择暂停、含控制事件的剪贴板流程、GROUND/SKY 选中层高亮、波形显示/点击定位/缩放/居中/首拍对齐/循环回绕/折叠、同拍同位置 Tap/Flick 透明叠层截图、重合直线/曲线 SkyArea 与地面 Hold/Tap 共存截图、选中场景截图、天地分音网格独立开关及高亮优先级、SkyArea 分段连接，以及便携工程保存与重新导入。
 - Cargo 测试验证全新工程目录创建、按 manifest 加载、`.spc` 明文原子保存、音频/曲绘资源冲突与覆盖、路径遍历防护和工程目录约束。
 
 用户提供的真实 `chart.txt` 只用于研究，不复制进仓库。

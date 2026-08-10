@@ -10,6 +10,11 @@ import {
   projectTrackPoint,
   skyPoint,
 } from "../src/core/perspective";
+import { parseRationalInput, rationalToNumber } from "../src/core/rational";
+
+function rationalInputNumber(value: string): number {
+  return rationalToNumber(parseRationalInput(value));
+}
 
 function silentWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
   const sampleCount = Math.round(durationSeconds * sampleRate);
@@ -140,9 +145,9 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await page.locator(".inspector-panel .field-row").filter({ hasText: "起点宽度" }).locator("input").fill("0.1");
   await page.getByRole("button", { name: "1", exact: true }).click();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "终点中心" }).locator("input"))
-    .toHaveValue("0.5");
+    .toHaveValue("1/2");
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "终点宽度" }).locator("input"))
-    .toHaveValue("0.25");
+    .toHaveValue("1/4");
   const fieldStartMs = Number(await page.locator(".inspector-panel .field-row")
     .filter({ hasText: "整链开始 (ms)" }).locator("input").inputValue());
   await durationBeats.fill("11/4");
@@ -442,22 +447,57 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await expect(page.getByText("起始轨道", { exact: true }).locator("..").locator("input")).toHaveValue("2");
   await expect(holdDuration).toHaveValue(originalDuration);
 
+  await page.getByLabel("吸附").uncheck();
   const fieldStart = skyPoint(layout, 0.5, 0.3);
   const fieldBody = skyPoint(layout, 0.5, 0.4);
   await page.getByText("SkyArea", { exact: true }).click();
   await viewport.click({ position: fieldStart });
   await expect(viewport).toHaveAttribute("data-active-width-handles", "4");
+  await expect(viewport).toHaveAttribute("data-active-duration-handles", "1");
   const fieldStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
   const fieldCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
+  const fieldDuration = page.getByText("持续时间 (ms)", { exact: true }).locator("..").locator("input");
   const oldFieldTime = Number(await fieldStartTime.inputValue());
-  const oldFieldCenter = Number(await fieldCenter.inputValue());
+  const oldFieldCenter = rationalInputNumber(await fieldCenter.inputValue());
+  const oldFieldDuration = Number(await fieldDuration.inputValue());
+  const fieldDurationHandle = {
+    x: Number(await viewport.getAttribute("data-duration-handle-x")),
+    y: Number(await viewport.getAttribute("data-duration-handle-y")),
+  };
+  await viewport.hover({ position: fieldDurationHandle });
+  await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
+    .toBe("ns-resize");
+  await page.mouse.down();
+  await page.mouse.move(
+    (box?.x ?? 0) + fieldDurationHandle.x,
+    (box?.y ?? 0) + Math.max(layout.farSkyY + 5, fieldDurationHandle.y - 60),
+    { steps: 5 },
+  );
+  await page.mouse.up();
+  await expect.poll(async () => Number(await fieldDuration.inputValue())).toBeGreaterThan(oldFieldDuration);
+  const longerFieldDuration = Number(await fieldDuration.inputValue());
+
+  const currentDurationHandle = {
+    x: Number(await viewport.getAttribute("data-duration-handle-x")),
+    y: Number(await viewport.getAttribute("data-duration-handle-y")),
+  };
+  await viewport.hover({ position: currentDurationHandle });
+  await page.mouse.down();
+  await page.mouse.move(
+    (box?.x ?? 0) + currentDurationHandle.x,
+    (box?.y ?? 0) + Math.min(layout.skyJudgeY - 5, currentDurationHandle.y + 36),
+    { steps: 5 },
+  );
+  await page.mouse.up();
+  await expect.poll(async () => Number(await fieldDuration.inputValue())).toBeLessThan(longerFieldDuration);
+
   const movedField = skyPoint(layout, 0.6, 0.48);
   await viewport.hover({ position: fieldBody });
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + movedField.x, (box?.y ?? 0) + movedField.y, { steps: 5 });
   await page.mouse.up();
   expect(Number(await fieldStartTime.inputValue())).toBeGreaterThan(oldFieldTime);
-  expect(Number(await fieldCenter.inputValue())).toBeGreaterThan(oldFieldCenter);
+  expect(rationalInputNumber(await fieldCenter.inputValue())).toBeGreaterThan(oldFieldCenter);
 
   const fieldCount = page.getByText("3 notes", { exact: true });
   await expect(fieldCount).toBeVisible();
@@ -470,7 +510,7 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await expect(viewport).toHaveAttribute("data-active-width-handles", "2");
 
   const flickCenterInput = page.getByText("中心", { exact: true }).locator("..").locator("input");
-  const placedFlickCenter = Number(await flickCenterInput.inputValue());
+  const placedFlickCenter = rationalInputNumber(await flickCenterInput.inputValue());
   const placedFlickTimeUs = Number(await noteTime.inputValue()) * 1_000;
   const placedFlickDepth = placedFlickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));
   const flickOrigin = skyPoint(layout, placedFlickCenter, placedFlickDepth);
@@ -479,18 +519,18 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + movedFlick.x, (box?.y ?? 0) + movedFlick.y, { steps: 5 });
   await page.mouse.up();
-  expect(Number(await flickCenterInput.inputValue())).toBeGreaterThan(placedFlickCenter);
+  expect(rationalInputNumber(await flickCenterInput.inputValue())).toBeGreaterThan(placedFlickCenter);
   expect(Number(await noteTime.inputValue()) * 1_000).toBeGreaterThan(placedFlickTimeUs);
 
   await page.getByLabel("吸附").uncheck();
   await viewport.click({ position: movedFlick });
-  const beforeFreeNudge = Number(await flickCenterInput.inputValue());
+  const beforeFreeNudge = rationalInputNumber(await flickCenterInput.inputValue());
   await page.keyboard.down("ArrowRight");
   await page.waitForTimeout(80);
   await page.keyboard.up("ArrowRight");
-  expect(Number(await flickCenterInput.inputValue())).toBeGreaterThan(beforeFreeNudge);
+  expect(rationalInputNumber(await flickCenterInput.inputValue())).toBeGreaterThan(beforeFreeNudge);
 
-  const flickCenter = Number(await flickCenterInput.inputValue());
+  const flickCenter = rationalInputNumber(await flickCenterInput.inputValue());
   const flickTimeUs = Number(await noteTime.inputValue()) * 1_000;
   const flickDepth = flickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));
   const rightHandle = skyPoint(layout, flickCenter + 0.09, flickDepth);
@@ -498,11 +538,15 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await viewport.hover({ position: rightHandle });
   await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
     .toBe("ew-resize");
-  const oldWidth = Number(await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue());
+  const oldWidth = rationalInputNumber(
+    await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue(),
+  );
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + widerEdge.x, (box?.y ?? 0) + widerEdge.y, { steps: 5 });
   await page.mouse.up();
-  expect(Number(await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue()))
+  expect(rationalInputNumber(
+    await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue(),
+  ))
     .toBeGreaterThan(oldWidth);
 });
 
@@ -668,6 +712,78 @@ test("commits single Inspector drafts once and cancels with Escape", async ({ pa
   await expect(page.getByRole("alertdialog", { name: "无法修改数值" })).toBeVisible();
   await page.getByRole("button", { name: "知道了" }).click();
   await expect(lane).toHaveValue(originalLane);
+});
+
+test("edits Flick and SkyArea coordinates as compact fractions", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Rational Inspector Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByLabel("吸附").uncheck();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+
+  await page.getByText("SkyArea", { exact: true }).click();
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.30) });
+  const startCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
+  const endWidth = page.getByText("终点宽度", { exact: true }).locator("..").locator("input");
+  await expect(startCenter).toHaveValue("1/2");
+  await expect(endWidth).toHaveValue("1/4");
+  await startCenter.fill("3/8");
+  await startCenter.press("Enter");
+  await expect(startCenter).toHaveValue("3/8");
+  await endWidth.fill("0.2");
+  await endWidth.press("Enter");
+  await expect(endWidth).toHaveValue("1/5");
+  await startCenter.fill("1/0");
+  await startCenter.press("Enter");
+  await expect(page.getByRole("alertdialog", { name: "无法修改坐标" })).toBeVisible();
+  await page.getByRole("button", { name: "知道了" }).click();
+  await expect(startCenter).toHaveValue("3/8");
+
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("0 notes", { exact: true })).toBeVisible();
+  const first = skyPoint(layout, 0.30, 0.42);
+  const second = skyPoint(layout, 0.70, 0.62);
+  await page.getByText("左 Flick", { exact: true }).click();
+  await viewport.click({ position: first });
+  await viewport.click({ position: second });
+  const center = page.getByText("中心", { exact: true }).locator("..").locator("input");
+  const width = page.getByText("宽度", { exact: true }).locator("..").locator("input");
+  expect(parseRationalInput(await center.inputValue()).denominator).toBeLessThanOrEqual(128);
+  expect(parseRationalInput(await width.inputValue()).denominator).toBeLessThanOrEqual(128);
+  await center.fill("5/8");
+  await center.press("Enter");
+  await expect(center).toHaveValue("5/8");
+  await width.fill("0.25");
+  await width.press("Enter");
+  await expect(width).toHaveValue("1/4");
+
+  await page.keyboard.press("v");
+  const selectedSecond = skyPoint(layout, 0.625, 0.62);
+  await page.mouse.move(
+    (box?.x ?? 0) + Math.min(first.x, selectedSecond.x) - 30,
+    (box?.y ?? 0) + Math.min(first.y, selectedSecond.y) - 24,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    (box?.x ?? 0) + Math.max(first.x, selectedSecond.x) + 30,
+    (box?.y ?? 0) + Math.max(first.y, selectedSecond.y) + 24,
+    { steps: 6 },
+  );
+  await page.mouse.up();
+  await expect(page.locator(".multi-selection-summary").getByText("已选择 2 个对象", { exact: true }))
+    .toBeVisible();
+  await expect(page.getByText("FLICK 公共属性", { exact: true })).toBeVisible();
+  const commonWidth = page.locator(".multi-selection-inspector .batch-field").filter({ hasText: "宽度" });
+  await commonWidth.locator("input").fill("3/16");
+  await commonWidth.getByRole("button", { name: "应用" }).click();
+  await expect(commonWidth.locator("input")).toHaveValue("3/16");
 });
 
 test("shows safe multi-selection Inspector fields with explicit Apply", async ({ page }) => {
