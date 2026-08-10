@@ -22,11 +22,16 @@
 - compact fraction display and exact fraction/decimal input for persistent Flick/SkyArea coordinates, an undoable active-segment SkyArea tail-time handle with suffix translation, and native `chart`/`bpm` output with at least two BPM decimal places;
 - an always-present collapsible waveform timeline with adaptive seconds/beats, multiresolution worker-generated peaks, a dedicated event row and transparent SKY-over-six-lane-GROUND preview in both detailed and density modes, pointer-centred zoom, pan, follow, fit and centre controls;
 - stable previous/next object navigation, undoable first-beat alignment, session-only loop editing, native Web Audio looping and per-iteration hit-sound replay;
+- SkyArea-first domain APIs throughout core, store, tools, timeline and audio, with legacy `type: "field"` retained only at persistence/compatibility boundaries and fixtures;
+- `AudioTransport` retained as a stable façade over music-source, playback-clock, hit-sound-scheduler and decode/waveform collaborators;
+- the editor store composed from document/difficulty, command-history, selection/editing and playback/timeline slices while keeping permanent document mutations behind one history gateway;
+- TimelineScrubber composed from pure controls/overlay, a model-only Canvas renderer, viewport/auto-follow and gesture hooks, plus independent hit geometry;
+- Perspective rendering split into Pixi lifecycle, shared layers/node pool, static track rendering, model-only note/control rendering, selection geometry, feedback rendering and keyboard/pointer interaction controllers;
 
 ## Current verification
 
 - The Inspector/store regression suite covers draft submission semantics, fraction/decimal Rational input, no-op history suppression, full SkyArea/control-event time offsets, active-segment tail preview and suffix translation, horizontal boundary reuse, supported same-type properties, selection persistence, undo/redo, cancel, and atomic conflict rejection.
-- `pnpm test`: 121 deterministic TypeScript tests passed, including compact Rational display, native BPM decimal formatting, waveform pyramid, timeline transforms/order, independent SkyArea boundary easing, segmented/overlapping SkyArea preview geometry, independent surface-grid session state, session-state history isolation and loop scheduling;
+- `pnpm test`: 131 deterministic TypeScript tests passed across 19 files, including compact Rational display, native BPM decimal formatting, waveform pyramid, timeline transforms/order and hit geometry, independent SkyArea boundary easing, segmented/overlapping SkyArea preview geometry, multi-polygon Perspective selection, independent surface-grid session state, cross-slice history isolation, playback-clock normalization, audio decode fallback and loop scheduling;
 - `pnpm build`: production frontend build passed;
 - `pnpm test:e2e -- --workers=1`: 20 Playwright Chromium flows passed, including fraction-aware Flick/SkyArea Inspector editing, multi-Flick width Apply, SkyArea tail dragging in both directions with synchronized duration, synthetic pulse-waveform display, scrubbing, zooming, centring, first-beat alignment, loop wrap, collapse/expand, and visual screenshots of straight/curved, offset-segment and overlapping SkyAreas above readable ground notes; the default 10-worker run remains susceptible to the pre-existing Flick-width drag timing fluctuation;
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 7 Rust tests passed; no Rust files were changed.

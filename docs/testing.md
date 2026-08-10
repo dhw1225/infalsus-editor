@@ -6,6 +6,8 @@
 - Playwright 使用仓库内合成 `.spc`、带已知脉冲的 WAV 和原创最小图片测试欢迎页导入、工程命名、难度/定数选择、曲绘导入、自定义播放倍率、滚轮方向、轨道显示预览与事件对齐、Tap/Hold/Flick/SkyArea/BPM/Track 显示、Flick/SkyArea 分数显示与分数/小数/非法输入、多选 Flick 公共宽度、SkyArea 尾部前后拖动及 Inspector 时长同步、框选与 Ctrl 多选、范围选择点击/手动输入及自动返回 Select、滚动时间轴后的选区稳定性、Inspector 草稿提交/取消和批量 Apply、播放时选择暂停、含控制事件的剪贴板流程、GROUND/SKY 选中层高亮、波形显示/点击定位/缩放/居中/首拍对齐/循环回绕/折叠、同拍同位置 Tap/Flick 透明叠层截图、重合直线/曲线 SkyArea 与地面 Hold/Tap 共存截图、选中场景截图、天地分音网格独立开关及高亮优先级、SkyArea 分段连接，以及便携工程保存与重新导入。
 - Cargo 测试验证全新工程目录创建、按 manifest 加载、`.spc` 明文原子保存、音频/曲绘资源冲突与覆盖、路径遍历防护和工程目录约束。
 
+当前 TypeScript 回归还覆盖重构后的职责边界：四个 Zustand slice 共用唯一历史入口且会话 slice 不改变 bundle/dirty/history；播放时钟、音乐源、按键音调度和解码/波形回退可独立测试；时间轴命中几何与 Canvas 渲染解耦；Perspective 框选注册表支持同一对象的多个屏幕多边形，动态对象渲染器不直接依赖 Zustand。完整 Playwright 继续作为 Pixi 图层顺序、pointer capture、自动跟随、Tooltip、Escape 取消和“一次手势一条历史”的跨模块验收。
+
 用户提供的真实 `chart.txt` 只用于研究，不复制进仓库。
 
 ## 命令
@@ -17,4 +19,4 @@ pnpm test:e2e
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-当前环境已验证的具体数量以最近一次命令输出为准；Inspector 批量编辑需要同时保持“无变化无历史”和“冲突整批拒绝”两条回归断言。GPU 性能基准仍是后续工作。
+当前环境最近一次验证为 19 个 Vitest 文件、131 项 TypeScript 测试和单 worker 下 20 项 Playwright Chromium 流程；Inspector 批量编辑需要同时保持“无变化无历史”和“冲突整批拒绝”两条回归断言。GPU 性能基准仍是后续工作。
