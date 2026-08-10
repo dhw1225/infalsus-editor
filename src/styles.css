@@ -97,6 +97,12 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 .selection-actions button:hover:not(:disabled) { background: #242d43; border-color: #52617f; }
 .selection-actions button:disabled { opacity: .35; cursor: default; }
 .multi-selection-summary { display: grid; gap: 6px; color: #8f9bb2; font-size: 11px; padding: 2px 3px 10px; }
+.batch-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; align-items: end; }
+.batch-field .field-row { min-width: 0; margin: 7px 0; }
+.batch-field > button { border: 1px solid #303a52; border-radius: 5px; background: #1a2030; color: #cdd8eb; padding: 6px 8px; cursor: pointer; font-size: 10px; }
+.batch-field > button:hover:not(:disabled) { background: #242d43; border-color: #52617f; }
+.batch-field > button:disabled { opacity: .35; cursor: default; }
+.multi-selection-note { margin: 11px 2px 2px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .time-range-panel { margin: 0 2px 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .time-range-heading { margin: 0 0 8px; padding-top: 0; border-top: 0; display: flex; justify-content: space-between; }
 .time-range-heading span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }

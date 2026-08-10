@@ -26,6 +26,7 @@ import {
   normalizeTrackSpeed,
   objectIdsInTimeRange,
   rationalFromFloat,
+  rationalToNumber,
   resizeSkyPoint,
   selectionHorizontalMode,
   translatedSkyCenter,
@@ -35,8 +36,10 @@ import type {
   ChartV1,
   ControlEvent,
   Difficulty,
+  FlickDirection,
   NoteV1,
   ProjectBundleV1,
+  Rational,
   Tool,
 } from "../core";
 
@@ -69,6 +72,13 @@ export interface EditorAlert {
   title: string;
   message: string;
 }
+
+export type SelectionInspectorUpdate =
+  | { kind: "time-offset"; deltaUs: number }
+  | { kind: "horizontal-offset"; delta: number }
+  | { kind: "ground-shape"; laneStart?: number; laneSpan?: number }
+  | { kind: "hold-duration"; durationUs: number }
+  | { kind: "flick-properties"; width?: Rational; direction?: FlickDirection };
 
 interface EditorState {
   bundle?: ProjectBundleV1;
@@ -115,6 +125,7 @@ interface EditorState {
   setTimeRangeStart: (timeUs: number) => void;
   applyTimeRangeSelection: (startUs: number, endUs: number) => boolean;
   clearTimeRangeSelection: () => void;
+  applySelectionInspectorUpdate: (update: SelectionInspectorUpdate) => boolean;
   setActiveFieldSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
@@ -228,6 +239,71 @@ function shiftNoteTime(note: NoteV1, deltaTimeUs: number): void {
   }
 }
 
+type GroundNote = Extract<NoteV1, { type: "tap" | "hold" }>;
+type FlickNote = Extract<NoteV1, { type: "flick" }>;
+
+function isGroundNote(note: NoteV1): note is GroundNote {
+  return note.type === "tap" || note.type === "hold";
+}
+
+function isFlickNote(note: NoteV1): note is FlickNote {
+  return note.type === "flick";
+}
+
+function selectionHorizontalDeltas(
+  notes: readonly NoteV1[],
+  events: readonly ControlEvent[],
+  requestedDelta: number,
+): { groundDelta: number; skyDelta: number } {
+  const groundNotes = notes.filter(
+    (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
+  );
+  const skyNotes = notes.filter(
+    (note): note is Extract<NoteV1, { type: "flick" | "field" }> => note.type === "flick" || note.type === "field",
+  );
+  const laneEvents = events.filter(
+    (event): event is Extract<ControlEvent, { type: "lane-visibility" }> => event.type === "lane-visibility",
+  );
+  const horizontalMode = selectionHorizontalMode(notes, events);
+  return {
+    groundDelta: horizontalMode === "ground"
+      ? clampedGroundTranslation(groundNotes, requestedDelta, laneEvents.map((event) => event.lane))
+      : 0,
+    skyDelta: horizontalMode === "sky" && skyNotes.length > 0
+      ? clampedSkyTranslation(skyNotes.flatMap(noteSkyBounds), requestedDelta)
+      : 0,
+  };
+}
+
+function translateNote(
+  note: NoteV1,
+  deltaTimeUs: number,
+  groundDelta: number,
+  skyDelta: number,
+): void {
+  shiftNoteTime(note, deltaTimeUs);
+  if (groundDelta === 0 && skyDelta === 0) return;
+  if (note.type === "tap" || note.type === "hold") {
+    note.laneStart += groundDelta;
+  } else if (note.type === "flick") {
+    note.center = translatedSkyCenter(note.center, skyDelta);
+  } else {
+    for (const segment of note.segments) {
+      segment.start.center = translatedSkyCenter(segment.start.center, skyDelta);
+      segment.end.center = translatedSkyCenter(segment.end.center, skyDelta);
+    }
+  }
+}
+
+function translateControlEvent(
+  event: ControlEvent,
+  deltaTimeUs: number,
+  groundDelta: number,
+): void {
+  event.timeUs += deltaTimeUs;
+  if (event.type === "lane-visibility") event.lane += groundDelta;
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
   bundle: undefined,
   activeDifficulty: undefined,
@@ -254,19 +330,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   execute: (label, recipe, nextActiveDifficulty) => set((state) => {
     if (!state.bundle || state.noteEditGesture) return state;
-    const [bundle, patches, inversePatches] = produceWithPatches(state.bundle, (draft) => {
-      recipe(draft);
+    const [candidate, patches, inversePatches] = produceWithPatches(state.bundle, recipe);
+    if (patches.length === 0) return state;
+    const [bundle, metadataPatches, metadataInversePatches] = produceWithPatches(candidate, (draft) => {
       draft.manifest.metadata.updatedAt = new Date().toISOString();
     });
-    if (patches.length === 0) return state;
     const activeDifficultyAfter = validActiveDifficulty(bundle, nextActiveDifficulty ?? state.activeDifficulty);
     return {
       bundle,
       activeDifficulty: activeDifficultyAfter,
       past: [...state.past, {
         label,
-        patches,
-        inversePatches,
+        patches: [...patches, ...metadataPatches],
+        inversePatches: [...metadataInversePatches, ...inversePatches],
         activeDifficultyBefore: state.activeDifficulty,
         activeDifficultyAfter,
       }].slice(-200),
@@ -498,6 +574,181 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangeEndUs: undefined,
     timeRangePhase: "start",
   }),
+  applySelectionInspectorUpdate: (update) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || state.noteEditGesture) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart || state.selectedIds.length === 0) return false;
+
+    const selected = new Set(state.selectedIds);
+    const selectedNotes = chart.notes.filter((note) => selected.has(note.id));
+    const selectedEvents = chart.events.filter((event) => selected.has(event.id));
+    if (selectedNotes.length + selectedEvents.length === 0) return false;
+
+    const commit = (
+      label: string,
+      nextNotes: readonly NoteV1[],
+      nextEvents: readonly ControlEvent[],
+    ): boolean => {
+      if (introducesGroundConflict(chart.notes, nextNotes, selected)) {
+        set({ statusMessage: "批量修改会导致地面按键重叠，已拒绝" });
+        return false;
+      }
+      state.execute(label, (draft) => {
+        const targetChart = draft.charts[state.activeDifficulty!];
+        if (!targetChart) return;
+        const notesById = new Map(nextNotes.map((note) => [note.id, note]));
+        const eventsById = new Map(nextEvents.map((event) => [event.id, event]));
+        for (let index = 0; index < targetChart.notes.length; index += 1) {
+          const target = targetChart.notes[index];
+          const replacement = notesById.get(target.id);
+          if (replacement && selected.has(target.id)) {
+            targetChart.notes[index] = replacement as Draft<NoteV1>;
+          }
+        }
+        for (let index = 0; index < targetChart.events.length; index += 1) {
+          const target = targetChart.events[index];
+          const replacement = eventsById.get(target.id);
+          if (replacement && selected.has(target.id)) {
+            targetChart.events[index] = replacement as Draft<ControlEvent>;
+          }
+        }
+      });
+      return true;
+    };
+
+    if (update.kind === "time-offset") {
+      if (!Number.isFinite(update.deltaUs)) return false;
+      const deltaUs = Math.round(update.deltaUs);
+      if (deltaUs === 0) return false;
+      const nextNotes = chart.notes.map((note) => {
+        if (!selected.has(note.id)) return note;
+        const candidate = structuredClone(note);
+        translateNote(candidate, deltaUs, 0, 0);
+        return candidate;
+      });
+      const nextEvents = chart.events.map((event) => {
+        if (!selected.has(event.id)) return event;
+        const candidate = structuredClone(event);
+        translateControlEvent(candidate, deltaUs, 0);
+        return candidate;
+      });
+      return commit(`批量移动 ${selectedNotes.length + selectedEvents.length} 个对象`, nextNotes, nextEvents);
+    }
+
+    if (update.kind === "horizontal-offset") {
+      if (!Number.isFinite(update.delta)) return false;
+      const horizontalMode = selectionHorizontalMode(selectedNotes, selectedEvents);
+      if (horizontalMode === "none") {
+        set({ statusMessage: "当前选区不支持横向批量编辑" });
+        return false;
+      }
+      const { groundDelta, skyDelta } = selectionHorizontalDeltas(
+        selectedNotes,
+        selectedEvents,
+        update.delta,
+      );
+      if (groundDelta === 0 && skyDelta === 0) {
+        set({ statusMessage: "横向偏移超出可用范围，未修改" });
+        return false;
+      }
+      const nextNotes = chart.notes.map((note) => {
+        if (!selected.has(note.id)) return note;
+        const candidate = structuredClone(note);
+        translateNote(candidate, 0, groundDelta, skyDelta);
+        return candidate;
+      });
+      const nextEvents = chart.events.map((event) => {
+        if (!selected.has(event.id)) return event;
+        const candidate = structuredClone(event);
+        translateControlEvent(candidate, 0, groundDelta);
+        return candidate;
+      });
+      return commit(`横向调整 ${selectedNotes.length + selectedEvents.length} 个对象`, nextNotes, nextEvents);
+    }
+
+    if (update.kind === "ground-shape") {
+      if (selectedEvents.length > 0 || selectedNotes.length !== state.selectedIds.length
+        || selectedNotes.some((note) => note.type !== "tap" && note.type !== "hold")
+        || (update.laneStart === undefined && update.laneSpan === undefined)) return false;
+      const laneStart = update.laneStart === undefined ? undefined : Math.round(update.laneStart);
+      const laneSpan = update.laneSpan === undefined ? undefined : Math.round(update.laneSpan);
+      if ((laneStart !== undefined && !Number.isFinite(laneStart))
+        || (laneSpan !== undefined && !Number.isFinite(laneSpan))) return false;
+      const nextNotes = chart.notes.map((note) => {
+        if (!selected.has(note.id)) return note;
+        if (!isGroundNote(note)) return note;
+        const candidate = structuredClone(note);
+        if (laneStart !== undefined) candidate.laneStart = laneStart;
+        if (laneSpan !== undefined) candidate.laneSpan = laneSpan;
+        const span = candidate.laneSpan;
+        const minimumLane = span === 1 ? 0 : 1;
+        const maximumLane = span === 1 ? 5 : 5 - span;
+        if (!Number.isInteger(span) || span < 1 || span > 4
+          || candidate.laneStart < minimumLane || candidate.laneStart > maximumLane) return undefined;
+        return candidate;
+      });
+      if (nextNotes.some((note) => note === undefined)) {
+        set({ statusMessage: "轨道或跨度超出地面按键范围，未修改" });
+        return false;
+      }
+      const safeNextNotes = nextNotes.filter((note): note is NoteV1 => note !== undefined);
+      const changed = selectedNotes.some((note) => {
+        const next = safeNextNotes.find((candidate) => candidate.id === note.id);
+        if (!next || !isGroundNote(next) || !isGroundNote(note)) return false;
+        return next.laneStart !== note.laneStart || next.laneSpan !== note.laneSpan;
+      });
+      if (!changed) return false;
+      return commit("批量修改地面按键属性", safeNextNotes, chart.events);
+    }
+
+    if (update.kind === "hold-duration") {
+      if (!Number.isFinite(update.durationUs) || update.durationUs <= 0
+        || selectedEvents.length > 0 || selectedNotes.length !== state.selectedIds.length
+        || selectedNotes.some((note) => note.type !== "hold")) return false;
+      const durationUs = Math.round(update.durationUs);
+      if (durationUs <= 0) return false;
+      const nextNotes = chart.notes.map((note) => {
+        if (!selected.has(note.id)) return note;
+        const candidate = structuredClone(note) as Extract<NoteV1, { type: "hold" }>;
+        candidate.durationUs = durationUs;
+        return candidate;
+      });
+      if (selectedNotes.every((note) => note.type === "hold" && note.durationUs === durationUs)) return false;
+      return commit("批量修改 Hold 时长", nextNotes, chart.events);
+    }
+
+    if (update.kind === "flick-properties") {
+      if (selectedEvents.length > 0 || selectedNotes.length !== state.selectedIds.length
+        || selectedNotes.some((note) => note.type !== "flick")
+        || (update.width === undefined && update.direction === undefined)) return false;
+      if (update.width !== undefined) {
+        const width = rationalToNumber(update.width);
+        if (!Number.isFinite(width) || width < 0.01 || width > 1) return false;
+      }
+      if (update.direction !== undefined && update.direction !== "left" && update.direction !== "right") return false;
+      const nextNotes = chart.notes.map((note) => {
+        if (!selected.has(note.id)) return note;
+        if (!isFlickNote(note)) return note;
+        const candidate = structuredClone(note);
+        if (update.width !== undefined) candidate.width = structuredClone(update.width);
+        if (update.direction !== undefined) candidate.direction = update.direction;
+        return candidate;
+      });
+      const changed = selectedNotes.some((note) => {
+        const next = nextNotes.find((candidate) => candidate.id === note.id);
+        if (!next || !isFlickNote(next) || !isFlickNote(note)) return false;
+        const widthChanged = update.width !== undefined
+          && rationalToNumber(next.width) !== rationalToNumber(note.width);
+        const directionChanged = update.direction !== undefined && next.direction !== note.direction;
+        return widthChanged || directionChanged;
+      });
+      if (!changed) return false;
+      return commit("批量修改 Flick 属性", nextNotes, chart.events);
+    }
+
+    return false;
+  },
   setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
@@ -738,46 +989,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const sourceEvents = sourceChart.events.filter((event) => selected.has(event.id));
     if (sourceNotes.length + sourceEvents.length === 0) return state;
     const safeDeltaTimeUs = Math.round(deltaTimeUs);
-    const groundNotes = sourceNotes.filter(
-      (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
+    const { groundDelta, skyDelta } = selectionHorizontalDeltas(
+      sourceNotes,
+      sourceEvents,
+      horizontalDelta,
     );
-    const skyNotes = sourceNotes.filter(
-      (note): note is Extract<NoteV1, { type: "flick" | "field" }> => note.type === "flick" || note.type === "field",
-    );
-    const laneEvents = sourceEvents.filter(
-      (event): event is Extract<ControlEvent, { type: "lane-visibility" }> => event.type === "lane-visibility",
-    );
-    const horizontalMode = selectionHorizontalMode(sourceNotes, sourceEvents);
-    const groundDelta = horizontalMode === "ground"
-      ? clampedGroundTranslation(groundNotes, horizontalDelta, laneEvents.map((event) => event.lane))
-      : 0;
-    const skyDelta = horizontalMode === "sky" && skyNotes.length > 0
-      ? clampedSkyTranslation(skyNotes.flatMap(noteSkyBounds), horizontalDelta)
-      : 0;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
       const chart = draft.charts[gesture.activeDifficulty];
       if (!chart) return;
       for (const target of chart.notes) {
         if (!selected.has(target.id)) continue;
-        if (target.type === "tap" || target.type === "hold") {
-          target.timeUs += safeDeltaTimeUs;
-          target.laneStart += groundDelta;
-        } else if (target.type === "flick") {
-          target.timeUs += safeDeltaTimeUs;
-          target.center = translatedSkyCenter(target.center, skyDelta);
-        } else {
-          for (const segment of target.segments) {
-            segment.startUs += safeDeltaTimeUs;
-            segment.endUs += safeDeltaTimeUs;
-            segment.start.center = translatedSkyCenter(segment.start.center, skyDelta);
-            segment.end.center = translatedSkyCenter(segment.end.center, skyDelta);
-          }
-        }
+        translateNote(target as unknown as NoteV1, safeDeltaTimeUs, groundDelta, skyDelta);
       }
       for (const target of chart.events) {
         if (!selected.has(target.id)) continue;
-        target.timeUs += safeDeltaTimeUs;
-        if (target.type === "lane-visibility") target.lane += groundDelta;
+        translateControlEvent(target as unknown as ControlEvent, safeDeltaTimeUs, groundDelta);
       }
     });
     const nextChart = bundle.charts[gesture.activeDifficulty];

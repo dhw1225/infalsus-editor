@@ -620,6 +620,83 @@ test("selects a full time range, returns to Select, and retains IDs while scroll
   await expect(page.locator(".multi-selection-summary").getByText("已选择 4 个对象", { exact: true })).toBeVisible();
 });
 
+test("commits single Inspector drafts once and cancels with Escape", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Inspector Draft Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+
+  const title = page.getByText("曲名", { exact: true }).locator("..").locator("input");
+  const originalTitle = await title.inputValue();
+  await title.fill("draft-only");
+  await expect(title).toHaveValue("draft-only");
+  await title.press("Escape");
+  await expect(title).toHaveValue(originalTitle);
+  await title.fill("one-command-title");
+  await title.press("Enter");
+  await expect(title).toHaveValue("one-command-title");
+  await page.keyboard.press("Control+z");
+  await expect(title).toHaveValue(originalTitle);
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.35) });
+  const lane = page.getByText("起始轨道", { exact: true }).locator("..").locator("input");
+  const originalLane = await lane.inputValue();
+  await lane.fill("99");
+  await lane.press("Enter");
+  await expect(page.getByRole("alertdialog", { name: "无法修改数值" })).toBeVisible();
+  await page.getByRole("button", { name: "知道了" }).click();
+  await expect(lane).toHaveValue(originalLane);
+});
+
+test("shows safe multi-selection Inspector fields with explicit Apply", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Multi Inspector Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByLabel("吸附").uncheck();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const first = groundLaneCoordinatePoint(layout, 1.5, 0.30);
+  const second = groundLaneCoordinatePoint(layout, 3.5, 0.50);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: first });
+  await viewport.click({ position: second });
+  await page.keyboard.press("v");
+  await page.mouse.move((box?.x ?? 0) + Math.min(first.x, second.x) - 24, (box?.y ?? 0) + Math.min(first.y, second.y) - 20);
+  await page.mouse.down();
+  await page.mouse.move((box?.x ?? 0) + Math.max(first.x, second.x) + 24, (box?.y ?? 0) + Math.max(first.y, second.y) + 20, { steps: 5 });
+  await page.mouse.up();
+
+  const summary = page.locator(".multi-selection-summary");
+  await expect(summary.getByText("已选择 2 个对象", { exact: true })).toBeVisible();
+  await expect(page.getByText("GROUND 公共属性", { exact: true })).toBeVisible();
+  const offset = page.locator(".multi-selection-inspector .batch-field").filter({ hasText: "时间偏移 (ms)" });
+  const offsetInput = offset.locator("input");
+  await offsetInput.fill("100");
+  await page.getByText("整体变换", { exact: true }).click();
+  await expect(offsetInput).toHaveValue("100");
+  await offset.getByRole("button", { name: "应用" }).click();
+  await expect(offsetInput).toHaveValue("0");
+  await expect(summary.getByText("已选择 2 个对象", { exact: true })).toBeVisible();
+
+  const laneStart = page.locator(".multi-selection-inspector .batch-field").filter({ hasText: "起始轨道" });
+  await laneStart.locator("input").fill("2");
+  await laneStart.getByRole("button", { name: "应用" }).click();
+  await expect(laneStart.locator("input")).toHaveValue("2");
+});
+
 test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {
   const hitSoundRequests: string[] = [];
   await page.route("**/key-sounds/**", (route) => {

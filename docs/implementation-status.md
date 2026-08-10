@@ -1,4 +1,4 @@
-# Implementation status — 2026-08-08
+# Implementation status — 2026-08-10
 
 ## Delivered
 
@@ -16,12 +16,14 @@
 - editor-only visual-lane OFF/ON preview with aligned control-event anchors and horizontal lane-event movement;
 - marquee and Ctrl multi-selection for notes/events, batch time/horizontal transforms, session copy/cut/paste, track-centre mirror, and ground-note overlap protection.
 - stable selection IDs across timeline viewport changes, gesture-pinned batch movement membership, and inclusive full-chart time-range selection with canvas or inspector endpoints;
+- draft-based Inspector submission with Enter/blur commit, Escape cancel, no-op history suppression, and atomic multi-selection time/horizontal transforms plus supported GROUND/Hold/Flick common properties;
 - restrained selected-layer tinting for GROUND/SKY note selections;
 - session-only subdivision-grid visibility toggle and overlap-aware Field join boundaries;
 
 ## Current verification
 
-- `pnpm test`: 92 deterministic TypeScript tests passed;
+- The Inspector/store regression suite covers draft submission semantics, no-op history suppression, full Field/control-event time offsets, horizontal boundary reuse, supported same-type properties, selection persistence, undo/redo, and atomic conflict rejection.
+- `pnpm test`: 99 deterministic TypeScript tests passed;
 - `pnpm build`: production frontend build passed;
-- `cargo test --manifest-path src-tauri/Cargo.toml`: 6 Rust tests passed;
-- Playwright: 15 Chromium flows pass in the verified serial run, including selected GROUND/SKY tinting, the subdivision-grid toggle, adjacent Field join boundaries, custom playback-rate validation, visual-lane preview/alignment, marquee/event multi-selection, playback pausing, synthetic native import, portable reopen, jacket import, warning persistence, and explicit `sam` rejection.
+- `pnpm exec playwright test --workers=1`: 18 Playwright Chromium flows passed; the default 10-worker run remains susceptible to the pre-existing Flick-width drag timing fluctuation;
+- `cargo test --manifest-path src-tauri/Cargo.toml`: 7 Rust tests passed; no Rust files were changed.

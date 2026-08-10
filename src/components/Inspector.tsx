@@ -7,6 +7,7 @@ import {
   microsecondsToMilliseconds,
   millisecondsToMicroseconds,
   parseBeatCount,
+  selectionHorizontalMode,
   TimingMap,
   validateChart,
   type ChartV1,
@@ -14,7 +15,11 @@ import {
   type NoteV1,
   type Rational,
 } from "../core";
-import { activeChart, useEditorStore } from "../store/editorStore";
+import {
+  activeChart,
+  useEditorStore,
+  type SelectionInspectorUpdate,
+} from "../store/editorStore";
 
 function NumberField({
   label,
@@ -23,7 +28,10 @@ function NumberField({
   min,
   max,
   disabled = false,
-  onChange,
+  integer = false,
+  invalidTitle = "无法修改数值",
+  invalidMessage = "请输入有效的数值。",
+  onCommit,
 }: {
   label: string;
   value: number;
@@ -31,19 +39,120 @@ function NumberField({
   min?: number;
   max?: number;
   disabled?: boolean;
-  onChange: (value: number) => void;
+  integer?: boolean;
+  invalidTitle?: string;
+  invalidMessage?: string;
+  onCommit: (value: number) => void;
 }) {
+  const showAlert = useEditorStore((state) => state.showAlert);
+  const canonical = Number.isFinite(value) ? String(value) : "";
+  const [draft, setDraft] = useState(canonical);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    setDraft(canonical);
+    setDirty(false);
+  }, [canonical]);
+
+  const reset = (input = canonical) => {
+    setDraft(input);
+    setDirty(false);
+  };
+  const commit = () => {
+    if (!dirty) return;
+    const raw = draft.trim();
+    const parsed = Number(raw);
+    const next = integer ? Math.round(parsed) : parsed;
+    if (!raw || !Number.isFinite(parsed) || !Number.isFinite(next)
+      || (min !== undefined && next < min)
+      || (max !== undefined && next > max)) {
+      reset();
+      showAlert(invalidTitle, invalidMessage);
+      return;
+    }
+    onCommit(next);
+    reset();
+  };
+
   return (
     <label className="field-row">
       <span>{label}</span>
       <input
         type="number"
-        value={Number.isFinite(value) ? value : 0}
+        value={draft}
         step={step}
         min={min}
         max={max}
         disabled={disabled}
-        onChange={(event) => onChange(Number(event.target.value))}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setDirty(true);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            reset();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  placeholder,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onCommit: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    setDraft(value);
+    setDirty(false);
+  }, [value]);
+
+  const reset = () => {
+    setDraft(value);
+    setDirty(false);
+  };
+  const commit = () => {
+    if (!dirty) return;
+    if (draft !== value) onCommit(draft);
+    reset();
+  };
+
+  return (
+    <label className="field-row">
+      <span>{label}</span>
+      <input
+        type="text"
+        value={draft}
+        placeholder={placeholder}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setDirty(true);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            reset();
+          }
+        }}
       />
     </label>
   );
@@ -82,6 +191,7 @@ function PositiveNumberField({
       return;
     }
     onCommit(next);
+    setDraft(String(value));
     setDirty(false);
   };
 
@@ -103,7 +213,6 @@ function PositiveNumberField({
           if (event.key === "Escape") {
             setDraft(String(value));
             setDirty(false);
-            event.currentTarget.blur();
           }
         }}
       />
@@ -132,6 +241,7 @@ function BeatCountField({
     if (!dirty) return;
     try {
       onCommit(parseBeatCount(draft));
+      setDraft(value);
       setDirty(false);
     } catch {
       setDraft(value);
@@ -161,7 +271,6 @@ function BeatCountField({
           if (event.key === "Escape") {
             setDraft(value);
             setDirty(false);
-            event.currentTarget.blur();
           }
         }}
       />
@@ -212,16 +321,16 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
         <code>{note.id.slice(0, 8)}</code>
       </div>
       {note.type !== "field" && (
-        <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(note.timeUs)} step={1} onChange={(value) => update((target) => {
+        <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(note.timeUs)} step={1} onCommit={(value) => update((target) => {
           if (target.type !== "field") target.timeUs = millisecondsToMicroseconds(value);
         })} />
       )}
       {(note.type === "tap" || note.type === "hold") && (
         <>
-          <NumberField label="起始轨道" value={note.laneStart} min={0} max={5} onChange={(value) => update((target) => {
+          <NumberField label="起始轨道" value={note.laneStart} min={0} max={5} integer onCommit={(value) => update((target) => {
             if (target.type === "tap" || target.type === "hold") target.laneStart = Math.round(value);
           })} />
-          <NumberField label="跨度" value={note.laneSpan} min={1} max={4} onChange={(value) => update((target) => {
+          <NumberField label="跨度" value={note.laneSpan} min={1} max={4} integer onCommit={(value) => update((target) => {
             if (target.type === "tap" || target.type === "hold") target.laneSpan = Math.round(value);
           })} />
         </>
@@ -238,10 +347,10 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
       )}
       {note.type === "flick" && (
         <>
-          <NumberField label="中心" value={rationalToNumber(note.center)} step={0.01} min={0} max={1} onChange={(value) => update((target) => {
+          <NumberField label="中心" value={rationalToNumber(note.center)} step={0.01} min={0} max={1} onCommit={(value) => update((target) => {
             if (target.type === "flick") target.center = rationalFromFloat(value);
           })} />
-          <NumberField label="宽度" value={rationalToNumber(note.width)} step={0.01} min={0.01} max={1} onChange={(value) => update((target) => {
+          <NumberField label="宽度" value={rationalToNumber(note.width)} step={0.01} min={0.01} max={1} onCommit={(value) => update((target) => {
             if (target.type === "flick") target.width = rationalFromFloat(value);
           })} />
           <label className="field-row"><span>方向</span><select value={note.direction} onChange={(event) => update((target) => {
@@ -313,21 +422,23 @@ function FieldSegmentInspector({
         ))}
       </div>
       <NumberField
+        key={`${note.id}:${segment.id}:start`}
         label={safeIndex === 0 ? "整链开始 (ms)" : "分段开始 (ms)"}
         value={microsecondsToMilliseconds(segment.startUs)}
         disabled={safeIndex !== 0}
-        onChange={(value) => moveFieldStart(note.id, millisecondsToMicroseconds(value))}
+        onCommit={(value) => moveFieldStart(note.id, millisecondsToMicroseconds(value))}
       />
       <DurationFields
+        key={`${note.id}:${segment.id}:duration`}
         chart={chart}
         startUs={segment.startUs}
         endUs={segment.endUs}
         onDurationUsChange={(durationUs) => setFieldSegmentDuration(note.id, segment.id, durationUs)}
       />
-      <NumberField label="起点中心" value={rationalToNumber(segment.start.center)} step={0.01} min={0} max={1} onChange={(value) => updateSegment((target) => { target.start.center = rationalFromFloat(value); })} />
-      <NumberField label="起点宽度" value={rationalToNumber(segment.start.width)} step={0.01} min={0.01} max={1} onChange={(value) => updateSegment((target) => { target.start.width = rationalFromFloat(value); })} />
-      <NumberField label="终点中心" value={rationalToNumber(segment.end.center)} step={0.01} min={0} max={1} onChange={(value) => updateSegment((target) => { target.end.center = rationalFromFloat(value); })} />
-      <NumberField label="终点宽度" value={rationalToNumber(segment.end.width)} step={0.01} min={0.01} max={1} onChange={(value) => updateSegment((target) => { target.end.width = rationalFromFloat(value); })} />
+      <NumberField key={`${note.id}:${segment.id}:start-center`} label="起点中心" value={rationalToNumber(segment.start.center)} step={0.01} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.start.center = rationalFromFloat(value); })} />
+      <NumberField key={`${note.id}:${segment.id}:start-width`} label="起点宽度" value={rationalToNumber(segment.start.width)} step={0.01} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.start.width = rationalFromFloat(value); })} />
+      <NumberField key={`${note.id}:${segment.id}:end-center`} label="终点中心" value={rationalToNumber(segment.end.center)} step={0.01} min={0} max={1} onCommit={(value) => updateSegment((target) => { target.end.center = rationalFromFloat(value); })} />
+      <NumberField key={`${note.id}:${segment.id}:end-width`} label="终点宽度" value={rationalToNumber(segment.end.width)} step={0.01} min={0.01} max={1} onCommit={(value) => updateSegment((target) => { target.end.width = rationalFromFloat(value); })} />
       <label className="field-row"><span>左边界曲线</span><select value={segment.leftEasing} onChange={(event) => updateSegment((target) => { target.leftEasing = event.target.value as typeof target.leftEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
       <label className="field-row"><span>右边界曲线</span><select value={segment.rightEasing} onChange={(event) => updateSegment((target) => { target.rightEasing = event.target.value as typeof target.rightEasing; })}><option value="linear">Linear</option><option value="ease-in">Ease in</option><option value="ease-out">Ease out</option></select></label>
     </>
@@ -345,11 +456,217 @@ function EventInspector({ event }: { event: ControlEvent }) {
   return (
     <>
       <div className="inspector-title"><span className="note-chip event">{event.type === "lane-visibility" ? "轨道显示" : event.type.toUpperCase()}</span></div>
-      <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(event.timeUs)} step={1} onChange={(value) => update((target) => { target.timeUs = millisecondsToMicroseconds(value); })} />
-      {event.type === "tempo" && <><NumberField label="BPM" value={event.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => update((target) => { if (target.type === "tempo") target.bpmMicro = Math.round(value * 1_000_000); })} /><BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(event.beats))} onCommit={(beats) => update((target) => { if (target.type === "tempo") target.beats = beats; })} /></>}
+      <NumberField label="时间 (ms)" value={microsecondsToMilliseconds(event.timeUs)} step={1} onCommit={(value) => update((target) => { target.timeUs = millisecondsToMicroseconds(value); })} />
+      {event.type === "tempo" && <><NumberField label="BPM" value={event.bpmMicro / 1_000_000} step={0.001} min={1} onCommit={(value) => update((target) => { if (target.type === "tempo") target.bpmMicro = Math.round(value * 1_000_000); })} /><BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(event.beats))} onCommit={(beats) => update((target) => { if (target.type === "tempo") target.beats = beats; })} /></>}
       {event.type === "scroll-speed" && <PositiveNumberField label="流速倍率" value={event.multiplierMicro / 1_000_000} step={0.05} onCommit={(value) => update((target) => { if (target.type === "scroll-speed") target.multiplierMicro = Math.round(value * 1_000_000); })} />}
-      {event.type === "lane-visibility" && <><NumberField label="轨道" value={event.lane} min={0} max={5} onChange={(value) => update((target) => { if (target.type === "lane-visibility") target.lane = Math.round(value); })} /><label className="field-row"><span>显示</span><input type="checkbox" checked={event.enabled} onChange={(change) => update((target) => { if (target.type === "lane-visibility") target.enabled = change.target.checked; })} /></label><p className="control-event-note">写入原生 lane(...)；仅控制编辑器中的轨道视觉，不限制放键。</p></>}
+      {event.type === "lane-visibility" && <><NumberField label="轨道" value={event.lane} min={0} max={5} integer onCommit={(value) => update((target) => { if (target.type === "lane-visibility") target.lane = Math.round(value); })} /><label className="field-row"><span>显示</span><input type="checkbox" checked={event.enabled} onChange={(change) => update((target) => { if (target.type === "lane-visibility") target.enabled = change.target.checked; })} /></label><p className="control-event-note">写入原生 lane(...)；仅控制编辑器中的轨道视觉，不限制放键。</p></>}
     </>
+  );
+}
+
+function BatchNumberField({
+  label,
+  value,
+  step = 1,
+  min,
+  max,
+  integer = false,
+  placeholder = "多个值",
+  invalidTitle = "无法应用批量修改",
+  invalidMessage = "请输入有效的数值。",
+  onApply,
+}: {
+  label: string;
+  value?: number;
+  step?: number;
+  min?: number;
+  max?: number;
+  integer?: boolean;
+  placeholder?: string;
+  invalidTitle?: string;
+  invalidMessage?: string;
+  onApply: (value: number) => boolean;
+}) {
+  const showAlert = useEditorStore((state) => state.showAlert);
+  const canonical = value === undefined ? "" : String(value);
+  const [draft, setDraft] = useState(canonical);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    setDraft(canonical);
+    setDirty(false);
+  }, [canonical]);
+
+  const reset = () => {
+    setDraft(canonical);
+    setDirty(false);
+  };
+  const apply = () => {
+    if (!dirty) return;
+    const raw = draft.trim();
+    const parsed = Number(raw);
+    const next = integer ? Math.round(parsed) : parsed;
+    if (!raw || !Number.isFinite(parsed) || !Number.isFinite(next)
+      || (min !== undefined && next < min)
+      || (max !== undefined && next > max)) {
+      reset();
+      showAlert(invalidTitle, invalidMessage);
+      return;
+    }
+    onApply(next);
+    reset();
+  };
+
+  return (
+    <div className="batch-field">
+      <label className="field-row">
+        <span>{label}</span>
+        <input
+          type="number"
+          value={draft}
+          step={step}
+          min={min}
+          max={max}
+          placeholder={placeholder}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setDirty(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              apply();
+            }
+            if (event.key === "Escape") {
+              event.preventDefault();
+              reset();
+            }
+          }}
+        />
+      </label>
+      <button type="button" onClick={apply} disabled={!dirty}>应用</button>
+    </div>
+  );
+}
+
+function commonNumber<T>(items: readonly T[], read: (item: T) => number): number | undefined {
+  if (items.length === 0) return undefined;
+  const first = read(items[0]);
+  return items.every((item) => read(item) === first) ? first : undefined;
+}
+
+function MultiSelectionInspector({
+  selectedIds,
+  selectedNotes,
+  selectedEvents,
+}: {
+  selectedIds: string[];
+  selectedNotes: NoteV1[];
+  selectedEvents: ControlEvent[];
+}) {
+  const applySelectionInspectorUpdate = useEditorStore((state) => state.applySelectionInspectorUpdate);
+  const horizontalMode = selectionHorizontalMode(selectedNotes, selectedEvents);
+  const allValid = selectedNotes.length + selectedEvents.length === selectedIds.length;
+  const allGround = allValid && selectedEvents.length === 0 && selectedNotes.length > 0
+    && selectedNotes.every((note) => note.type === "tap" || note.type === "hold");
+  const allHold = allValid && selectedEvents.length === 0 && selectedNotes.length > 0
+    && selectedNotes.every((note) => note.type === "hold");
+  const allFlick = allValid && selectedEvents.length === 0 && selectedNotes.length > 0
+    && selectedNotes.every((note) => note.type === "flick");
+  const holdNotes = selectedNotes.filter((note): note is Extract<NoteV1, { type: "hold" }> => note.type === "hold");
+  const flickNotes = selectedNotes.filter((note): note is Extract<NoteV1, { type: "flick" }> => note.type === "flick");
+  const commonDirection = allFlick && flickNotes.every((note) => note.direction === flickNotes[0]?.direction)
+    ? flickNotes[0]?.direction
+    : undefined;
+
+  const apply = (update: SelectionInspectorUpdate) => applySelectionInspectorUpdate(update);
+
+  return (
+    <div className="multi-selection-inspector">
+      <div className="multi-selection-summary">
+        <div className="inspector-title"><strong>已选择 {selectedIds.length} 个对象</strong></div>
+        <div>按键 {selectedNotes.length}</div>
+        <div>控制事件 {selectedEvents.length}</div>
+      </div>
+      <div className="subsection-heading">整体变换</div>
+      <BatchNumberField
+        label="时间偏移 (ms)"
+        value={0}
+        step={1}
+        onApply={(value) => apply({ kind: "time-offset", deltaUs: millisecondsToMicroseconds(value) })}
+      />
+      {horizontalMode !== "none" && (
+        <BatchNumberField
+          label={horizontalMode === "ground" ? "轨道偏移" : "横向偏移"}
+          value={0}
+          step={horizontalMode === "ground" ? 1 : 0.01}
+          integer={horizontalMode === "ground"}
+          onApply={(value) => apply({ kind: "horizontal-offset", delta: value })}
+        />
+      )}
+      {allGround && (
+        <>
+          <div className="subsection-heading">GROUND 公共属性</div>
+          <BatchNumberField
+            label="起始轨道"
+            value={commonNumber(selectedNotes, (note) => (note.type === "tap" || note.type === "hold" ? note.laneStart : 0))}
+            min={0}
+            max={5}
+            integer
+            onApply={(value) => apply({ kind: "ground-shape", laneStart: value })}
+          />
+          <BatchNumberField
+            label="跨度"
+            value={commonNumber(selectedNotes, (note) => (note.type === "tap" || note.type === "hold" ? note.laneSpan : 0))}
+            min={1}
+            max={4}
+            integer
+            onApply={(value) => apply({ kind: "ground-shape", laneSpan: value })}
+          />
+        </>
+      )}
+      {allHold && (
+        <>
+          <div className="subsection-heading">HOLD 公共属性</div>
+          <BatchNumberField
+            label="持续时间 (ms)"
+            value={commonNumber(holdNotes, (note) => microsecondsToMilliseconds(note.durationUs))}
+            min={0.001}
+            step={1}
+            invalidTitle="无法设置持续时间"
+            invalidMessage="持续时间必须是大于 0 的数字。"
+            onApply={(value) => apply({ kind: "hold-duration", durationUs: millisecondsToMicroseconds(value) })}
+          />
+        </>
+      )}
+      {allFlick && (
+        <>
+          <div className="subsection-heading">FLICK 公共属性</div>
+          <BatchNumberField
+            label="宽度"
+            value={commonNumber(flickNotes, (note) => rationalToNumber(note.width))}
+            min={0.01}
+            max={1}
+            step={0.01}
+            onApply={(value) => apply({ kind: "flick-properties", width: rationalFromFloat(value) })}
+          />
+          <label className="field-row">
+            <span>方向</span>
+            <select
+              value={commonDirection ?? ""}
+              onChange={(event) => {
+                const direction = event.target.value as "left" | "right";
+                if (direction === "left" || direction === "right") apply({ kind: "flick-properties", direction });
+              }}
+            >
+              <option value="">多个值</option>
+              <option value="left">向左</option>
+              <option value="right">向右</option>
+            </select>
+          </label>
+        </>
+      )}
+      <p className="multi-selection-note">Field 几何和控制事件参数暂不支持批量修改。</p>
+    </div>
   );
 }
 
@@ -458,21 +775,22 @@ export function Inspector() {
         </div>
       )}
       {multipleSelected ? (
-        <div className="multi-selection-summary">
-          <div className="inspector-title"><strong>已选择 {selectedIds.length} 个对象</strong></div>
-          <div>按键 {selectedNotes.length}</div>
-          <div>控制事件 {selectedEvents.length}</div>
-        </div>
-      ) : selectedNote ? <NoteInspector note={selectedNote} chart={chart} /> : selectedEvent ? <EventInspector event={selectedEvent} /> : (
+        <MultiSelectionInspector
+          key={selectedIds.join("|")}
+          selectedIds={selectedIds}
+          selectedNotes={selectedNotes}
+          selectedEvents={selectedEvents}
+        />
+      ) : selectedNote ? <NoteInspector key={selectedNote.id} note={selectedNote} chart={chart} /> : selectedEvent ? <EventInspector key={selectedEvent.id} event={selectedEvent} /> : (
         <>
           <div className="inspector-title"><strong>谱面设置</strong><span>{difficulty.toUpperCase()}</span></div>
-          <label className="field-row"><span>曲名</span><input value={bundle.manifest.metadata.title} onChange={(event) => execute("修改曲名", (draft) => { draft.manifest.metadata.title = event.target.value; })} /></label>
-          <label className="field-row"><span>艺术家</span><input value={bundle.manifest.metadata.artist} onChange={(event) => execute("修改艺术家", (draft) => { draft.manifest.metadata.artist = event.target.value; })} /></label>
-          <label className="field-row"><span>谱师</span><input value={bundle.manifest.metadata.charter} onChange={(event) => execute("修改谱师", (draft) => { draft.manifest.metadata.charter = event.target.value; })} /></label>
-          <label className="field-row"><span>定数</span><input value={chart.level} placeholder="可留空" onChange={(event) => execute("修改定数", (draft) => { const target = draft.charts[difficulty]; if (target) target.level = event.target.value; })} /></label>
-          <NumberField label="基础 BPM" value={chart.baseTiming.bpmMicro / 1_000_000} step={0.001} min={1} onChange={(value) => execute("修改基础 BPM", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.bpmMicro = Math.round(value * 1_000_000); })} />
+          <TextField label="曲名" value={bundle.manifest.metadata.title} onCommit={(value) => execute("修改曲名", (draft) => { draft.manifest.metadata.title = value; })} />
+          <TextField label="艺术家" value={bundle.manifest.metadata.artist} onCommit={(value) => execute("修改艺术家", (draft) => { draft.manifest.metadata.artist = value; })} />
+          <TextField label="谱师" value={bundle.manifest.metadata.charter} onCommit={(value) => execute("修改谱师", (draft) => { draft.manifest.metadata.charter = value; })} />
+          <TextField label="定数" value={chart.level} placeholder="可留空" onCommit={(value) => execute("修改定数", (draft) => { const target = draft.charts[difficulty]; if (target) target.level = value; })} />
+          <NumberField label="基础 BPM" value={chart.baseTiming.bpmMicro / 1_000_000} step={0.001} min={1} onCommit={(value) => execute("修改基础 BPM", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.bpmMicro = Math.round(value * 1_000_000); })} />
           <BeatCountField label="每小节拍数" value={formatBeatCount(rationalToNumber(chart.baseTiming.beats))} onCommit={(beats) => execute("修改基础 beats", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.beats = beats; })} />
-          <NumberField label="音频偏移 (ms)" value={microsecondsToMilliseconds(chart.baseTiming.offsetUs)} step={1} onChange={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = millisecondsToMicroseconds(value); })} />
+          <NumberField label="音频偏移 (ms)" value={microsecondsToMilliseconds(chart.baseTiming.offsetUs)} step={1} onCommit={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = millisecondsToMicroseconds(value); })} />
         </>
       )}
       <div className="subsection-heading validation-heading"><span>校验</span><span className={`issue-count ${issues.some((item) => item.severity === "error") ? "has-error" : ""}`}>{issues.length}</span></div>

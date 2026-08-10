@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { validateChart } from "../src/core";
+import { rationalFromFloat, validateChart } from "../src/core";
 import { useEditorStore } from "../src/store/editorStore";
 
 describe("command history", () => {
@@ -63,6 +63,24 @@ describe("command history", () => {
     expect(useEditorStore.getState().selectedIds).toEqual([id]);
   });
 
+  it("skips history and dirty state for commands without document changes", () => {
+    useEditorStore.getState().markSaved();
+    const before = useEditorStore.getState();
+    const historyLength = before.past.length;
+    const updatedAt = before.bundle?.manifest.metadata.updatedAt;
+
+    useEditorStore.getState().execute("无变化", (draft) => {
+      const chart = draft.charts.minimal!;
+      chart.level = chart.level;
+    });
+
+    const after = useEditorStore.getState();
+    expect(after.past).toHaveLength(historyLength);
+    expect(after.future).toEqual([]);
+    expect(after.dirty).toBe(false);
+    expect(after.bundle?.manifest.metadata.updatedAt).toBe(updatedAt);
+  });
+
   it("keeps selection IDs across time scrolling and applies full-chart time ranges", () => {
     const tapId = useEditorStore.getState().addAt(100_000, 1)!;
     useEditorStore.getState().setTool("tap");
@@ -111,6 +129,176 @@ describe("command history", () => {
     expect(movedField?.type).toBe("field");
     if (movedField?.type === "field") expect(movedField.segments[0].startUs).toBe(700_000);
     expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+  });
+
+  it("moves selected notes, every Field segment, and control events in one history entry", () => {
+    useEditorStore.getState().execute("准备 Inspector 批量移动", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "inspector-tap", type: "tap", timeUs: 100_000, laneStart: 1, laneSpan: 1 },
+        { id: "inspector-hold", type: "hold", timeUs: 200_000, durationUs: 600_000, laneStart: 2, laneSpan: 1 },
+        {
+          id: "inspector-field",
+          type: "field",
+          segments: [
+            {
+              id: "inspector-field-a",
+              startUs: 300_000,
+              endUs: 500_000,
+              start: { center: rationalFromFloat(0.25), width: rationalFromFloat(0.2) },
+              end: { center: rationalFromFloat(0.5), width: rationalFromFloat(0.2) },
+              leftEasing: "linear",
+              rightEasing: "linear",
+            },
+            {
+              id: "inspector-field-b",
+              startUs: 500_000,
+              endUs: 800_000,
+              start: { center: rationalFromFloat(0.5), width: rationalFromFloat(0.2) },
+              end: { center: rationalFromFloat(0.75), width: rationalFromFloat(0.2) },
+              leftEasing: "ease-in",
+              rightEasing: "ease-out",
+            },
+          ],
+        },
+      );
+      draft.charts.minimal!.events.push(
+        { id: "inspector-tempo", type: "tempo", timeUs: 400_000, bpmMicro: 120_000_000, beats: { numerator: 4, denominator: 1 } },
+        { id: "inspector-scroll", type: "scroll-speed", timeUs: 600_000, multiplierMicro: 1_000_000 },
+        { id: "inspector-lane", type: "lane-visibility", timeUs: 700_000, lane: 2, enabled: false },
+      );
+    });
+    const selectedIds = [
+      "inspector-tap",
+      "inspector-hold",
+      "inspector-field",
+      "inspector-tempo",
+      "inspector-scroll",
+      "inspector-lane",
+    ];
+    useEditorStore.getState().setSelection(selectedIds);
+    const historyLength = useEditorStore.getState().past.length;
+
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({
+      kind: "time-offset",
+      deltaUs: 125_001,
+    })).toBe(true);
+
+    let state = useEditorStore.getState();
+    expect(state.past).toHaveLength(historyLength + 1);
+    expect(state.selectedIds).toEqual(selectedIds);
+    const chart = state.bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === "inspector-tap")).toMatchObject({ timeUs: 225_001 });
+    expect(chart?.notes.find((note) => note.id === "inspector-hold")).toMatchObject({ timeUs: 325_001 });
+    const field = chart?.notes.find((note) => note.id === "inspector-field");
+    expect(field?.type).toBe("field");
+    if (field?.type === "field") {
+      expect(field.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+        [425_001, 625_001],
+        [625_001, 925_001],
+      ]);
+    }
+    expect(chart?.events.map((event) => event.timeUs)).toEqual([525_001, 725_001, 825_001]);
+
+    useEditorStore.getState().undo();
+    state = useEditorStore.getState();
+    expect(state.bundle?.charts.minimal?.notes.find((note) => note.id === "inspector-field"))
+      .toMatchObject({ type: "field" });
+    const restoredField = state.bundle?.charts.minimal?.notes.find((note) => note.id === "inspector-field");
+    if (restoredField?.type === "field") expect(restoredField.segments[0].startUs).toBe(300_000);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().bundle?.charts.minimal?.events.find((event) => event.id === "inspector-tempo")?.timeUs)
+      .toBe(525_001);
+  });
+
+  it("reuses horizontal limits and rejects incompatible selections", () => {
+    useEditorStore.getState().execute("准备 Inspector 横向编辑", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "horizontal-tap", type: "tap", timeUs: 100_000, laneStart: 1, laneSpan: 1 },
+        {
+          id: "horizontal-flick",
+          type: "flick",
+          timeUs: 200_000,
+          center: rationalFromFloat(0.25),
+          width: rationalFromFloat(0.5),
+          direction: "left",
+        },
+      );
+      draft.charts.minimal!.events.push(
+        { id: "horizontal-lane", type: "lane-visibility", timeUs: 150_000, lane: 4, enabled: false },
+        { id: "horizontal-tempo", type: "tempo", timeUs: 250_000, bpmMicro: 120_000_000, beats: { numerator: 4, denominator: 1 } },
+      );
+    });
+
+    useEditorStore.getState().setSelection(["horizontal-tap", "horizontal-lane"]);
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "horizontal-offset", delta: 3 })).toBe(true);
+    let chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === "horizontal-tap")).toMatchObject({ laneStart: 2 });
+    expect(chart?.events.find((event) => event.id === "horizontal-lane")).toMatchObject({ lane: 5 });
+
+    useEditorStore.getState().setSelection(["horizontal-flick"]);
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "horizontal-offset", delta: 3 })).toBe(true);
+    chart = useEditorStore.getState().bundle?.charts.minimal;
+    const flick = chart?.notes.find((note) => note.id === "horizontal-flick");
+    if (flick?.type === "flick") expect(flick.center).toEqual(rationalFromFloat(0.75));
+
+    useEditorStore.getState().setSelection(["horizontal-tap", "horizontal-tempo"]);
+    const historyLength = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "horizontal-offset", delta: 1 })).toBe(false);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+    expect(useEditorStore.getState().bundle?.charts.minimal?.notes.find((note) => note.id === "horizontal-tap"))
+      .toMatchObject({ laneStart: 2 });
+  });
+
+  it("applies same-type properties atomically and preserves selection IDs", () => {
+    useEditorStore.getState().execute("准备 Inspector 公共属性", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "shape-a", type: "tap", timeUs: 100_000, laneStart: 1, laneSpan: 1 },
+        { id: "shape-b", type: "hold", timeUs: 500_000, durationUs: 400_000, laneStart: 2, laneSpan: 1 },
+        { id: "hold-a", type: "hold", timeUs: 1_000_000, durationUs: 400_000, laneStart: 1, laneSpan: 1 },
+        { id: "hold-b", type: "hold", timeUs: 1_500_000, durationUs: 600_000, laneStart: 2, laneSpan: 1 },
+        { id: "flick-a", type: "flick", timeUs: 2_000_000, center: rationalFromFloat(0.25), width: rationalFromFloat(0.2), direction: "left" },
+        { id: "flick-b", type: "flick", timeUs: 2_500_000, center: rationalFromFloat(0.75), width: rationalFromFloat(0.3), direction: "left" },
+        { id: "shape-blocker", type: "tap", timeUs: 100_000, laneStart: 2, laneSpan: 1 },
+      );
+    });
+
+    useEditorStore.getState().setSelection(["shape-a", "shape-b"]);
+    const shapeSelection = useEditorStore.getState().selectedIds;
+    const shapeHistory = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "ground-shape", laneStart: 3, laneSpan: 1 })).toBe(true);
+    let chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === "shape-a")).toMatchObject({ laneStart: 3, laneSpan: 1 });
+    expect(chart?.notes.find((note) => note.id === "shape-b")).toMatchObject({ laneStart: 3, laneSpan: 1 });
+    expect(useEditorStore.getState().selectedIds).toEqual(shapeSelection);
+    expect(useEditorStore.getState().past).toHaveLength(shapeHistory + 1);
+
+    useEditorStore.getState().setSelection(["hold-a", "hold-b"]);
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "hold-duration", durationUs: 750_001 })).toBe(true);
+    chart = useEditorStore.getState().bundle?.charts.minimal;
+    expect(chart?.notes.find((note) => note.id === "hold-a")).toMatchObject({ durationUs: 750_001 });
+    expect(chart?.notes.find((note) => note.id === "hold-b")).toMatchObject({ durationUs: 750_001 });
+
+    useEditorStore.getState().setSelection(["flick-a", "flick-b"]);
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({
+      kind: "flick-properties",
+      width: rationalFromFloat(0.4),
+      direction: "right",
+    })).toBe(true);
+    chart = useEditorStore.getState().bundle?.charts.minimal;
+    for (const id of ["flick-a", "flick-b"]) {
+      const note = chart?.notes.find((candidate) => candidate.id === id);
+      expect(note).toMatchObject({ type: "flick", direction: "right" });
+      if (note?.type === "flick") expect(note.width).toEqual(rationalFromFloat(0.4));
+    }
+
+    useEditorStore.getState().setSelection(["shape-a", "shape-b"]);
+    const beforeRejected = structuredClone(useEditorStore.getState().bundle?.charts.minimal?.notes);
+    const rejectedHistory = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "ground-shape", laneStart: 2 })).toBe(false);
+    expect(useEditorStore.getState().past).toHaveLength(rejectedHistory);
+    expect(useEditorStore.getState().bundle?.charts.minimal?.notes).toEqual(beforeRejected);
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "hold-duration", durationUs: 0 })).toBe(false);
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "flick-properties", width: rationalFromFloat(2) })).toBe(false);
   });
 
   it("keeps normalized track speed as a session-only preference", () => {
