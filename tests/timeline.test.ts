@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { clampTimelineTimeUs } from "../src/components/TimelineScrubber";
 import {
+  timelineMarkerAt,
+  timelineObjectBandBounds,
+} from "../src/components/timeline/timelineGeometry";
+import {
   adjacentTimelineObject,
   createEmptyChart,
   normalizeLoopRange,
@@ -88,5 +92,40 @@ describe("timeline model", () => {
       { startUs: 200_000, endUs: 201_000 },
       { startUs: 0, endUs: 1_000_000 },
     )).toEqual({ startUs: 200_000, endUs: 210_000 });
+  });
+
+  it("keeps marker hit geometry independent and prioritizes overlapping sky objects", () => {
+    const chart = createEmptyChart("minimal", 120);
+    chart.notes.push(
+      { id: "ground", type: "tap", timeUs: 1_000_000, laneStart: 2, laneSpan: 1 },
+      {
+        id: "sky",
+        type: "flick",
+        timeUs: 1_000_000,
+        center: { numerator: 5, denominator: 12 },
+        width: { numerator: 1, denominator: 6 },
+        direction: "right",
+      },
+    );
+    const objects = timelineObjects(chart);
+    const view = { startUs: 0, endUs: 2_000_000 };
+    const groundBounds = timelineObjectBandBounds(objects[0]);
+    const x = timelineXAtTime(1_000_000, view, 1_000);
+    expect(timelineMarkerAt({
+      x,
+      y: (groundBounds.top + groundBounds.bottom) / 2,
+      detailedMarkers: true,
+      visibleObjects: objects,
+      view,
+      surfaceWidth: 1_000,
+    })?.id).toBe("sky");
+    expect(timelineMarkerAt({
+      x,
+      y: (groundBounds.top + groundBounds.bottom) / 2,
+      detailedMarkers: false,
+      visibleObjects: objects,
+      view,
+      surfaceWidth: 1_000,
+    })).toBeUndefined();
   });
 });
