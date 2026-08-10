@@ -1,0 +1,155 @@
+import { FederatedPointerEvent, Graphics, Rectangle } from "pixi.js";
+import {
+  formatMilliseconds,
+  rationalToNumber,
+  skyPoint,
+  type FlickNote,
+  type PerspectivePoint,
+  type SkyAreaNote,
+  type SkyAreaSegment,
+} from "../../core";
+import type { MarqueeSelection } from "./perspectiveInteractionTypes";
+import { PerspectiveNodePool } from "./perspectiveNodePool";
+import { addText, inView, line, type EditorLayers } from "./pixiScene";
+import { PERSPECTIVE_THEME as THEME } from "./perspectiveTheme";
+
+interface FeedbackRenderContext {
+  nodePool: PerspectiveNodePool;
+  layers: EditorLayers;
+  layout: ReturnType<typeof import("../../core").createPerspectiveLayout>;
+  depthFor: (timeUs: number) => number;
+}
+
+export function renderWidthHandle(
+  context: FeedbackRenderContext,
+  options: {
+    key: string;
+    note: FlickNote | SkyAreaNote;
+    ratio: number;
+    timeUs: number;
+    onPointerDown: (event: FederatedPointerEvent) => void;
+  },
+): boolean {
+  const depth = context.depthFor(options.timeUs);
+  if (!inView(depth)) return false;
+  const point = skyPoint(context.layout, options.ratio, depth);
+  const node = context.nodePool.acquire(
+    options.key,
+    options.note.id,
+    "width-handle",
+    context.layers.edit,
+    "宽度手柄",
+  );
+  node.body.roundRect(point.x - 2.5, point.y - 8, 5, 16, 2.5)
+    .fill({ color: THEME.selected, alpha: 0.96 })
+    .stroke({ color: THEME.hovered, alpha: 0.95, width: 1.2 });
+  node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
+    .fill({ color: 0xffffff, alpha: 0.001 });
+  node.interaction.cursor = "ew-resize";
+  node.interaction.on("pointerdown", options.onPointerDown);
+  return true;
+}
+
+export function renderDurationHandle(
+  context: FeedbackRenderContext,
+  options: {
+    note: SkyAreaNote;
+    segment: SkyAreaSegment;
+    onPointerDown: (
+      event: FederatedPointerEvent,
+      endpoint: PerspectivePoint,
+      point: PerspectivePoint,
+    ) => void;
+  },
+): PerspectivePoint | undefined {
+  const depth = context.depthFor(options.segment.endUs);
+  if (!inView(depth)) return undefined;
+  const endpoint = skyPoint(
+    context.layout,
+    rationalToNumber(options.segment.end.center),
+    depth,
+  );
+  const point = { x: endpoint.x, y: endpoint.y - 18 };
+  const node = context.nodePool.acquire(
+    `${options.note.id}:duration:${options.segment.id}`,
+    options.note.id,
+    "duration-handle",
+    context.layers.edit,
+    "时长手柄",
+  );
+  line(node.detail, [endpoint, point])
+    .stroke({ color: THEME.selected, alpha: 0.9, width: 1.5 });
+  node.body.poly([
+    point.x, point.y - 7,
+    point.x + 7, point.y,
+    point.x, point.y + 7,
+    point.x - 7, point.y,
+  ])
+    .fill({ color: THEME.selected, alpha: 0.98 })
+    .stroke({ color: THEME.skyAreaEdge, alpha: 0.98, width: 1.4 });
+  node.interaction.circle(point.x, point.y, 14)
+    .fill({ color: 0xffffff, alpha: 0.001 });
+  node.interaction.cursor = "ns-resize";
+  node.interaction.on("pointerdown", (event: FederatedPointerEvent) => {
+    options.onPointerDown(event, endpoint, point);
+  });
+  return point;
+}
+
+export function renderTimeRangeMarker(
+  layers: EditorLayers,
+  width: number,
+  depthFor: (timeUs: number) => number,
+  groundTimePointAtDepth: (depth: number) => PerspectivePoint,
+  timeUs: number | undefined,
+  label: string,
+  color: number,
+): void {
+  if (timeUs === undefined) return;
+  const depth = depthFor(timeUs);
+  if (!inView(depth)) return;
+  const point = groundTimePointAtDepth(depth);
+  const marker = new Graphics();
+  line(marker, [{ x: 0, y: point.y }, { x: width, y: point.y }])
+    .stroke({ color, alpha: 0.72, width: 1.2 });
+  marker.eventMode = "none";
+  layers.overlay.addChild(marker);
+  addText(layers.overlay, `${label} ${formatMilliseconds(timeUs)}`, 8, point.y - 13, 9, color);
+}
+
+export function addJudgementScrubHandles(
+  layers: EditorLayers,
+  layout: FeedbackRenderContext["layout"],
+  onPointerDown: (event: FederatedPointerEvent) => void,
+): void {
+  for (const judgeY of [layout.groundJudgeY, layout.skyJudgeY]) {
+    const handleX = Math.max(6, layout.leftBottom - 30);
+    const hit = new Graphics().roundRect(handleX, judgeY - 8, 24, 16, 4)
+      .fill({ color: 0x8190aa, alpha: 0.2 })
+      .stroke({ color: 0xb8c5db, alpha: 0.5, width: 1 });
+    hit.eventMode = "static";
+    hit.cursor = "ns-resize";
+    hit.hitArea = new Rectangle(handleX - 4, judgeY - 11, 32, 22);
+    hit.on("pointerdown", onPointerDown);
+    layers.overlay.addChild(hit);
+  }
+}
+
+export function createMarqueeGraphic(layers: EditorLayers): Graphics {
+  const graphic = new Graphics();
+  graphic.eventMode = "none";
+  layers.overlay.addChild(graphic);
+  return graphic;
+}
+
+export function updateMarqueeGraphic(graphic: Graphics, marquee: MarqueeSelection): void {
+  graphic.clear();
+  if (!marquee.started) return;
+  const left = Math.min(marquee.startX, marquee.currentX);
+  const top = Math.min(marquee.startY, marquee.currentY);
+  const width = Math.abs(marquee.currentX - marquee.startX);
+  const height = Math.abs(marquee.currentY - marquee.startY);
+  graphic.rect(left, top, width, height)
+    .fill({ color: THEME.selected, alpha: 0.08 })
+    .stroke({ color: THEME.selected, alpha: 0.9, width: 1.2 });
+}

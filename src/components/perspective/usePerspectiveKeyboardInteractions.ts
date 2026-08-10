@@ -1,0 +1,222 @@
+import { useEffect, useRef } from "react";
+import type { Application, Graphics } from "pixi.js";
+import {
+  createPerspectiveLayout,
+  isSkyAreaNote,
+  selectionHorizontalMode,
+  skyPoint,
+  snapSubdivisionLabel,
+  TimingMap,
+  VisualTimingMap,
+} from "../../core";
+import { useEditorStore } from "../../store/editorStore";
+import type {
+  KeyboardEdit,
+  MarqueeSelection,
+  MutableRef,
+  PointerEdit,
+} from "./perspectiveInteractionTypes";
+
+interface UsePerspectiveKeyboardInteractionsOptions {
+  hostRef: MutableRef<HTMLDivElement | null>;
+  appRef: MutableRef<Application | null>;
+  pointerEditRef: MutableRef<PointerEdit | null>;
+  marqueeRef: MutableRef<MarqueeSelection | null>;
+  marqueeGraphicRef: MutableRef<Graphics | null>;
+  rendererReady: boolean;
+  timing: TimingMap;
+}
+
+export function usePerspectiveKeyboardInteractions({
+  hostRef,
+  appRef,
+  pointerEditRef,
+  marqueeRef,
+  marqueeGraphicRef,
+  rendererReady,
+  timing,
+}: UsePerspectiveKeyboardInteractionsOptions): void {
+  const keyboardEditRef = useRef<KeyboardEdit | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const onWheel = (event: WheelEvent) => {
+      const state = useEditorStore.getState();
+      if (state.playing || event.deltaY === 0) return;
+      event.preventDefault();
+      const beatStep = event.shiftKey ? 1 : 1 / Math.max(1, state.snapSubdivision);
+      const direction = event.deltaY > 0 ? -1 : 1;
+      const targetBeat = timing.beatAt(state.currentTimeUs) + beatStep * direction;
+      state.setCurrentTimeUs(timing.timeAtBeat(targetBeat));
+      state.setStatusMessage(
+        event.shiftKey ? "按整拍移动时间" : `按 ${snapSubdivisionLabel(state.snapSubdivision)} 移动时间`,
+      );
+    };
+    host.addEventListener("wheel", onWheel, { passive: false });
+    return () => host.removeEventListener("wheel", onWheel);
+  }, [hostRef, timing]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const preventContextMenu = (event: MouseEvent) => event.preventDefault();
+    host.addEventListener("contextmenu", preventContextMenu);
+    return () => host.removeEventListener("contextmenu", preventContextMenu);
+  }, [hostRef]);
+
+  useEffect(() => {
+    if (!rendererReady) return;
+    const isArrowKey = (key: string): key is KeyboardEdit["key"] => (
+      key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown"
+    );
+    const isContinuous = (edit: KeyboardEdit) => (
+      ((edit.key === "ArrowUp" || edit.key === "ArrowDown") && !edit.snapEnabled)
+      || ((edit.key === "ArrowLeft" || edit.key === "ArrowRight")
+        && edit.horizontalMode === "sky")
+    );
+    const preview = (edit: KeyboardEdit, timestamp: number) => {
+      const direction = edit.key === "ArrowUp" || edit.key === "ArrowRight" ? 1 : -1;
+      let deltaTimeUs = 0;
+      let horizontalDelta = 0;
+      if (edit.key === "ArrowUp" || edit.key === "ArrowDown") {
+        if (edit.snapEnabled) {
+          deltaTimeUs = edit.timing.adjacentGridTimeUs(
+            edit.anchorTimeUs,
+            edit.subdivision,
+            direction,
+            edit.stepCount,
+          ) - edit.anchorTimeUs;
+        } else {
+          const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
+          const targetDepth = edit.anchorDepth + direction * distance / edit.trackPixelHeight;
+          deltaTimeUs = edit.visualTiming.timeAtDepth(
+            edit.viewTimeUs,
+            targetDepth,
+            edit.trackSpeed,
+          ) - edit.anchorTimeUs;
+        }
+      } else if (edit.horizontalMode === "ground") {
+        horizontalDelta = direction * edit.stepCount;
+      } else if (edit.horizontalMode === "sky") {
+        const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
+        horizontalDelta = direction * distance / edit.skyPixelWidth;
+      }
+      useEditorStore.getState().previewSelectionMove(deltaTimeUs, horizontalDelta);
+    };
+    const animate = (timestamp: number) => {
+      const edit = keyboardEditRef.current;
+      if (!edit) return;
+      if (isContinuous(edit)) {
+        preview(edit, timestamp);
+      } else if (timestamp - edit.startedAt >= 300) {
+        const stepCount = 2 + Math.floor((timestamp - edit.startedAt - 300) / 100);
+        if (stepCount !== edit.stepCount) {
+          edit.stepCount = stepCount;
+          preview(edit, timestamp);
+        }
+      }
+      edit.animationFrame = window.requestAnimationFrame(animate);
+    };
+    const finishKeyboardEdit = (cancel = false) => {
+      const edit = keyboardEditRef.current;
+      if (!edit) return;
+      window.cancelAnimationFrame(edit.animationFrame);
+      if (!cancel && isContinuous(edit)) preview(edit, performance.now());
+      keyboardEditRef.current = null;
+      if (cancel) useEditorStore.getState().cancelNoteEdit();
+      else useEditorStore.getState().commitNoteEdit();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editingText = target?.tagName === "INPUT"
+        || target?.tagName === "TEXTAREA"
+        || target?.tagName === "SELECT";
+      if (event.key === "Escape") {
+        if (keyboardEditRef.current) {
+          event.preventDefault();
+          finishKeyboardEdit(true);
+        }
+        if (pointerEditRef.current) {
+          event.preventDefault();
+          const hadGesture = pointerEditRef.current.kind !== "move" || pointerEditRef.current.started;
+          pointerEditRef.current = null;
+          if (hadGesture) useEditorStore.getState().cancelNoteEdit();
+        }
+        if (marqueeRef.current) {
+          event.preventDefault();
+          marqueeRef.current = null;
+          marqueeGraphicRef.current?.clear();
+        }
+        return;
+      }
+      if (editingText || !isArrowKey(event.key)) return;
+      event.preventDefault();
+      if (event.repeat || keyboardEditRef.current || pointerEditRef.current) return;
+      const state = useEditorStore.getState();
+      if (state.playing) {
+        state.setStatusMessage("请先暂停播放再移动按键");
+        return;
+      }
+      if (state.selectedIds.length === 0 || !state.bundle || !state.activeDifficulty) return;
+      const activeChart = state.bundle.charts[state.activeDifficulty];
+      const selected = new Set(state.selectedIds);
+      const selectedNotes = activeChart?.notes.filter((item) => selected.has(item.id)) ?? [];
+      const selectedEvents = activeChart?.events.filter((item) => selected.has(item.id)) ?? [];
+      const anchorNote = selectedNotes.find((item) => item.id === state.selectedIds[0]);
+      const anchorEvent = selectedEvents.find((item) => item.id === state.selectedIds[0]);
+      const anchor = anchorNote ?? anchorEvent;
+      const app = appRef.current;
+      if (!activeChart || !anchor || !app) return;
+      const horizontalMode = selectionHorizontalMode(selectedNotes, selectedEvents);
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && horizontalMode === "none") return;
+      const anchorTimeUs = anchorNote
+        ? isSkyAreaNote(anchorNote) ? anchorNote.segments[0]?.startUs : anchorNote.timeUs
+        : anchorEvent!.timeUs;
+      if (anchorTimeUs === undefined || !state.beginNoteEdit("方向键移动按键")) return;
+      const keyboardTiming = new TimingMap(activeChart);
+      const keyboardVisualTiming = new VisualTimingMap(activeChart);
+      const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
+      const anchorDepth = keyboardVisualTiming.depthAt(anchorTimeUs, state.currentTimeUs, state.trackSpeed);
+      const skyPixelWidth = Math.max(
+        1,
+        skyPoint(layout, 1, anchorDepth).x - skyPoint(layout, 0, anchorDepth).x,
+      );
+      const edit: KeyboardEdit = {
+        key: event.key,
+        horizontalMode,
+        anchorTimeUs,
+        snapEnabled: state.snapEnabled,
+        subdivision: Math.max(1, state.snapSubdivision),
+        startedAt: performance.now(),
+        stepCount: 1,
+        animationFrame: 0,
+        viewTimeUs: state.currentTimeUs,
+        trackSpeed: state.trackSpeed,
+        anchorDepth,
+        trackPixelHeight: Math.max(1, layout.groundJudgeY - layout.farGroundY),
+        skyPixelWidth,
+        timing: keyboardTiming,
+        visualTiming: keyboardVisualTiming,
+      };
+      keyboardEditRef.current = edit;
+      preview(edit, edit.startedAt);
+      edit.animationFrame = window.requestAnimationFrame(animate);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (keyboardEditRef.current?.key !== event.key) return;
+      event.preventDefault();
+      finishKeyboardEdit();
+    };
+    const onBlur = () => finishKeyboardEdit();
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      finishKeyboardEdit(true);
+    };
+  }, [appRef, marqueeGraphicRef, marqueeRef, pointerEditRef, rendererReady]);
+}

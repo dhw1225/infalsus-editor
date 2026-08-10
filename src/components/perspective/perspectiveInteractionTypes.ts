@@ -1,0 +1,61 @@
+import type { TimingMap, VisualTimingMap } from "../../core";
+
+export interface ObjectPointerEdit {
+  kind: "move";
+  layer: "ground" | "sky" | "event" | "lane-event";
+  startX: number;
+  startY: number;
+  startDepth: number;
+  startHorizontal: number;
+  anchorTimeUs: number;
+  started: boolean;
+}
+
+export interface ResizePointerEdit {
+  kind: "resize";
+  noteId: string;
+  edge: "left" | "right";
+  anchorTimeUs: number;
+  segmentId?: string;
+  endpoint?: "start" | "end";
+}
+
+export interface DurationResizePointerEdit {
+  kind: "duration-resize";
+  noteId: string;
+  segmentId: string;
+  pointerOffsetY: number;
+}
+
+export type PointerEdit = ObjectPointerEdit | ResizePointerEdit | DurationResizePointerEdit;
+
+export interface MarqueeSelection {
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  additive: boolean;
+  started: boolean;
+}
+
+export interface KeyboardEdit {
+  key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
+  horizontalMode: "ground" | "sky" | "none";
+  anchorTimeUs: number;
+  snapEnabled: boolean;
+  subdivision: number;
+  startedAt: number;
+  stepCount: number;
+  animationFrame: number;
+  viewTimeUs: number;
+  trackSpeed: number;
+  anchorDepth: number;
+  trackPixelHeight: number;
+  skyPixelWidth: number;
+  timing: TimingMap;
+  visualTiming: VisualTimingMap;
+}
+
+export interface MutableRef<T> {
+  current: T;
+}

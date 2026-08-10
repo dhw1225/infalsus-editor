@@ -25,6 +25,7 @@ import {
   yAt,
   type SkyAreaNote,
 } from "../src/core";
+import { PerspectiveSelectionRegistry } from "../src/components/perspective/perspectiveSelection";
 
 describe("游戏式视觉时间映射", () => {
   it("uses the confirmed track span and round-trips depth", () => {
@@ -66,6 +67,35 @@ describe("游戏式视觉时间映射", () => {
 });
 
 describe("双层透视几何", () => {
+  it("registers multiple screen polygons per object for marquee hit testing", () => {
+    const registry = new PerspectiveSelectionRegistry();
+    registry.register("split", [
+      { x: 10, y: 10 },
+      { x: 20, y: 10 },
+      { x: 20, y: 20 },
+      { x: 10, y: 20 },
+    ]);
+    registry.register("split", [
+      { x: 80, y: 80 },
+      { x: 90, y: 80 },
+      { x: 90, y: 90 },
+      { x: 80, y: 90 },
+    ]);
+    registry.register("outside", [
+      { x: 30, y: 30 },
+      { x: 40, y: 30 },
+      { x: 40, y: 40 },
+      { x: 30, y: 40 },
+    ]);
+
+    expect(registry.intersectingIds(["outside", "split"], {
+      left: 75,
+      top: 75,
+      right: 95,
+      bottom: 95,
+    })).toEqual(["split"]);
+  });
+
   it("projects and unprojects the floor, side lanes, and SKY independently", () => {
     const layout = createPerspectiveLayout(1_000, 700);
     const depth = 0.4;

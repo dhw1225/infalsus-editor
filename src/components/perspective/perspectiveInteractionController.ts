@@ -1,0 +1,246 @@
+import {
+  FederatedPointerEvent,
+  Graphics,
+  Rectangle,
+  type Application,
+} from "pixi.js";
+import {
+  depthAtY,
+  groundPositionAtScreen,
+  laneAtX,
+  skyPoint,
+  skyPositionAtScreen,
+  type ChartV1,
+  type TimingMap,
+  type VisualTimingMap,
+} from "../../core";
+import { useEditorStore } from "../../store/editorStore";
+import type {
+  MarqueeSelection,
+  MutableRef,
+  PointerEdit,
+} from "./perspectiveInteractionTypes";
+import type { PerspectiveSelectionRegistry } from "./perspectiveSelection";
+import { updateMarqueeGraphic } from "./perspectiveFeedbackRenderer";
+
+interface PerspectiveInteractionControllerOptions {
+  chart: ChartV1;
+  layout: ReturnType<typeof import("../../core").createPerspectiveLayout>;
+  width: number;
+  height: number;
+  currentTimeUs: number;
+  trackSpeed: number;
+  timing: TimingMap;
+  visualTiming: VisualTimingMap;
+  depthFor: (timeUs: number) => number;
+  scrubRef: MutableRef<{ startY: number; startTimeUs: number } | null>;
+  pointerEditRef: MutableRef<PointerEdit | null>;
+  marqueeRef: MutableRef<MarqueeSelection | null>;
+  marqueeGraphicRef: MutableRef<Graphics | null>;
+  selectionRegistry: PerspectiveSelectionRegistry;
+  handleRangePointer: (event: FederatedPointerEvent, fallbackTimeUs?: number) => boolean;
+  placeAtPointer: (event: FederatedPointerEvent) => boolean;
+  onSelectionIntent: () => void;
+}
+
+export class PerspectiveInteractionController {
+  constructor(private readonly options: PerspectiveInteractionControllerOptions) {}
+
+  readonly beginScrub = (event: FederatedPointerEvent): void => {
+    if (useEditorStore.getState().playing) return;
+    event.stopPropagation();
+    this.options.scrubRef.current = {
+      startY: event.global.y,
+      startTimeUs: useEditorStore.getState().currentTimeUs,
+    };
+  };
+
+  bindStage(app: Application, marqueeGraphic: Graphics): void {
+    const {
+      chart,
+      currentTimeUs,
+      depthFor,
+      handleRangePointer,
+      height,
+      layout,
+      marqueeGraphicRef,
+      marqueeRef,
+      onSelectionIntent,
+      placeAtPointer,
+      pointerEditRef,
+      scrubRef,
+      selectionRegistry,
+      timing,
+      trackSpeed,
+      visualTiming,
+      width,
+    } = this.options;
+    marqueeGraphicRef.current = marqueeGraphic;
+
+    const finishScrub = () => {
+      if (!scrubRef.current) return;
+      scrubRef.current = null;
+      const state = useEditorStore.getState();
+      if (state.snapEnabled) {
+        state.setCurrentTimeUs(timing.snapTimeUs(state.currentTimeUs, state.snapSubdivision));
+      }
+      state.setStatusMessage("已定位编辑时间");
+    };
+    const finishMarquee = () => {
+      const marquee = marqueeRef.current;
+      if (!marquee) return;
+      marqueeRef.current = null;
+      marqueeGraphic.clear();
+      const state = useEditorStore.getState();
+      if (!marquee.started) {
+        if (!marquee.additive) state.setSelection([]);
+        return;
+      }
+      const rectangle = {
+        left: Math.min(marquee.startX, marquee.currentX),
+        top: Math.min(marquee.startY, marquee.currentY),
+        right: Math.max(marquee.startX, marquee.currentX),
+        bottom: Math.max(marquee.startY, marquee.currentY),
+      };
+      const hitIds = selectionRegistry.intersectingIds(
+        [...chart.notes, ...chart.events].map((item) => item.id),
+        rectangle,
+      );
+      const nextIds = marquee.additive
+        ? [...new Set([...state.selectedIds, ...hitIds])]
+        : hitIds;
+      state.setSelection(nextIds);
+      state.setStatusMessage(`已选择 ${nextIds.length} 个对象`);
+    };
+    const finishPointerEdit = (cancel = false) => {
+      const edit = pointerEditRef.current;
+      if (!edit) return;
+      pointerEditRef.current = null;
+      const state = useEditorStore.getState();
+      if (cancel) state.cancelNoteEdit();
+      else if (edit.kind !== "move" || edit.started) state.commitNoteEdit();
+    };
+
+    app.stage.removeAllListeners();
+    app.stage.eventMode = "static";
+    app.stage.hitArea = new Rectangle(0, 0, width, height);
+    app.stage.on("pointermove", (event: FederatedPointerEvent) => {
+      const scrub = scrubRef.current;
+      if (scrub) {
+        const depth = -(event.global.y - scrub.startY)
+          / Math.max(1, layout.groundJudgeY - layout.farGroundY);
+        useEditorStore.getState().setCurrentTimeUs(
+          visualTiming.timeAtDepth(scrub.startTimeUs, depth, trackSpeed),
+        );
+        return;
+      }
+      const marquee = marqueeRef.current;
+      if (marquee) {
+        marquee.currentX = event.global.x;
+        marquee.currentY = event.global.y;
+        marquee.started = marquee.started
+          || Math.hypot(marquee.currentX - marquee.startX, marquee.currentY - marquee.startY) >= 4;
+        updateMarqueeGraphic(marqueeGraphic, marquee);
+        return;
+      }
+      const edit = pointerEditRef.current;
+      if (!edit) return;
+      const state = useEditorStore.getState();
+      if (edit.kind === "duration-resize") {
+        const pointerDepth = depthAtY(layout, "sky", event.global.y + edit.pointerOffsetY);
+        if (pointerDepth === undefined) return;
+        const rawEndUs = visualTiming.timeAtDepth(currentTimeUs, pointerDepth, trackSpeed);
+        const targetEndUs = state.snapEnabled
+          ? timing.snapTimeUs(rawEndUs, state.snapSubdivision)
+          : Math.round(rawEndUs);
+        state.previewSkyAreaSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
+        return;
+      }
+      if (edit.kind === "resize") {
+        const depth = depthFor(edit.anchorTimeUs);
+        const left = skyPoint(layout, 0, depth).x;
+        const right = skyPoint(layout, 1, depth).x;
+        const ratio = Math.min(1, Math.max(0, (event.global.x - left) / Math.max(1, right - left)));
+        state.previewSkyResize(edit.noteId, edit.edge, ratio, edit.segmentId, edit.endpoint);
+        return;
+      }
+      if (!edit.started && Math.hypot(event.global.x - edit.startX, event.global.y - edit.startY) < 4) return;
+      if (!edit.started) {
+        if (!state.beginNoteEdit("移动按键")) return;
+        edit.started = true;
+      }
+      const groundPosition = edit.layer === "ground"
+        ? groundPositionAtScreen(layout, event.global.x, event.global.y)
+        : undefined;
+      const skyPosition = edit.layer === "sky"
+        ? skyPositionAtScreen(layout, event.global.x, event.global.y)
+        : undefined;
+      const eventDepth = edit.layer === "event" || edit.layer === "lane-event"
+        ? depthAtY(layout, "ground", event.global.y)
+        : undefined;
+      const position = groundPosition ?? skyPosition;
+      const pointerDepth = position?.depth ?? eventDepth;
+      if (pointerDepth === undefined) return;
+      const startPointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, edit.startDepth, trackSpeed);
+      const pointerTimeUs = visualTiming.timeAtDepth(currentTimeUs, pointerDepth, trackSpeed);
+      const rawTargetTimeUs = edit.anchorTimeUs + pointerTimeUs - startPointerTimeUs;
+      const targetTimeUs = state.snapEnabled
+        ? timing.snapTimeUs(rawTargetTimeUs, state.snapSubdivision)
+        : rawTargetTimeUs;
+      const lanePosition = edit.layer === "lane-event"
+        ? laneAtX(layout, event.global.x, pointerDepth)
+          ?? (event.global.x < layout.centerX ? 0 : 5)
+        : undefined;
+      const horizontal = groundPosition?.laneCoordinate
+        ?? skyPosition?.ratio
+        ?? lanePosition
+        ?? edit.startHorizontal;
+      state.previewSelectionMove(
+        targetTimeUs - edit.anchorTimeUs,
+        horizontal - edit.startHorizontal,
+      );
+    });
+    app.stage.on("pointerup", () => {
+      finishScrub();
+      finishMarquee();
+      finishPointerEdit();
+    });
+    app.stage.on("pointerupoutside", () => {
+      finishScrub();
+      finishMarquee();
+      finishPointerEdit();
+    });
+    app.stage.on("pointercancel", () => {
+      marqueeRef.current = null;
+      marqueeGraphic.clear();
+      finishPointerEdit(true);
+    });
+    app.stage.on("pointerdown", (event: FederatedPointerEvent) => {
+      const state = useEditorStore.getState();
+      if (state.tool === "time-range") {
+        handleRangePointer(event);
+        return;
+      }
+      if (event.button === 2) {
+        onSelectionIntent();
+        placeAtPointer(event);
+        return;
+      }
+      if (event.button !== 0) return;
+      if (state.tool === "select") {
+        onSelectionIntent();
+        marqueeRef.current = {
+          startX: event.global.x,
+          startY: event.global.y,
+          currentX: event.global.x,
+          currentY: event.global.y,
+          additive: event.ctrlKey,
+          started: false,
+        };
+        return;
+      }
+      onSelectionIntent();
+      placeAtPointer(event);
+    });
+  }
+}
