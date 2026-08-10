@@ -35,7 +35,6 @@ export class HitSoundScheduler {
   private buffers = new Map<HitSoundKind, AudioBuffer>();
   private scheduledSources = new Set<AudioBufferSourceNode>();
   private scheduledOccurrences = new Set<string>();
-  private events: readonly HitSoundEvent[] = [];
   private cursor = new HitSoundScheduleCursor();
   private timer?: ReturnType<typeof setInterval>;
   private volume = DEFAULT_HIT_SOUND_VOLUME;
@@ -56,9 +55,8 @@ export class HitSoundScheduler {
   }
 
   replaceEvents(events: readonly HitSoundEvent[], positionUs: number): void {
-    this.events = [...events];
     this.cancel();
-    this.cursor.replace(this.events, positionUs);
+    this.cursor.replace(events, positionUs);
   }
 
   resetCursor(positionUs: number): void {
@@ -71,10 +69,11 @@ export class HitSoundScheduler {
   }
 
   async prepare(): Promise<void> {
-    if (this.events.length === 0) return;
+    const events = this.cursor.allEvents();
+    if (events.length === 0) return;
     const context = this.getContext();
     this.ensureGraph(context);
-    const kinds = new Set(this.events.map((event) => event.kind));
+    const kinds = new Set(events.map((event) => event.kind));
     await Promise.all([...kinds].map(async (kind) => {
       if (this.buffers.has(kind)) return;
       try {
@@ -171,10 +170,8 @@ export class HitSoundScheduler {
     const currentIteration = rawStartUs < loop.endUs
       ? 0
       : Math.max(1, Math.floor((rawStartUs - loop.startUs) / loopDurationUs));
-    for (const event of this.events) {
-      if (event.endTimeUs === undefined
-        || event.timeUs >= chartStartUs
-        || event.endTimeUs <= chartStartUs) continue;
+    for (const event of this.cursor.activeAt(chartStartUs)) {
+      if (event.endTimeUs === undefined) continue;
       const activeStartUs = currentIteration === 0 || event.timeUs >= loop.startUs
         ? event.timeUs
         : loop.startUs;
@@ -189,39 +186,53 @@ export class HitSoundScheduler {
         `${event.id}@${currentIteration}:${activeStartUs}`,
       );
     }
-    for (const event of this.events) {
-      const scheduleOccurrence = (rawEventUs: number, iteration: number, startAtUs = event.timeUs) => {
-        if (rawEventUs < rawStartUs || rawEventUs > rawEndUs) return;
-        const when = state.anchorContextTime
-          + (rawEventUs - state.anchorChartUs) / 1_000_000 / state.rate;
-        const eventDurationUs = event.endTimeUs === undefined
-          ? undefined
-          : Math.max(1_000, Math.min(event.endTimeUs, loop.endUs) - startAtUs);
-        const endWhen = eventDurationUs === undefined
-          ? undefined
-          : when + eventDurationUs / 1_000_000 / state.rate;
-        this.schedule(
-          event,
-          Math.max(context.currentTime, when),
-          state,
-          endWhen,
-          `${event.id}@${iteration}:${startAtUs}`,
-        );
-      };
 
-      if (event.timeUs < loop.endUs) scheduleOccurrence(event.timeUs, 0);
-      if (event.timeUs >= loop.startUs && event.timeUs < loop.endUs) {
-        const firstIteration = Math.max(1, Math.ceil((rawStartUs - event.timeUs) / loopDurationUs));
-        const lastIteration = Math.floor((rawEndUs - event.timeUs) / loopDurationUs);
-        for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1) {
-          scheduleOccurrence(event.timeUs + iteration * loopDurationUs, iteration);
-        }
+    const scheduleOccurrence = (
+      event: HitSoundEvent,
+      rawEventUs: number,
+      iteration: number,
+      startAtUs = event.timeUs,
+    ) => {
+      if (rawEventUs < rawStartUs || rawEventUs > rawEndUs) return;
+      const when = state.anchorContextTime
+        + (rawEventUs - state.anchorChartUs) / 1_000_000 / state.rate;
+      const eventDurationUs = event.endTimeUs === undefined
+        ? undefined
+        : Math.max(1_000, Math.min(event.endTimeUs, loop.endUs) - startAtUs);
+      const endWhen = eventDurationUs === undefined
+        ? undefined
+        : when + eventDurationUs / 1_000_000 / state.rate;
+      this.schedule(
+        event,
+        Math.max(context.currentTime, when),
+        state,
+        endWhen,
+        `${event.id}@${iteration}:${startAtUs}`,
+      );
+    };
+
+    if (rawStartUs < loop.endUs) {
+      const initialEndUs = Math.min(rawEndUs, loop.endUs);
+      for (const event of this.cursor.startingBetween(rawStartUs, initialEndUs)) {
+        if (event.timeUs < loop.endUs) scheduleOccurrence(event, event.timeUs, 0);
       }
-      if (event.endTimeUs !== undefined && event.timeUs < loop.startUs && event.endTimeUs > loop.startUs) {
-        const firstIteration = Math.max(1, Math.ceil((rawStartUs - loop.startUs) / loopDurationUs));
-        const lastIteration = Math.floor((rawEndUs - loop.startUs) / loopDurationUs);
-        for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1) {
-          scheduleOccurrence(loop.startUs + iteration * loopDurationUs, iteration, loop.startUs);
+    }
+
+    const firstIteration = Math.max(1, Math.ceil((rawStartUs - loop.endUs) / loopDurationUs));
+    const lastIteration = Math.floor((rawEndUs - loop.startUs) / loopDurationUs);
+    const crossingLoopStart = this.cursor.activeAt(loop.startUs)
+      .filter((event) => event.timeUs < loop.startUs);
+    for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1) {
+      const iterationOffsetUs = iteration * loopDurationUs;
+      const rawLoopStartUs = loop.startUs + iterationOffsetUs;
+      for (const event of crossingLoopStart) {
+        scheduleOccurrence(event, rawLoopStartUs, iteration, loop.startUs);
+      }
+      const chartWindowStartUs = Math.max(loop.startUs, rawStartUs - iterationOffsetUs);
+      const chartWindowEndUs = Math.min(loop.endUs, rawEndUs - iterationOffsetUs);
+      for (const event of this.cursor.startingBetween(chartWindowStartUs, chartWindowEndUs)) {
+        if (event.timeUs >= loop.startUs && event.timeUs < loop.endUs) {
+          scheduleOccurrence(event, event.timeUs + iterationOffsetUs, iteration);
         }
       }
     }

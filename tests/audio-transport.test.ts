@@ -125,6 +125,38 @@ function createTransport(): AudioTransport {
   });
 }
 
+function instrumentedLoopEvents(
+  count: number,
+  counter: { reads: number },
+): HitSoundEvent[] {
+  return Array.from({ length: count }, (_, index) => {
+    const timeUs = index === 0 ? 150_000 : 1_000_000 + index * 250_000;
+    const endTimeUs = index % 1_000 === 0 ? timeUs + 10_000 : undefined;
+    const event = {
+      id: `stress-${index}`,
+      kind: "floor" as const,
+      noteId: `stress-${index}`,
+    } as HitSoundEvent;
+    Object.defineProperties(event, {
+      timeUs: {
+        enumerable: true,
+        get: () => {
+          counter.reads += 1;
+          return timeUs;
+        },
+      },
+      endTimeUs: {
+        enumerable: true,
+        get: () => {
+          counter.reads += 1;
+          return endTimeUs;
+        },
+      },
+    });
+    return event;
+  });
+}
+
 describe("AudioTransport hit-sound scheduling", () => {
   beforeEach(() => {
     FakeAudioContext.instances = [];
@@ -320,4 +352,27 @@ describe("AudioTransport hit-sound scheduling", () => {
     vi.advanceTimersByTime(25);
     expect(scheduled).toEqual(["crossing-sky-area", "crossing-sky-area", "crossing-sky-area"]);
   });
+
+  it.each([1_000, 10_000, 30_000])(
+    "keeps repeated loop-window work local with %i indexed objects",
+    async (count) => {
+      const counter = { reads: 0 };
+      const transport = createTransport();
+      let scheduled = 0;
+      transport.onHitSoundScheduled(() => { scheduled += 1; });
+      transport.setHitSoundEvents(instrumentedLoopEvents(count, counter));
+      transport.setLoopRange({ startUs: 100_000, endUs: 200_000 });
+      await transport.play(100_000);
+
+      counter.reads = 0;
+      const context = FakeAudioContext.instances[0];
+      for (let tick = 1; tick <= 20; tick += 1) {
+        context.currentTime = tick * 0.025;
+        vi.advanceTimersByTime(25);
+      }
+
+      expect(scheduled).toBeGreaterThanOrEqual(5);
+      expect(counter.reads).toBeLessThan(5_000);
+    },
+  );
 });

@@ -86,6 +86,21 @@ describe("rolling hit-sound scheduling", () => {
     expect(cursor.takeThrough(100_000).map((event) => event.timeUs)).toEqual([100_000]);
   });
 
+  it("queries sorted start windows and active persistent intervals without scanning semantics", () => {
+    const cursor = new HitSoundScheduleCursor([
+      { id: "late", timeUs: 300_000, kind: "floor", noteId: "late" },
+      { id: "long", timeUs: -100_000, endTimeUs: 500_000, kind: "hold", noteId: "long" },
+      { id: "short", timeUs: 100_000, endTimeUs: 200_000, kind: "hold", noteId: "short" },
+      { id: "middle", timeUs: 150_000, kind: "floor", noteId: "middle" },
+    ]);
+
+    expect(cursor.startingBetween(100_000, 150_000).map((event) => event.id))
+      .toEqual(["short", "middle"]);
+    expect(cursor.activeAt(175_000).map((event) => event.id).sort()).toEqual(["long", "short"]);
+    expect(cursor.activeAt(200_000).map((event) => event.id)).toEqual(["long"]);
+    expect(cursor.activeAt(500_000)).toEqual([]);
+  });
+
   it("converts chart time to the audio clock without changing sound playback rate", () => {
     expect(hitSoundContextTime(1_500_000, 500_000, 10, 1)).toBe(11);
     expect(hitSoundContextTime(1_500_000, 500_000, 10, 2)).toBe(10.5);

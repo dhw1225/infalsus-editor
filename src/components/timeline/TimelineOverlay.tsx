@@ -4,20 +4,39 @@ import {
   type TimelineObject,
   type TimelineView,
 } from "../../core";
+import { usePlaybackPositionStore } from "../../store/playbackPositionStore";
+import { ProfileBoundary } from "../../performance/performanceProbe";
 import { formatTimelineClock } from "./timelineGeometry";
 
 interface TimelineOverlayProps {
   waveformAvailable: boolean;
-  playheadX: number;
   surfaceWidth: number;
   playing: boolean;
   hovered?: TimelineObject;
   view: TimelineView;
 }
 
+function TimelinePlayhead({
+  surfaceWidth,
+  playing,
+  view,
+}: Pick<TimelineOverlayProps, "surfaceWidth" | "playing" | "view">) {
+  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  const playheadX = timelineXAtTime(currentTimeUs, view, surfaceWidth);
+  if (playheadX < 0 || playheadX > surfaceWidth) return null;
+  return (
+    <div
+      className={`timeline-playhead ${playing ? "playing" : "paused"}`}
+      style={{ left: playheadX }}
+      aria-hidden="true"
+    >
+      <span />
+    </div>
+  );
+}
+
 export function TimelineOverlay({
   waveformAvailable,
-  playheadX,
   surfaceWidth,
   playing,
   hovered,
@@ -28,15 +47,9 @@ export function TimelineOverlay({
       {!waveformAvailable && (
         <div className="timeline-no-audio">导入音频后显示波形；谱面时间轴仍可使用</div>
       )}
-      {playheadX >= 0 && playheadX <= surfaceWidth && (
-        <div
-          className={`timeline-playhead ${playing ? "playing" : "paused"}`}
-          style={{ left: playheadX }}
-          aria-hidden="true"
-        >
-          <span />
-        </div>
-      )}
+      <ProfileBoundary id="timeline-playhead">
+        <TimelinePlayhead surfaceWidth={surfaceWidth} playing={playing} view={view} />
+      </ProfileBoundary>
       {hovered && (
         <div
           className="timeline-tooltip"

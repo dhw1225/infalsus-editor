@@ -1,9 +1,10 @@
 import { formatTimelineClock } from "./timelineGeometry";
+import { usePlaybackPositionStore } from "../../store/playbackPositionStore";
+import { ProfileBoundary } from "../../performance/performanceProbe";
 
 interface TimelineControlsProps {
   collapsed: boolean;
   playing: boolean;
-  currentTimeUs: number;
   loopEnabled: boolean;
   hasLoopRange: boolean;
   onToggleCollapsed: () => void;
@@ -17,10 +18,18 @@ interface TimelineControlsProps {
   onClearLoop: () => void;
 }
 
+function TimelineClock({ playing }: { playing: boolean }) {
+  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  return (
+    <span className={`timeline-clock ${playing ? "playing" : ""}`}>
+      {playing ? "▶" : "◆"} {formatTimelineClock(currentTimeUs)}
+    </span>
+  );
+}
+
 export function TimelineControls({
   collapsed,
   playing,
-  currentTimeUs,
   loopEnabled,
   hasLoopRange,
   onToggleCollapsed,
@@ -46,9 +55,9 @@ export function TimelineControls({
       </button>
       <button type="button" aria-label="上一个对象" title="上一个对象" onClick={() => onNavigate(-1)}>‹</button>
       <button type="button" aria-label="下一个对象" title="下一个对象" onClick={() => onNavigate(1)}>›</button>
-      <span className={`timeline-clock ${playing ? "playing" : ""}`}>
-        {playing ? "▶" : "◆"} {formatTimelineClock(currentTimeUs)}
-      </span>
+      <ProfileBoundary id="time-readout">
+        <TimelineClock playing={playing} />
+      </ProfileBoundary>
       <button type="button" aria-label="当前时间居中" title="当前时间居中" onClick={onCenter}>◎<span>居中</span></button>
       <button type="button" aria-label="适应完整时间轴" title="适应完整时间轴" onClick={onFit}>↔<span>适应</span></button>
       <button type="button" aria-label="放大时间轴" title="放大时间轴" onClick={onZoomIn}>＋</button>

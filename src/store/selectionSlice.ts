@@ -33,6 +33,7 @@ import type {
   HistoryEntry,
   SelectionSlice,
 } from "./editorState";
+import { playbackPositionUs } from "./playbackPositionStore";
 
 export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => ({
   tool: "select",
@@ -644,7 +645,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     if (state.playing || state.noteEditGesture || !state.bundle || !state.activeDifficulty || !state.clipboard) return false;
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart) return false;
-    const deltaTimeUs = Math.round(state.currentTimeUs - state.clipboard.anchorTimeUs);
+    const deltaTimeUs = Math.round(playbackPositionUs() - state.clipboard.anchorTimeUs);
     const notes = state.clipboard.notes.map((source) => {
       const note = structuredClone(source);
       note.id = createId();

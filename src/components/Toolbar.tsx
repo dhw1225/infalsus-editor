@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   DIFFICULTIES,
   DIFFICULTY_LABELS,
@@ -6,6 +7,8 @@ import {
   snapSubdivisionLabel,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
+import { usePlaybackPositionStore } from "../store/playbackPositionStore";
+import { ProfileBoundary } from "../performance/performanceProbe";
 
 const COMMON_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const SNAP_SUBDIVISIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64] as const;
@@ -89,12 +92,49 @@ function PlaybackRateControl() {
   );
 }
 
+function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
+  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  return (
+    <label className="time-field">
+      <input
+        type="number"
+        step="0.001"
+        value={(currentTimeUs / 1_000_000).toFixed(3)}
+        onChange={(event) => onSeek(Number(event.target.value) * 1_000_000)}
+      />
+      <span>s</span>
+    </label>
+  );
+}
+
 export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek }: ToolbarProps) {
   const toolbarRef = useRef<HTMLElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const jacketInput = useRef<HTMLInputElement>(null);
   const projectInput = useRef<HTMLInputElement>(null);
-  const state = useEditorStore();
+  const state = useEditorStore(useShallow((editor) => ({
+    activeDifficulty: editor.activeDifficulty,
+    bundle: editor.bundle,
+    canRedo: editor.future.length > 0,
+    canUndo: editor.past.length > 0,
+    dirty: editor.dirty,
+    hitSoundVolume: editor.hitSoundVolume,
+    playing: editor.playing,
+    setActiveDifficulty: editor.setActiveDifficulty,
+    setHitSoundVolume: editor.setHitSoundVolume,
+    setShowGroundGrid: editor.setShowGroundGrid,
+    setShowSkyGrid: editor.setShowSkyGrid,
+    setSnapEnabled: editor.setSnapEnabled,
+    setSnapSubdivision: editor.setSnapSubdivision,
+    setTrackSpeed: editor.setTrackSpeed,
+    showGroundGrid: editor.showGroundGrid,
+    showSkyGrid: editor.showSkyGrid,
+    snapEnabled: editor.snapEnabled,
+    snapSubdivision: editor.snapSubdivision,
+    trackSpeed: editor.trackSpeed,
+    undo: editor.undo,
+    redo: editor.redo,
+  })));
   const { bundle, activeDifficulty, dirty, playing } = state;
 
   useEffect(() => {
@@ -108,34 +148,57 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
   return (
     <header ref={toolbarRef} className="topbar" tabIndex={-1}>
       <div className="topbar-main">
-        <div className="brand-block"><span className="brand-mark">IF</span><div><strong>CHART STUDIO</strong><small>UNOFFICIAL / LOCAL</small></div></div>
-        <div className="toolbar-group">
-          <button type="button" onClick={onNew}>新建</button>
-          <button type="button" className={dirty ? "dirty" : ""} onClick={onSave}>保存{dirty ? " •" : ""}</button>
-          <button type="button" onClick={() => projectInput.current?.click()} title="浏览器模式便携工程">导入 JSON</button>
-          <input hidden ref={projectInput} type="file" accept=".json,.ifproj.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) onPortableProject(file); event.currentTarget.value = ""; }} />
-        </div>
+        <ProfileBoundary id="toolbar-static">
+          <div className="brand-block"><span className="brand-mark">IF</span><div><strong>CHART STUDIO</strong><small>UNOFFICIAL / LOCAL</small></div></div>
+        </ProfileBoundary>
+        <ProfileBoundary id="toolbar-static">
+          <ProfileBoundary id="project-operations">
+            <div className="toolbar-group">
+              <button type="button" onClick={onNew}>新建</button>
+              <button type="button" className={dirty ? "dirty" : ""} onClick={onSave}>保存{dirty ? " •" : ""}</button>
+              <button type="button" onClick={() => projectInput.current?.click()} title="浏览器模式便携工程">导入 JSON</button>
+              <input hidden ref={projectInput} type="file" accept=".json,.ifproj.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) onPortableProject(file); event.currentTarget.value = ""; }} />
+            </div>
+          </ProfileBoundary>
+        </ProfileBoundary>
         <div className="toolbar-group transport-controls">
-          <button type="button" disabled={state.past.length === 0} onClick={state.undo} title="Ctrl+Z">↶</button>
-          <button type="button" disabled={state.future.length === 0} onClick={state.redo} title="Ctrl+Y">↷</button>
-          <button type="button" className="play-button" onClick={onTogglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
-          <label className="time-field"><input type="number" step="0.001" value={(state.currentTimeUs / 1_000_000).toFixed(3)} onChange={(event) => onSeek(Number(event.target.value) * 1_000_000)} /><span>s</span></label>
-          <PlaybackRateControl />
-          <button type="button" onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : `♫ ${audioName}` : "导入音频"}</button>
-          <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
-          <button type="button" onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : `▣ ${jacketName}` : "导入曲绘"}</button>
-          <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
+          <ProfileBoundary id="toolbar-static">
+            <>
+              <button type="button" disabled={!state.canUndo} onClick={state.undo} title="Ctrl+Z">↶</button>
+              <button type="button" disabled={!state.canRedo} onClick={state.redo} title="Ctrl+Y">↷</button>
+              <button type="button" className="play-button" onClick={onTogglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
+            </>
+          </ProfileBoundary>
+          <ProfileBoundary id="time-readout">
+            <CurrentTimeField onSeek={onSeek} />
+          </ProfileBoundary>
+          <ProfileBoundary id="toolbar-static">
+            <>
+              <PlaybackRateControl />
+              <button type="button" onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : `♫ ${audioName}` : "导入音频"}</button>
+              <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
+              <button type="button" onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : `▣ ${jacketName}` : "导入曲绘"}</button>
+              <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
+            </>
+          </ProfileBoundary>
         </div>
-        <div className="toolbar-spacer" />
-        <div className="project-title" title={bundle.manifest.metadata.title}>{bundle.manifest.metadata.title || "未命名工程"}</div>
+        <ProfileBoundary id="toolbar-static">
+          <>
+            <div className="toolbar-spacer" />
+            <div className="project-title" title={bundle.manifest.metadata.title}>{bundle.manifest.metadata.title || "未命名工程"}</div>
+          </>
+        </ProfileBoundary>
       </div>
       <div className="topbar-secondary">
-        <nav className="difficulty-tabs" aria-label="难度">
-          {difficulties.map((difficulty) => <button type="button" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} onClick={() => state.setActiveDifficulty(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
-          {difficulties.length < DIFFICULTIES.length && <button type="button" className="difficulty-add" onClick={onAddDifficulty}>＋ 添加难度</button>}
-          {difficulties.length > 1 && <button type="button" className="difficulty-remove" onClick={onRemoveDifficulty}>移除当前</button>}
-        </nav>
-        <div className="secondary-controls">
+        <ProfileBoundary id="toolbar-static">
+          <nav className="difficulty-tabs" aria-label="难度">
+            {difficulties.map((difficulty) => <button type="button" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} onClick={() => state.setActiveDifficulty(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
+            {difficulties.length < DIFFICULTIES.length && <button type="button" className="difficulty-add" onClick={onAddDifficulty}>＋ 添加难度</button>}
+            {difficulties.length > 1 && <button type="button" className="difficulty-remove" onClick={onRemoveDifficulty}>移除当前</button>}
+          </nav>
+        </ProfileBoundary>
+        <ProfileBoundary id="toolbar-static">
+          <div className="secondary-controls">
           <label className="hit-sound-control">
             按键音
             <input
@@ -173,7 +236,8 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
               SKY 网格
             </button>
           </div>
-        </div>
+          </div>
+        </ProfileBoundary>
       </div>
     </header>
   );

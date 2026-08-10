@@ -136,7 +136,6 @@ export interface PlaybackSessionSlice {
   timelineCollapsed: boolean;
   loopRange?: LoopRange;
   loopEnabled: boolean;
-  currentTimeUs: number;
   playbackRate: number;
   trackSpeed: number;
   hitSoundVolume: number;
@@ -151,7 +150,6 @@ export interface PlaybackSessionSlice {
   setLoopEnabled: (enabled: boolean) => void;
   alignBeatZeroToCurrentTime: () => boolean;
   navigateTimelineObject: (direction: -1 | 1) => TimelineObject | undefined;
-  setCurrentTimeUs: (timeUs: number) => void;
   setPlaybackRate: (rate: number) => void;
   setTrackSpeed: (speed: number) => void;
   setHitSoundVolume: (volume: number) => void;

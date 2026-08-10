@@ -10,6 +10,10 @@ import {
   VisualTimingMap,
 } from "../../core";
 import { useEditorStore } from "../../store/editorStore";
+import {
+  playbackPositionUs,
+  setPlaybackPositionUs,
+} from "../../store/playbackPositionStore";
 import type {
   KeyboardEdit,
   MarqueeSelection,
@@ -47,8 +51,8 @@ export function usePerspectiveKeyboardInteractions({
       event.preventDefault();
       const beatStep = event.shiftKey ? 1 : 1 / Math.max(1, state.snapSubdivision);
       const direction = event.deltaY > 0 ? -1 : 1;
-      const targetBeat = timing.beatAt(state.currentTimeUs) + beatStep * direction;
-      state.setCurrentTimeUs(timing.timeAtBeat(targetBeat));
+      const targetBeat = timing.beatAt(playbackPositionUs()) + beatStep * direction;
+      setPlaybackPositionUs(timing.timeAtBeat(targetBeat));
       state.setStatusMessage(
         event.shiftKey ? "按整拍移动时间" : `按 ${snapSubdivisionLabel(state.snapSubdivision)} 移动时间`,
       );
@@ -177,7 +181,8 @@ export function usePerspectiveKeyboardInteractions({
       const keyboardTiming = new TimingMap(activeChart);
       const keyboardVisualTiming = new VisualTimingMap(activeChart);
       const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
-      const anchorDepth = keyboardVisualTiming.depthAt(anchorTimeUs, state.currentTimeUs, state.trackSpeed);
+      const currentTimeUs = playbackPositionUs();
+      const anchorDepth = keyboardVisualTiming.depthAt(anchorTimeUs, currentTimeUs, state.trackSpeed);
       const skyPixelWidth = Math.max(
         1,
         skyPoint(layout, 1, anchorDepth).x - skyPoint(layout, 0, anchorDepth).x,
@@ -191,7 +196,7 @@ export function usePerspectiveKeyboardInteractions({
         startedAt: performance.now(),
         stepCount: 1,
         animationFrame: 0,
-        viewTimeUs: state.currentTimeUs,
+        viewTimeUs: currentTimeUs,
         trackSpeed: state.trackSpeed,
         anchorDepth,
         trackPixelHeight: Math.max(1, layout.groundJudgeY - layout.farGroundY),

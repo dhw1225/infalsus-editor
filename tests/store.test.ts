@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { rationalFromFloat, validateChart } from "../src/core";
 import { useEditorStore } from "../src/store/editorStore";
+import {
+  setPlaybackPositionUs,
+  usePlaybackPositionStore,
+} from "../src/store/playbackPositionStore";
 
 describe("command history", () => {
   beforeEach(() => {
@@ -73,7 +77,7 @@ describe("command history", () => {
     expect(useEditorStore.getState().dirty).toBe(false);
     expect(useEditorStore.getState().past).toHaveLength(0);
 
-    state.setCurrentTimeUs(375_000);
+    setPlaybackPositionUs(375_000);
     expect(state.alignBeatZeroToCurrentTime()).toBe(true);
     expect(useEditorStore.getState().bundle?.charts.minimal?.baseTiming.offsetUs).toBe(375_000);
     expect(useEditorStore.getState().past).toHaveLength(1);
@@ -114,7 +118,7 @@ describe("command history", () => {
     const initial = useEditorStore.getState();
     initial.markSaved();
     const bundleBeforeSession = useEditorStore.getState().bundle;
-    initial.setCurrentTimeUs(750_000);
+    setPlaybackPositionUs(750_000);
     initial.setPlaybackRate(1.25);
     initial.setLoopRange({ startUs: 100_000, endUs: 400_000 });
     expect(useEditorStore.getState().bundle).toBe(bundleBeforeSession);
@@ -137,6 +141,23 @@ describe("command history", () => {
     expect(useEditorStore.getState().bundle?.charts.minimal?.notes).toEqual([]);
   });
 
+  it("isolates high-frequency playback positions from editor-store subscribers", () => {
+    let editorUpdates = 0;
+    let positionUpdates = 0;
+    const unsubscribeEditor = useEditorStore.subscribe(() => { editorUpdates += 1; });
+    const unsubscribePosition = usePlaybackPositionStore.subscribe(() => { positionUpdates += 1; });
+
+    for (let frame = 1; frame <= 120; frame += 1) {
+      setPlaybackPositionUs(frame * 16_667);
+    }
+
+    unsubscribeEditor();
+    unsubscribePosition();
+    expect(editorUpdates).toBe(0);
+    expect(positionUpdates).toBe(120);
+    expect(usePlaybackPositionStore.getState().currentTimeUs).toBe(2_000_040);
+  });
+
   it("navigates simultaneous timeline objects individually and wraps", () => {
     const state = useEditorStore.getState();
     state.execute("创建时间轴对象", (draft) => {
@@ -145,7 +166,7 @@ describe("command history", () => {
       chart.notes.push({ id: "tap-nav", type: "tap", timeUs: 500_000, laneStart: 2, laneSpan: 1 });
     });
     state.setSelection([]);
-    state.setCurrentTimeUs(500_000);
+    setPlaybackPositionUs(500_000);
     expect(state.navigateTimelineObject(1)?.id).toBe("tempo-nav");
     expect(useEditorStore.getState().selectedIds).toEqual(["tempo-nav"]);
     expect(state.navigateTimelineObject(1)?.id).toBe("tap-nav");
@@ -186,7 +207,7 @@ describe("command history", () => {
     const laneId = useEditorStore.getState().addAt(700_000, 2)!;
 
     useEditorStore.getState().setSelection([tapId, secondTapId]);
-    useEditorStore.getState().setCurrentTimeUs(2_000_000);
+    setPlaybackPositionUs(2_000_000);
     expect(useEditorStore.getState().selectedIds).toEqual([tapId, secondTapId]);
 
     const skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes.find((note) => note.id === skyAreaId);
@@ -678,7 +699,7 @@ describe("command history", () => {
     const eventId = useEditorStore.getState().addAt(300_000, 0)!;
     useEditorStore.getState().setSelection([tapId, eventId]);
     expect(useEditorStore.getState().copySelected()).toBe(true);
-    useEditorStore.getState().setCurrentTimeUs(1_000_000);
+    setPlaybackPositionUs(1_000_000);
     expect(useEditorStore.getState().pasteClipboard()).toBe(true);
 
     let state = useEditorStore.getState();

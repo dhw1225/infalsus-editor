@@ -95,43 +95,128 @@ function addPersistentFieldEvents(
 
 export class HitSoundScheduleCursor {
   private nextIndex = 0;
+  private index: HitSoundEventIndex;
 
-  constructor(private events: readonly HitSoundEvent[] = []) {}
+  constructor(events: readonly HitSoundEvent[] = []) {
+    this.index = new HitSoundEventIndex(events);
+  }
 
   replace(events: readonly HitSoundEvent[], positionUs: number): void {
-    this.events = events;
+    this.index = new HitSoundEventIndex(events);
     this.reset(positionUs);
   }
 
   reset(positionUs: number): void {
-    let low = 0;
-    let high = this.events.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (this.events[middle].timeUs < positionUs) low = middle + 1;
-      else high = middle;
-    }
-    this.nextIndex = low;
+    this.nextIndex = this.index.lowerBound(positionUs);
   }
 
   takeThrough(horizonUs: number): HitSoundEvent[] {
     const start = this.nextIndex;
     while (
-      this.nextIndex < this.events.length
-      && this.events[this.nextIndex].timeUs <= horizonUs
+      this.nextIndex < this.index.events.length
+      && this.index.events[this.nextIndex].timeUs <= horizonUs
     ) {
       this.nextIndex += 1;
     }
-    return this.events.slice(start, this.nextIndex);
+    return this.index.events.slice(start, this.nextIndex);
   }
 
   activeAt(positionUs: number): HitSoundEvent[] {
-    return this.events.filter((event) => (
-      event.endTimeUs !== undefined
-      && event.timeUs < positionUs
-      && event.endTimeUs > positionUs
-    ));
+    return this.index.activeAt(positionUs);
   }
+
+  startingBetween(startUs: number, endUs: number): readonly HitSoundEvent[] {
+    return this.index.startingBetween(startUs, endUs);
+  }
+
+  allEvents(): readonly HitSoundEvent[] {
+    return this.index.events;
+  }
+}
+
+interface PersistentIntervalNode {
+  event: HitSoundEvent;
+  startUs: number;
+  endUs: number;
+  maxEndUs: number;
+  left?: PersistentIntervalNode;
+  right?: PersistentIntervalNode;
+}
+
+export class HitSoundEventIndex {
+  readonly events: readonly HitSoundEvent[];
+  private readonly persistentRoot?: PersistentIntervalNode;
+
+  constructor(events: readonly HitSoundEvent[]) {
+    this.events = [...events].sort(
+      (left, right) => left.timeUs - right.timeUs || left.id.localeCompare(right.id),
+    );
+    const persistent = this.events.filter(
+      (event): event is HitSoundEvent & { endTimeUs: number } => event.endTimeUs !== undefined,
+    );
+    this.persistentRoot = buildPersistentIntervalTree(persistent, 0, persistent.length);
+  }
+
+  lowerBound(timeUs: number): number {
+    let low = 0;
+    let high = this.events.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (this.events[middle].timeUs < timeUs) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  startingBetween(startUs: number, endUs: number): readonly HitSoundEvent[] {
+    if (endUs < startUs) return [];
+    const start = this.lowerBound(startUs);
+    let low = start;
+    let high = this.events.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (this.events[middle].timeUs <= endUs) low = middle + 1;
+      else high = middle;
+    }
+    return this.events.slice(start, low);
+  }
+
+  activeAt(positionUs: number): HitSoundEvent[] {
+    const result: HitSoundEvent[] = [];
+    queryPersistentIntervals(this.persistentRoot, positionUs, result);
+    return result;
+  }
+}
+
+function buildPersistentIntervalTree(
+  events: readonly (HitSoundEvent & { endTimeUs: number })[],
+  start: number,
+  end: number,
+): PersistentIntervalNode | undefined {
+  if (start >= end) return undefined;
+  const middle = Math.floor((start + end) / 2);
+  const event = events[middle];
+  const left = buildPersistentIntervalTree(events, start, middle);
+  const right = buildPersistentIntervalTree(events, middle + 1, end);
+  return {
+    event,
+    startUs: event.timeUs,
+    endUs: event.endTimeUs,
+    maxEndUs: Math.max(event.endTimeUs, left?.maxEndUs ?? -Infinity, right?.maxEndUs ?? -Infinity),
+    left,
+    right,
+  };
+}
+
+function queryPersistentIntervals(
+  node: PersistentIntervalNode | undefined,
+  positionUs: number,
+  result: HitSoundEvent[],
+): void {
+  if (!node || node.maxEndUs <= positionUs) return;
+  queryPersistentIntervals(node.left, positionUs, result);
+  if (node.startUs < positionUs && node.endUs > positionUs) result.push(node.event);
+  if (node.startUs < positionUs) queryPersistentIntervals(node.right, positionUs, result);
 }
 
 export function hitSoundContextTime(

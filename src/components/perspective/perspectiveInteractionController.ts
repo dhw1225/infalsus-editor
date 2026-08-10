@@ -15,6 +15,10 @@ import {
   type VisualTimingMap,
 } from "../../core";
 import { useEditorStore } from "../../store/editorStore";
+import {
+  playbackPositionUs,
+  setPlaybackPositionUs,
+} from "../../store/playbackPositionStore";
 import type {
   MarqueeSelection,
   MutableRef,
@@ -51,7 +55,7 @@ export class PerspectiveInteractionController {
     event.stopPropagation();
     this.options.scrubRef.current = {
       startY: event.global.y,
-      startTimeUs: useEditorStore.getState().currentTimeUs,
+      startTimeUs: playbackPositionUs(),
     };
   };
 
@@ -82,7 +86,7 @@ export class PerspectiveInteractionController {
       scrubRef.current = null;
       const state = useEditorStore.getState();
       if (state.snapEnabled) {
-        state.setCurrentTimeUs(timing.snapTimeUs(state.currentTimeUs, state.snapSubdivision));
+        setPlaybackPositionUs(timing.snapTimeUs(playbackPositionUs(), state.snapSubdivision));
       }
       state.setStatusMessage("已定位编辑时间");
     };
@@ -129,7 +133,7 @@ export class PerspectiveInteractionController {
       if (scrub) {
         const depth = -(event.global.y - scrub.startY)
           / Math.max(1, layout.groundJudgeY - layout.farGroundY);
-        useEditorStore.getState().setCurrentTimeUs(
+        setPlaybackPositionUs(
           visualTiming.timeAtDepth(scrub.startTimeUs, depth, trackSpeed),
         );
         return;

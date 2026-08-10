@@ -20,6 +20,10 @@ import {
   type SkyAreaSegment,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
+import {
+  playbackPositionUs,
+  usePlaybackPositionStore,
+} from "../store/playbackPositionStore";
 import { PERSPECTIVE_THEME as THEME } from "./perspective/perspectiveTheme";
 import {
   clearLayer,
@@ -73,7 +77,7 @@ export function PerspectiveEditor({
   const marqueeRef = useRef<MarqueeSelection | null>(null);
   const marqueeGraphicRef = useRef<Graphics | null>(null);
   const [hoveredId, setHoveredId] = useState<string>();
-  const currentTimeUs = useEditorStore((state) => state.currentTimeUs);
+  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
   const trackSpeed = useEditorStore((state) => state.trackSpeed);
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const timeRangeStartUs = useEditorStore((state) => state.timeRangeStartUs);
@@ -147,7 +151,7 @@ export function PerspectiveEditor({
       const skyPosition = skyPositionAtScreen(layout, event.global.x, event.global.y);
       const depth = groundPosition?.depth ?? skyPosition?.depth;
       if (depth === undefined) return undefined;
-      const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, depth, state.trackSpeed);
+      const rawTimeUs = visualTiming.timeAtDepth(playbackPositionUs(), depth, state.trackSpeed);
       return state.snapEnabled
         ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision)
         : Math.round(rawTimeUs);
@@ -195,7 +199,7 @@ export function PerspectiveEditor({
           state.setStatusMessage("请在抬高的 SKY 轨道内放置");
           return false;
         }
-        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
+        const rawTimeUs = visualTiming.timeAtDepth(playbackPositionUs(), position.depth, state.trackSpeed);
         state.addAt(
           state.snapEnabled ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision) : rawTimeUs,
           position.ratio,
@@ -208,7 +212,7 @@ export function PerspectiveEditor({
           state.setStatusMessage("请在 GROUND 轨道范围内放置");
           return false;
         }
-        const rawTimeUs = visualTiming.timeAtDepth(state.currentTimeUs, position.depth, state.trackSpeed);
+        const rawTimeUs = visualTiming.timeAtDepth(playbackPositionUs(), position.depth, state.trackSpeed);
         state.addAt(
           state.snapEnabled ? timing.snapTimeUs(rawTimeUs, state.snapSubdivision) : rawTimeUs,
           position.lane,

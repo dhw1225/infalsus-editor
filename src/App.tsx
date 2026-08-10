@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   chartHitSoundEvents,
   createEmptyProject,
@@ -43,6 +44,12 @@ import {
   writeAutosave,
 } from "./persistence/projectPersistence";
 import { activeChart, useEditorStore } from "./store/editorStore";
+import {
+  playbackPositionUs,
+  setPlaybackPositionUs,
+  usePlaybackPositionStore,
+} from "./store/playbackPositionStore";
+import { ProfileBoundary } from "./performance/performanceProbe";
 
 interface AudioUiState {
   name?: string;
@@ -60,8 +67,50 @@ interface JacketUiState {
   missing?: boolean;
 }
 
+function BeatStatus({ timing }: { timing: TimingMap }) {
+  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  return <span>Beat {formatBeatPosition(timing, currentTimeUs)}</span>;
+}
+
+function StatusMessage() {
+  const statusMessage = useEditorStore((state) => state.statusMessage);
+  return <span>{statusMessage}</span>;
+}
+
 export default function App() {
-  const store = useEditorStore();
+  const store = useEditorStore(useShallow((state) => ({
+    activeDifficulty: state.activeDifficulty,
+    addDifficulty: state.addDifficulty,
+    alert: state.alert,
+    bundle: state.bundle,
+    copySelected: state.copySelected,
+    createImportedProject: state.createImportedProject,
+    createProject: state.createProject,
+    cutSelected: state.cutSelected,
+    deleteSelected: state.deleteSelected,
+    dirty: state.dirty,
+    dismissAlert: state.dismissAlert,
+    hitSoundVolume: state.hitSoundVolume,
+    loadProject: state.loadProject,
+    loopEnabled: state.loopEnabled,
+    loopRange: state.loopRange,
+    markSaved: state.markSaved,
+    mirrorSelected: state.mirrorSelected,
+    noteEditGesture: state.noteEditGesture,
+    pasteClipboard: state.pasteClipboard,
+    playbackRate: state.playbackRate,
+    playing: state.playing,
+    projectPath: state.projectPath,
+    redo: state.redo,
+    removeDifficulty: state.removeDifficulty,
+    setLoopRange: state.setLoopRange,
+    setPlaying: state.setPlaying,
+    setStatusMessage: state.setStatusMessage,
+    setTool: state.setTool,
+    showAlert: state.showAlert,
+    timelineCollapsed: state.timelineCollapsed,
+    undo: state.undo,
+  })));
   const chart = activeChart(store);
   const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: EMPTY_WAVEFORM });
   const [jacket, setJacket] = useState<JacketUiState>({});
@@ -74,13 +123,13 @@ export default function App() {
   const seekTo = useCallback((timeUs: number) => {
     const targetUs = Math.round(timeUs);
     audioTransport.seek(targetUs);
-    store.setCurrentTimeUs(targetUs);
+    setPlaybackPositionUs(targetUs);
   }, [store]);
 
   const pauseForTimelineScrub = useCallback(() => {
     if (!store.playing) return;
     const pausedAt = audioTransport.pause();
-    store.setCurrentTimeUs(pausedAt);
+    setPlaybackPositionUs(pausedAt);
     store.setPlaying(false);
   }, [store]);
 
@@ -89,19 +138,19 @@ export default function App() {
     setAudio({ ...result, sourcePath });
     store.setLoopRange(undefined);
     store.setPlaying(false);
-    store.setCurrentTimeUs(0);
+    setPlaybackPositionUs(0);
     return result;
   }, [store]);
 
   const togglePlayback = useCallback(async () => {
     if (store.playing) {
       const pausedAt = audioTransport.pause();
-      store.setCurrentTimeUs(pausedAt);
+      setPlaybackPositionUs(pausedAt);
       store.setPlaying(false);
       return;
     }
     try {
-      await audioTransport.play(store.currentTimeUs);
+      await audioTransport.play(playbackPositionUs());
       if (audioTransport.isPlaying()) store.setPlaying(true);
     } catch (error) {
       store.setStatusMessage(`无法启动音频预览：${error instanceof Error ? error.message : String(error)}`);
@@ -231,7 +280,7 @@ export default function App() {
         const decoded = await audioTransport.load(file);
         setAudio({ ...decoded, sourcePath, allowOverwrite });
         state.setPlaying(false);
-        state.setCurrentTimeUs(0);
+        setPlaybackPositionUs(0);
       } else {
         setJacket({ name: relativePath, sourcePath, allowOverwrite });
       }
@@ -381,11 +430,12 @@ export default function App() {
 
   useEffect(() => {
     audioTransport.setLoopRange(store.loopEnabled ? store.loopRange : undefined);
+    setPlaybackPositionUs(audioTransport.currentTimeUs());
   }, [store.loopEnabled, store.loopRange]);
 
   useEffect(() => audioTransport.onEnded(() => {
     useEditorStore.getState().setPlaying(false);
-    useEditorStore.getState().setCurrentTimeUs(audioTransport.durationUs());
+    setPlaybackPositionUs(audioTransport.durationUs());
   }), []);
 
   useEffect(() => {
@@ -393,7 +443,7 @@ export default function App() {
     const update = () => {
       const state = useEditorStore.getState();
       if (state.playing) {
-        state.setCurrentTimeUs(audioTransport.currentTimeUs());
+        setPlaybackPositionUs(audioTransport.currentTimeUs());
       }
       frame = requestAnimationFrame(update);
     };
@@ -588,23 +638,27 @@ export default function App() {
             <TimelineScrubber
               chart={chart}
               waveform={audio.waveform}
-              currentTimeUs={store.currentTimeUs}
               durationUs={audio.durationUs}
-              playing={store.playing}
               onScrubStart={pauseForTimelineScrub}
               onSeek={seekTo}
             />
-            <PerspectiveEditor chart={chart} onSelectionIntent={pauseForTimelineScrub} />
+            <ProfileBoundary id="perspective-editor">
+              <PerspectiveEditor chart={chart} onSelectionIntent={pauseForTimelineScrub} />
+            </ProfileBoundary>
             <footer className="statusbar">
               <span className="status-dot" />
-              <span>{store.statusMessage}</span>
+              <StatusMessage />
               <span className="status-spacer" />
-              <span>Beat {formatBeatPosition(timing, store.currentTimeUs)}</span>
+              <ProfileBoundary id="time-readout">
+                <BeatStatus timing={timing} />
+              </ProfileBoundary>
               <span>{chart.notes.length} notes</span>
               <span>{chart.events.length} events</span>
             </footer>
           </section>
-          <Inspector />
+          <ProfileBoundary id="inspector">
+            <Inspector />
+          </ProfileBoundary>
         </main>
       </div>
       {difficultyDialog && (

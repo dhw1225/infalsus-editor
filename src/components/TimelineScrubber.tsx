@@ -4,27 +4,43 @@ import {
   rationalToNumber,
   selectWaveformLevel,
   timelineObjects,
-  timelineXAtTime,
   TimingMap,
   type ChartV1,
 } from "../core";
 import type { WaveformData } from "../audio/waveform";
 import { useEditorStore } from "../store/editorStore";
+import {
+  playbackPositionUs,
+  usePlaybackPositionStore,
+} from "../store/playbackPositionStore";
 import { renderTimelineCanvas } from "./timeline/timelineCanvasRenderer";
 import { TimelineControls } from "./timeline/TimelineControls";
 import { TimelineOverlay } from "./timeline/TimelineOverlay";
 import { TIMELINE_ZOOM_FACTOR } from "./timeline/timelineGeometry";
 import { useTimelineGestures } from "./timeline/useTimelineGestures";
 import { useTimelineViewport } from "./timeline/useTimelineViewport";
+import { measurePerformance } from "../performance/performanceProbe";
 
 interface TimelineScrubberProps {
   chart: ChartV1;
   waveform: WaveformData;
-  currentTimeUs: number;
   durationUs: number;
-  playing: boolean;
   onScrubStart: () => void;
   onSeek: (timeUs: number) => void;
+}
+
+function TimelineAutoFollow({
+  playing,
+  update,
+}: {
+  playing: boolean;
+  update: (currentTimeUs: number, playing: boolean) => void;
+}) {
+  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  const updateRef = useRef(update);
+  useEffect(() => { updateRef.current = update; }, [update]);
+  useEffect(() => updateRef.current(currentTimeUs, playing), [currentTimeUs, playing]);
+  return null;
 }
 
 export function clampTimelineTimeUs(currentTimeUs: number, durationUs: number): number {
@@ -36,14 +52,13 @@ export function clampTimelineTimeUs(currentTimeUs: number, durationUs: number): 
 export function TimelineScrubber({
   chart,
   waveform,
-  currentTimeUs,
   durationUs,
-  playing,
   onScrubStart,
   onSeek,
 }: TimelineScrubberProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const selectedIds = useEditorStore((state) => state.selectedIds);
+  const playing = useEditorStore((state) => state.playing);
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const timelineView = useEditorStore((state) => state.timelineView);
@@ -66,20 +81,21 @@ export function TimelineScrubber({
     stopAutoFollow,
     surfaceRef,
     surfaceWidth,
+    updateAutoFollow,
     view,
     zoomAt,
   } = useTimelineViewport({
     chart,
     waveform,
     durationUs,
-    currentTimeUs,
-    playing,
     timelineCollapsed,
     timelineView,
     setTimelineView,
   });
   const visibleObjects = useMemo(
-    () => objects.filter((object) => object.endUs >= view.startUs && object.startUs <= view.endUs),
+    () => measurePerformance("timeline-window-query", () => (
+      objects.filter((object) => object.endUs >= view.startUs && object.startUs <= view.endUs)
+    )),
     [objects, view.endUs, view.startUs],
   );
   const detailedMarkers = visibleObjects.length <= Math.max(64, Math.floor(surfaceWidth / 7))
@@ -89,7 +105,7 @@ export function TimelineScrubber({
     if (timelineCollapsed) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderTimelineCanvas(canvas, {
+    measurePerformance("timeline-canvas", () => renderTimelineCanvas(canvas, {
       chart,
       waveform,
       timing,
@@ -102,7 +118,7 @@ export function TimelineScrubber({
       detailedMarkers,
       loopRange,
       loopEnabled,
-    });
+    }));
   }, [
     chart,
     detailedMarkers,
@@ -161,7 +177,7 @@ export function TimelineScrubber({
       setLoopEnabled(!loopEnabled);
       return;
     }
-    const startUs = snappedLoopTime(currentTimeUs, false);
+    const startUs = snappedLoopTime(playbackPositionUs(), false);
     const duration = timing.durationUsForBeats(startUs, rationalToNumber(timing.barBeatsAt(startUs)));
     const range = normalizeLoopRange({ startUs, endUs: startUs + duration }, loopBounds);
     if (!range) {
@@ -172,7 +188,6 @@ export function TimelineScrubber({
     setLoopEnabled(true);
   };
 
-  const playheadX = timelineXAtTime(currentTimeUs, view, surfaceWidth);
   const selectedLevel = selectWaveformLevel(waveform.levels, waveform.sampleRate, view, surfaceWidth);
 
   return (
@@ -192,15 +207,15 @@ export function TimelineScrubber({
       data-loop-enabled={loopEnabled}
       data-selected-ids={selectedIds.join(",")}
     >
+      <TimelineAutoFollow playing={playing} update={updateAutoFollow} />
       <TimelineControls
         collapsed={timelineCollapsed}
         playing={playing}
-        currentTimeUs={currentTimeUs}
         loopEnabled={loopEnabled}
         hasLoopRange={loopRange !== undefined}
         onToggleCollapsed={() => setTimelineCollapsed(!timelineCollapsed)}
         onNavigate={navigate}
-        onCenter={() => centerOn(currentTimeUs)}
+        onCenter={() => centerOn(playbackPositionUs())}
         onFit={fitTimeline}
         onZoomIn={() => zoomAt(1 / TIMELINE_ZOOM_FACTOR)}
         onZoomOut={() => zoomAt(TIMELINE_ZOOM_FACTOR)}
@@ -227,7 +242,6 @@ export function TimelineScrubber({
           <canvas ref={canvasRef} aria-hidden="true" />
           <TimelineOverlay
             waveformAvailable={waveform.levels.length > 0}
-            playheadX={playheadX}
             surfaceWidth={surfaceWidth}
             playing={playing}
             hovered={hovered}

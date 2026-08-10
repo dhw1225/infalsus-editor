@@ -9,54 +9,59 @@ import {
   sortChartReferences,
 } from "./editorStoreHelpers";
 import type { DocumentSlice, EditorSlice } from "./editorState";
+import { setPlaybackPositionUs } from "./playbackPositionStore";
 
 export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
   bundle: undefined,
   activeDifficulty: undefined,
   projectPath: undefined,
-  createProject: (difficulty, level, title) => set({
-    bundle: createEmptyProject(difficulty, level, title),
-    activeDifficulty: difficulty,
-    selectedIds: [],
-    timeRangeStartUs: undefined,
-    timeRangeEndUs: undefined,
-    timeRangePhase: "start",
-    activeSkyAreaSegmentId: undefined,
-    noteEditGesture: undefined,
-    timelineView: undefined,
-    timelineCollapsed: false,
-    loopRange: undefined,
-    loopEnabled: false,
-    currentTimeUs: 0,
-    playing: false,
-    past: [],
-    future: [],
-    dirty: true,
-    projectPath: undefined,
-    statusMessage: "已新建工程",
-  }),
+  createProject: (difficulty, level, title) => {
+    setPlaybackPositionUs(0);
+    set({
+      bundle: createEmptyProject(difficulty, level, title),
+      activeDifficulty: difficulty,
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeSkyAreaSegmentId: undefined,
+      noteEditGesture: undefined,
+      timelineView: undefined,
+      timelineCollapsed: false,
+      loopRange: undefined,
+      loopEnabled: false,
+      playing: false,
+      past: [],
+      future: [],
+      dirty: true,
+      projectPath: undefined,
+      statusMessage: "已新建工程",
+    });
+  },
 
-  createImportedProject: (bundle) => set({
-    bundle,
-    activeDifficulty: firstDifficulty(bundle),
-    selectedIds: [],
-    timeRangeStartUs: undefined,
-    timeRangeEndUs: undefined,
-    timeRangePhase: "start",
-    activeSkyAreaSegmentId: undefined,
-    noteEditGesture: undefined,
-    timelineView: undefined,
-    timelineCollapsed: false,
-    loopRange: undefined,
-    loopEnabled: false,
-    currentTimeUs: 0,
-    playing: false,
-    past: [],
-    future: [],
-    dirty: true,
-    projectPath: undefined,
-    statusMessage: "Imported native chart as a new project",
-  }),
+  createImportedProject: (bundle) => {
+    setPlaybackPositionUs(0);
+    set({
+      bundle,
+      activeDifficulty: firstDifficulty(bundle),
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeSkyAreaSegmentId: undefined,
+      noteEditGesture: undefined,
+      timelineView: undefined,
+      timelineCollapsed: false,
+      loopRange: undefined,
+      loopEnabled: false,
+      playing: false,
+      past: [],
+      future: [],
+      dirty: true,
+      projectPath: undefined,
+      statusMessage: "Imported native chart as a new project",
+    });
+  },
 
   addDifficulty: (difficulty, level) => {
     const state = get();
@@ -114,27 +119,29 @@ export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
     return true;
   },
 
-  loadProject: (bundle, projectPath) => set({
-    bundle,
-    activeDifficulty: firstDifficulty(bundle),
-    selectedIds: [],
-    timeRangeStartUs: undefined,
-    timeRangeEndUs: undefined,
-    timeRangePhase: "start",
-    activeSkyAreaSegmentId: undefined,
-    noteEditGesture: undefined,
-    timelineView: undefined,
-    timelineCollapsed: false,
-    loopRange: undefined,
-    loopEnabled: false,
-    currentTimeUs: 0,
-    playing: false,
-    past: [],
-    future: [],
-    dirty: false,
-    projectPath,
-    statusMessage: "工程已打开",
-  }),
+  loadProject: (bundle, projectPath) => {
+    setPlaybackPositionUs(0);
+    set({
+      bundle,
+      activeDifficulty: firstDifficulty(bundle),
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeSkyAreaSegmentId: undefined,
+      noteEditGesture: undefined,
+      timelineView: undefined,
+      timelineCollapsed: false,
+      loopRange: undefined,
+      loopEnabled: false,
+      playing: false,
+      past: [],
+      future: [],
+      dirty: false,
+      projectPath,
+      statusMessage: "工程已打开",
+    });
+  },
 
   markSaved: (projectPath) => set((state) => ({
     dirty: false,

@@ -12,6 +12,7 @@ import {
 } from "../audio/hitSoundPreferences";
 import { chartOf } from "./editorStoreHelpers";
 import type { EditorSlice, PlaybackSessionSlice } from "./editorState";
+import { playbackPositionUs } from "./playbackPositionStore";
 
 export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (set, get) => ({
   snapSubdivision: 4,
@@ -22,7 +23,6 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   timelineCollapsed: false,
   loopRange: undefined,
   loopEnabled: false,
-  currentTimeUs: 0,
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
   hitSoundVolume: loadHitSoundVolume(),
@@ -32,13 +32,18 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   setShowGroundGrid: (showGroundGrid) => set({ showGroundGrid }),
   setShowSkyGrid: (showSkyGrid) => set({ showSkyGrid }),
   setTimelineView: (timelineView) => set((state) => {
-    if (timelineView === undefined) return { timelineView: undefined };
+    if (timelineView === undefined) {
+      return state.timelineView === undefined ? state : { timelineView: undefined };
+    }
     if (!Number.isFinite(timelineView.startUs) || !Number.isFinite(timelineView.endUs)
       || timelineView.endUs <= timelineView.startUs) return state;
+    const startUs = Math.round(timelineView.startUs);
+    const endUs = Math.round(timelineView.endUs);
+    if (state.timelineView?.startUs === startUs && state.timelineView.endUs === endUs) return state;
     return {
       timelineView: {
-        startUs: Math.round(timelineView.startUs),
-        endUs: Math.round(timelineView.endUs),
+        startUs,
+        endUs,
       },
     };
   }),
@@ -62,7 +67,7 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     if (!state.bundle || !state.activeDifficulty || state.playing) return false;
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart) return false;
-    const offsetUs = Math.round(state.currentTimeUs);
+    const offsetUs = Math.round(playbackPositionUs());
     if (chart.baseTiming.offsetUs === offsetUs) return false;
     state.execute("将第 1 拍对齐当前时间", (draft) => {
       const target = draft.charts[state.activeDifficulty!];
@@ -77,7 +82,7 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     if (!chart) return undefined;
     const target = adjacentTimelineObject(
       timelineObjects(chart),
-      state.currentTimeUs,
+      playbackPositionUs(),
       state.selectedIds,
       direction,
     );
@@ -89,7 +94,6 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     });
     return target;
   },
-  setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
   setPlaybackRate: (playbackRate) => set((state) => {
     const normalized = normalizePlaybackRate(playbackRate);
     return normalized === undefined || normalized === state.playbackRate

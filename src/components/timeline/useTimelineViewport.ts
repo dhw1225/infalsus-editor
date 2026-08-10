@@ -8,13 +8,12 @@ import {
   type TimelineView,
 } from "../../core";
 import type { WaveformData } from "../../audio/waveform";
+import { playbackPositionUs } from "../../store/playbackPositionStore";
 
 interface UseTimelineViewportOptions {
   chart: ChartV1;
   waveform: WaveformData;
   durationUs: number;
-  currentTimeUs: number;
-  playing: boolean;
   timelineCollapsed: boolean;
   timelineView?: TimelineView;
   setTimelineView: (view?: TimelineView) => void;
@@ -24,8 +23,6 @@ export function useTimelineViewport({
   chart,
   waveform,
   durationUs,
-  currentTimeUs,
-  playing,
   timelineCollapsed,
   timelineView,
   setTimelineView,
@@ -67,7 +64,7 @@ export function useTimelineViewport({
     return () => observer.disconnect();
   }, [timelineCollapsed]);
 
-  useEffect(() => {
+  const updateAutoFollow = useCallback((currentTimeUs: number, playing: boolean) => {
     if (!playing) {
       autoFollowingRef.current = false;
       return;
@@ -80,7 +77,7 @@ export function useTimelineViewport({
       startUs: currentTimeUs - span * 0.7,
       endUs: currentTimeUs + span * 0.3,
     }, navigationBounds));
-  }, [currentTimeUs, navigationBounds, playing, setTimelineView, view.endUs, view.startUs]);
+  }, [navigationBounds, setTimelineView, view.endUs, view.startUs]);
 
   const stopAutoFollow = useCallback(() => {
     autoFollowingRef.current = false;
@@ -95,10 +92,10 @@ export function useTimelineViewport({
     }, navigationBounds));
   }, [navigationBounds, setTimelineView, stopAutoFollow, view.endUs, view.startUs]);
 
-  const zoomAt = useCallback((factor: number, anchorUs = currentTimeUs) => {
+  const zoomAt = useCallback((factor: number, anchorUs = playbackPositionUs()) => {
     stopAutoFollow();
     setTimelineView(zoomTimelineView(view, anchorUs, factor, navigationBounds));
-  }, [currentTimeUs, navigationBounds, setTimelineView, stopAutoFollow, view]);
+  }, [navigationBounds, setTimelineView, stopAutoFollow, view]);
 
   const fitTimeline = useCallback(() => {
     stopAutoFollow();
@@ -113,6 +110,7 @@ export function useTimelineViewport({
     stopAutoFollow,
     surfaceRef,
     surfaceWidth,
+    updateAutoFollow,
     view,
     zoomAt,
   };
