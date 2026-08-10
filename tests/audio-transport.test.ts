@@ -255,6 +255,22 @@ describe("AudioTransport hit-sound scheduling", () => {
     expect(transport.currentTimeUs()).toBe(150_000);
   });
 
+  it("finishes at the decoded duration and notifies listeners when music ends", async () => {
+    const transport = createTransport();
+    const ended = vi.fn();
+    transport.onEnded(ended);
+    await transport.load({
+      name: "ending.wav",
+      arrayBuffer: async () => new ArrayBuffer(32),
+    } as File);
+    await transport.play(0);
+    const music = FakeAudioContext.instances[0].sources[0];
+    music.onended?.();
+    expect(transport.isPlaying()).toBe(false);
+    expect(transport.currentTimeUs()).toBe(1_000_000);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
   it("repeats hit-sound occurrences across a loop boundary", async () => {
     const transport = createTransport();
     const scheduled: string[] = [];
