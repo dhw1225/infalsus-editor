@@ -1,4 +1,4 @@
-# Implementation status — 2026-08-10
+# Implementation status — 2026-08-11
 
 ## Delivered
 
@@ -18,14 +18,14 @@
 - stable selection IDs across timeline viewport changes, gesture-pinned batch movement membership, and inclusive full-chart time-range selection with canvas or inspector endpoints;
 - draft-based Inspector submission with Enter/blur commit, Escape cancel, no-op history suppression, and atomic multi-selection time/horizontal transforms plus supported GROUND/Hold/Flick common properties;
 - restrained selected-layer tinting for GROUND/SKY note selections;
-- session-only subdivision-grid visibility toggle and overlap-aware SkyArea join boundaries;
+- independent session-only GROUND/SKY subdivision-grid visibility controls, single-grid surface highlighting, and overlap-aware SkyArea join boundaries;
 - an always-present collapsible waveform timeline with adaptive seconds/beats, multiresolution worker-generated peaks, a dedicated event row and transparent SKY-over-six-lane-GROUND preview in both detailed and density modes, pointer-centred zoom, pan, follow, fit and centre controls;
 - stable previous/next object navigation, undoable first-beat alignment, session-only loop editing, native Web Audio looping and per-iteration hit-sound replay;
 
 ## Current verification
 
 - The Inspector/store regression suite covers draft submission semantics, no-op history suppression, full SkyArea/control-event time offsets, horizontal boundary reuse, supported same-type properties, selection persistence, undo/redo, and atomic conflict rejection.
-- `pnpm test`: 113 deterministic TypeScript tests passed, including waveform pyramid, timeline transforms/order, independent SkyArea boundary easing, segmented/overlapping SkyArea preview geometry, session-state history isolation and loop scheduling;
+- `pnpm test`: 114 deterministic TypeScript tests passed, including waveform pyramid, timeline transforms/order, independent SkyArea boundary easing, segmented/overlapping SkyArea preview geometry, independent surface-grid session state, session-state history isolation and loop scheduling;
 - `pnpm build`: production frontend build passed;
 - `pnpm test:e2e -- --workers=1`: 19 Playwright Chromium flows passed, including synthetic pulse-waveform display, scrubbing, zooming, centring, first-beat alignment, loop wrap, collapse/expand, and visual screenshots of straight/curved, offset-segment and overlapping SkyAreas above readable ground notes; the default 10-worker run remains susceptible to the pre-existing Flick-width drag timing fluctuation;
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 7 Rust tests passed; no Rust files were changed.

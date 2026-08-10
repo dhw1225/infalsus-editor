@@ -153,15 +153,26 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
           <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}>{SNAP_SUBDIVISIONS.map((subdivision) => <option key={subdivision} value={subdivision}>{snapSubdivisionLabel(subdivision)}</option>)}</select></label>
           <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
           <label>谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
-          <button
-            type="button"
-            className={`grid-toggle ${state.showGrid ? "active" : ""}`}
-            aria-pressed={state.showGrid}
-            title={state.showGrid ? "关闭分音网格" : "打开分音网格"}
-            onClick={() => state.setShowGrid(!state.showGrid)}
-          >
-            显示网格
-          </button>
+          <div className="grid-toggle-group" role="group" aria-label="平面网格">
+            <button
+              type="button"
+              className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`}
+              aria-pressed={state.showGroundGrid}
+              title={state.showGroundGrid ? "隐藏 GROUND 分音网格" : "显示 GROUND 分音网格"}
+              onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}
+            >
+              GROUND 网格
+            </button>
+            <button
+              type="button"
+              className={`grid-toggle sky ${state.showSkyGrid ? "active" : ""}`}
+              aria-pressed={state.showSkyGrid}
+              title={state.showSkyGrid ? "隐藏 SKY 分音网格" : "显示 SKY 分音网格"}
+              onClick={() => state.setShowSkyGrid(!state.showSkyGrid)}
+            >
+              SKY 网格
+            </button>
+          </div>
         </div>
       </div>
     </header>

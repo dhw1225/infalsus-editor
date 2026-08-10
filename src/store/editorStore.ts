@@ -99,7 +99,8 @@ interface EditorState {
   clipboard?: EditorClipboard;
   snapSubdivision: number;
   snapEnabled: boolean;
-  showGrid: boolean;
+  showGroundGrid: boolean;
+  showSkyGrid: boolean;
   timelineView?: TimelineView;
   timelineCollapsed: boolean;
   loopRange?: LoopRange;
@@ -139,7 +140,8 @@ interface EditorState {
   setActiveFieldSegment: (segmentId?: string) => void;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
-  setShowGrid: (showGrid: boolean) => void;
+  setShowGroundGrid: (showGroundGrid: boolean) => void;
+  setShowSkyGrid: (showSkyGrid: boolean) => void;
   setTimelineView: (view?: TimelineView) => void;
   setTimelineCollapsed: (collapsed: boolean) => void;
   setLoopRange: (range?: LoopRange) => void;
@@ -332,7 +334,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   noteEditGesture: undefined,
   snapSubdivision: 4,
   snapEnabled: true,
-  showGrid: true,
+  showGroundGrid: true,
+  showSkyGrid: false,
   timelineView: undefined,
   timelineCollapsed: false,
   loopRange: undefined,
@@ -784,7 +787,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveFieldSegment: (activeFieldSegmentId) => set({ activeFieldSegmentId }),
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
-  setShowGrid: (showGrid) => set({ showGrid }),
+  setShowGroundGrid: (showGroundGrid) => set({ showGroundGrid }),
+  setShowSkyGrid: (showSkyGrid) => set({ showSkyGrid }),
   setTimelineView: (timelineView) => set((state) => {
     if (timelineView === undefined) return { timelineView: undefined };
     if (!Number.isFinite(timelineView.startUs) || !Number.isFinite(timelineView.endUs)

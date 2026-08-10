@@ -276,7 +276,8 @@ export function PerspectiveEditor({
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
-  const showGrid = useEditorStore((state) => state.showGrid);
+  const showGroundGrid = useEditorStore((state) => state.showGroundGrid);
+  const showSkyGrid = useEditorStore((state) => state.showSkyGrid);
   const playing = useEditorStore((state) => state.playing);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
@@ -635,6 +636,9 @@ export function PerspectiveEditor({
     const selectedSky = chart.notes.some((note) => (
       selected.has(note.id) && (note.type === "flick" || note.type === "field")
     ));
+    const singleGridSurface = showGroundGrid !== showSkyGrid;
+    const highlightedGround = singleGridSurface ? showGroundGrid : selectedGround;
+    const highlightedSky = singleGridSurface ? showSkyGrid : selectedSky;
     const addSurfaceHighlight = (
       polygon: PerspectivePoint[],
       fillColor: number,
@@ -649,7 +653,7 @@ export function PerspectiveEditor({
       highlight.eventMode = "none";
       layers.surfaceHighlight.addChild(highlight);
     };
-    if (selectedGround) {
+    if (highlightedGround) {
       addSurfaceHighlight(
         groundRibbon(layout, 0, 1, 0, 1),
         THEME.surfaceGround,
@@ -672,7 +676,7 @@ export function PerspectiveEditor({
         0.36,
       );
     }
-    if (selectedSky) {
+    if (highlightedSky) {
       addSurfaceHighlight(
         [
           skyPoint(layout, 0, 0),
@@ -937,7 +941,7 @@ export function PerspectiveEditor({
     }
     layers.grid.addChild(hiddenLanes);
 
-    if (showGrid) {
+    if (showGroundGrid || showSkyGrid) {
       const minorGrid = new Graphics();
       const beatGrid = new Graphics();
       const measureGrid = new Graphics();
@@ -947,10 +951,17 @@ export function PerspectiveEditor({
         const target = gridLine.major
           ? measureGrid
           : Number.isInteger(gridLine.beat) ? beatGrid : minorGrid;
-        const groundPoints = Array.from({ length: 7 }, (_, index) => groundBoundaryPoint(layout, index, depth));
-        line(target, groundPoints);
-        line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
-        if (gridLine.major) {
+        if (showGroundGrid) {
+          const groundPoints = Array.from(
+            { length: 7 },
+            (_, index) => groundBoundaryPoint(layout, index, depth),
+          );
+          line(target, groundPoints);
+        }
+        if (showSkyGrid) {
+          line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
+        }
+        if (showGroundGrid && gridLine.major) {
           const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
           const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
           const marker = groundBoundaryPoint(layout, 0, depth);
@@ -1497,10 +1508,11 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-time-range-end-us", timeRangeEndUs === undefined ? "" : String(timeRangeEndUs));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
-    hostRef.current?.setAttribute("data-grid-visible", String(showGrid));
+    hostRef.current?.setAttribute("data-ground-grid-visible", String(showGroundGrid));
+    hostRef.current?.setAttribute("data-sky-grid-visible", String(showSkyGrid));
     hostRef.current?.setAttribute(
       "data-highlighted-layers",
-      [selectedGround ? "ground" : "", selectedSky ? "sky" : ""].filter(Boolean).join(","),
+      [highlightedGround ? "ground" : "", highlightedSky ? "sky" : ""].filter(Boolean).join(","),
     );
   }, [
     activeFieldSegmentId,
@@ -1510,7 +1522,8 @@ export function PerspectiveEditor({
     onSelectionIntent,
     playing,
     rendererReady,
-    showGrid,
+    showGroundGrid,
+    showSkyGrid,
     selectedIds,
     timeRangeEndUs,
     timeRangePhase,

@@ -85,6 +85,31 @@ describe("command history", () => {
     expect(useEditorStore.getState().bundle?.charts.minimal?.baseTiming.offsetUs).toBe(375_000);
   });
 
+  it("keeps independent surface-grid visibility as session-only state", () => {
+    const state = useEditorStore.getState();
+    state.markSaved();
+    const bundleBefore = state.bundle;
+
+    expect(state.showGroundGrid).toBe(true);
+    expect(state.showSkyGrid).toBe(false);
+    state.setShowGroundGrid(false);
+    state.setShowSkyGrid(true);
+
+    const toggled = useEditorStore.getState();
+    expect(toggled.showGroundGrid).toBe(false);
+    expect(toggled.showSkyGrid).toBe(true);
+    expect(toggled.bundle).toBe(bundleBefore);
+    expect(toggled.dirty).toBe(false);
+    expect(toggled.past).toHaveLength(0);
+
+    toggled.createProject("forbidden", "12", "Grid Session Test");
+    expect(useEditorStore.getState().showGroundGrid).toBe(false);
+    expect(useEditorStore.getState().showSkyGrid).toBe(true);
+
+    useEditorStore.getState().setShowGroundGrid(true);
+    useEditorStore.getState().setShowSkyGrid(false);
+  });
+
   it("navigates simultaneous timeline objects individually and wraps", () => {
     const state = useEditorStore.getState();
     state.execute("创建时间轴对象", (draft) => {

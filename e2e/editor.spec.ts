@@ -974,6 +974,9 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
+  const groundGridToggle = page.getByRole("button", { name: "GROUND 网格" });
+  const skyGridToggle = page.getByRole("button", { name: "SKY 网格" });
+  await skyGridToggle.click();
   await page.getByLabel("吸附").uncheck();
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
@@ -997,6 +1000,14 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
   await viewport.click({ position: skyNote });
   await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
 
+  await skyGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
+  await groundGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
+  await groundGridToggle.click();
+  await skyGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
+
   await viewport.focus();
   await page.keyboard.press("v");
   await viewport.click({ position: singleGround });
@@ -1011,7 +1022,7 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
   await expect(viewport).toHaveAttribute("data-highlighted-layers", "");
 });
 
-test("toggles the subdivision grid without hiding the track", async ({ page }) => {
+test("controls the GROUND and SKY subdivision grids independently", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("Grid Toggle Test");
@@ -1019,16 +1030,32 @@ test("toggles the subdivision grid without hiding the track", async ({ page }) =
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
-  const gridToggle = page.getByRole("button", { name: "显示网格" });
-  await expect(gridToggle).toHaveAttribute("aria-pressed", "true");
-  await expect(viewport).toHaveAttribute("data-grid-visible", "true");
+  const groundGridToggle = page.getByRole("button", { name: "GROUND 网格" });
+  const skyGridToggle = page.getByRole("button", { name: "SKY 网格" });
+  await expect(groundGridToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(skyGridToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(viewport).toHaveAttribute("data-ground-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "false");
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
 
-  await gridToggle.click();
-  await expect(gridToggle).toHaveAttribute("aria-pressed", "false");
-  await expect(viewport).toHaveAttribute("data-grid-visible", "false");
+  await groundGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-ground-grid-visible", "false");
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "false");
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "");
   await expect(viewport.locator("canvas")).toBeVisible();
 
-  await gridToggle.click();
-  await expect(gridToggle).toHaveAttribute("aria-pressed", "true");
-  await expect(viewport).toHaveAttribute("data-grid-visible", "true");
+  await skyGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-ground-grid-visible", "false");
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
+
+  await groundGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-ground-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "");
+
+  await skyGridToggle.click();
+  await expect(viewport).toHaveAttribute("data-ground-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "false");
+  await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
 });
