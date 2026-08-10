@@ -63,6 +63,43 @@ describe("command history", () => {
     expect(useEditorStore.getState().selectedIds).toEqual([id]);
   });
 
+  it("keeps timeline view and loop state transient while aligning beat zero through history", () => {
+    const state = useEditorStore.getState();
+    state.markSaved();
+    state.setTimelineView({ startUs: 100_000, endUs: 2_000_000 });
+    state.setTimelineCollapsed(true);
+    state.setLoopRange({ startUs: 250_000, endUs: 750_000 });
+    state.setLoopEnabled(true);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(useEditorStore.getState().past).toHaveLength(0);
+
+    state.setCurrentTimeUs(375_000);
+    expect(state.alignBeatZeroToCurrentTime()).toBe(true);
+    expect(useEditorStore.getState().bundle?.charts.minimal?.baseTiming.offsetUs).toBe(375_000);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    expect(state.alignBeatZeroToCurrentTime()).toBe(false);
+    expect(useEditorStore.getState().past).toHaveLength(1);
+    state.undo();
+    expect(useEditorStore.getState().bundle?.charts.minimal?.baseTiming.offsetUs).toBe(0);
+    state.redo();
+    expect(useEditorStore.getState().bundle?.charts.minimal?.baseTiming.offsetUs).toBe(375_000);
+  });
+
+  it("navigates simultaneous timeline objects individually and wraps", () => {
+    const state = useEditorStore.getState();
+    state.execute("创建时间轴对象", (draft) => {
+      const chart = draft.charts.minimal!;
+      chart.events.push({ id: "tempo-nav", type: "tempo", timeUs: 500_000, bpmMicro: 120_000_000, beats: { numerator: 4, denominator: 1 } });
+      chart.notes.push({ id: "tap-nav", type: "tap", timeUs: 500_000, laneStart: 2, laneSpan: 1 });
+    });
+    state.setSelection([]);
+    state.setCurrentTimeUs(500_000);
+    expect(state.navigateTimelineObject(1)?.id).toBe("tempo-nav");
+    expect(useEditorStore.getState().selectedIds).toEqual(["tempo-nav"]);
+    expect(state.navigateTimelineObject(1)?.id).toBe("tap-nav");
+    expect(state.navigateTimelineObject(1)?.id).toBe("tempo-nav");
+  });
+
   it("skips history and dirty state for commands without document changes", () => {
     useEditorStore.getState().markSaved();
     const before = useEditorStore.getState();

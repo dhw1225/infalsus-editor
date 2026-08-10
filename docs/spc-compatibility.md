@@ -10,7 +10,7 @@
 | `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                 |
 | `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                     |
 | `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告                  |
-| `skyarea(...,shape_l,shape_r,length,group_id)` | 一个 `FieldSegment`                      | 支持；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
+| `skyarea(...,shape_l,shape_r,length,group_id)` | 一个内部 `FieldSegment`                 | 支持；软件内称为 SkyArea；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
 | `bpm(timeMs,bpm,beats)`                        | `TempoEvent`                             | 支持；三参数格式                                         |
 | `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率                                               |
 | `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                        |
@@ -22,8 +22,8 @@
 
 文本时间和时长按整数毫秒读取，内部转为整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并报告警告。BPM 与 Track 倍率使用百万分之一固定点。`beats` 的 decimal token 直接转换为约分后的 Rational，因此 `0.5`、`3`、`4`、`7` 不会经过浮点丢失。
 
-Field 的内部编辑表示仍是中心/宽度，但插值语义是先计算左右边界，再分别应用 `shape_l` 与 `shape_r`，最后重建中心和宽度。这样可以表达非对称边界运动。
+SkyArea 的内部编辑表示仍是中心/宽度，但插值语义是先计算左右边界，再分别应用 `shape_l` 与 `shape_r`，最后重建中心和宽度。这样可以表达非对称边界运动。
 
 ## 损失策略
 
-UTF-8 文本中的未知命令、参数数量错误、未知 Field shape 或其他不能表达的行都不会被静默丢弃。解析结果携带警告，并保存原始行；导出时将其追加到文本末尾。无法解码的非 UTF-8 文件会在进入解析器前被明确拒绝。原始保留行可能不是游戏可接受的命令，因此导出警告必须由调用方展示。
+UTF-8 文本中的未知命令、参数数量错误、未知 SkyArea shape 或其他不能表达的行都不会被静默丢弃。解析结果携带警告，并保存原始行；导出时将其追加到文本末尾。无法解码的非 UTF-8 文件会在进入解析器前被明确拒绝。原始保留行可能不是游戏可接受的命令，因此导出警告必须由调用方展示。

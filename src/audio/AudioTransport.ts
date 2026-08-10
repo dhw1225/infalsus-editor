@@ -7,11 +7,16 @@ import {
 import { normalizePlaybackRate } from "../core/editorControls";
 import { HIT_SOUND_GAIN_BY_KIND, loadHitSoundBuffer } from "./hitSoundAssets";
 import { DEFAULT_HIT_SOUND_VOLUME, normalizeHitSoundVolume } from "./hitSoundPreferences";
+import {
+  buildWaveformData,
+  type WaveformData,
+} from "./waveform";
+import type { LoopRange } from "../core/timeline";
 
 export interface AudioLoadResult {
   name: string;
   durationUs: number;
-  waveform: number[];
+  waveform: WaveformData;
 }
 
 type EndListener = () => void;
@@ -44,6 +49,7 @@ export class AudioTransport {
   private anchorChartUs = 0;
   private pausedAtUs = 0;
   private rate = 1;
+  private loopRange?: LoopRange;
   private hitSoundVolume = DEFAULT_HIT_SOUND_VOLUME;
   private playing = false;
   private operationGeneration = 0;
@@ -93,7 +99,7 @@ export class AudioTransport {
     return {
       name: file.name,
       durationUs: Math.round(this.buffer.duration * 1_000_000),
-      waveform: await downsampleWaveform(this.buffer, 1_200),
+      waveform: await createWaveformData(this.buffer),
     };
   }
 
@@ -118,9 +124,8 @@ export class AudioTransport {
 
   currentTimeUs(): number {
     if (!this.playing || !this.context) return this.pausedAtUs;
-    const elapsedUs = (this.context.currentTime - this.anchorContextTime) * 1_000_000 * this.rate;
-    const currentUs = this.anchorChartUs + elapsedUs;
-    return this.buffer ? Math.min(this.durationUs(), currentUs) : currentUs;
+    const currentUs = this.loopedTimeUs(this.rawCurrentTimeUs());
+    return this.buffer && !this.loopRange ? Math.min(this.durationUs(), currentUs) : currentUs;
   }
 
   async play(fromUs = this.pausedAtUs): Promise<void> {
@@ -136,7 +141,7 @@ export class AudioTransport {
     this.stopHitSoundScheduler();
     this.cancelHitSounds();
     this.anchorContextTime = context.currentTime;
-    this.anchorChartUs = this.clampPosition(fromUs);
+    this.anchorChartUs = this.normalizePlaybackStart(this.clampPosition(fromUs));
     this.pausedAtUs = this.anchorChartUs;
     this.playing = true;
 
@@ -149,6 +154,11 @@ export class AudioTransport {
       const source = context.createBufferSource();
       source.buffer = this.buffer;
       source.playbackRate.value = this.rate;
+      if (this.loopRange) {
+        source.loop = true;
+        source.loopStart = this.loopRange.startUs / 1_000_000;
+        source.loopEnd = this.loopRange.endUs / 1_000_000;
+      }
       source.connect(this.musicGain!);
       source.onended = () => {
         if (!this.playing || this.source !== source) return;
@@ -206,6 +216,25 @@ export class AudioTransport {
     if (wasPlaying) void this.play(position);
   }
 
+  setLoopRange(range?: LoopRange): void {
+    let nextRange: LoopRange | undefined;
+    if (range && Number.isFinite(range.startUs) && Number.isFinite(range.endUs)) {
+      const lower = this.buffer ? 0 : MIN_CHART_TIME_US;
+      const upper = this.buffer ? this.durationUs() : Number.MAX_SAFE_INTEGER;
+      const startUs = Math.max(lower, Math.min(Math.round(range.startUs), Math.round(range.endUs)));
+      const endUs = Math.min(upper, Math.max(Math.round(range.startUs), Math.round(range.endUs)));
+      if (endUs - startUs >= 10_000) nextRange = { startUs, endUs };
+    }
+    if (nextRange?.startUs === this.loopRange?.startUs && nextRange?.endUs === this.loopRange?.endUs) return;
+    const wasPlaying = this.playing;
+    const positionUs = this.currentTimeUs();
+    if (wasPlaying) this.pause();
+    this.loopRange = nextRange;
+    this.pausedAtUs = this.normalizePlaybackStart(this.clampPosition(positionUs));
+    this.hitSoundCursor.reset(this.pausedAtUs);
+    if (wasPlaying) void this.play(this.pausedAtUs);
+  }
+
   setHitSoundVolume(volume: number): void {
     this.hitSoundVolume = normalizeHitSoundVolume(volume);
     if (this.context && this.hitSoundGain) {
@@ -251,8 +280,32 @@ export class AudioTransport {
     return this.buffer ? Math.min(this.durationUs(), lowerBounded) : lowerBounded;
   }
 
+  private rawCurrentTimeUs(): number {
+    if (!this.context) return this.pausedAtUs;
+    const elapsedUs = (this.context.currentTime - this.anchorContextTime) * 1_000_000 * this.rate;
+    return this.anchorChartUs + elapsedUs;
+  }
+
+  private loopedTimeUs(rawTimeUs: number): number {
+    const loop = this.loopRange;
+    if (!loop || rawTimeUs < loop.endUs) return rawTimeUs;
+    const durationUs = loop.endUs - loop.startUs;
+    const remainder = ((rawTimeUs - loop.startUs) % durationUs + durationUs) % durationUs;
+    return loop.startUs + remainder;
+  }
+
+  private normalizePlaybackStart(timeUs: number): number {
+    const loop = this.loopRange;
+    if (!loop || timeUs < loop.endUs) return timeUs;
+    return this.loopedTimeUs(timeUs);
+  }
+
   private scheduleHitSoundWindow(): void {
     if (!this.playing || !this.context) return;
+    if (this.loopRange) {
+      this.scheduleLoopHitSoundWindow();
+      return;
+    }
     const currentUs = this.currentTimeUs();
     const horizonUs = currentUs + HIT_SOUND_LOOKAHEAD_MS * 1_000 * this.rate;
     for (const event of this.hitSoundCursor.activeAt(currentUs)) {
@@ -269,20 +322,90 @@ export class AudioTransport {
     }
   }
 
-  private scheduleHitSound(event: HitSoundEvent, when: number): void {
-    if (this.scheduledHitSoundEvents.has(event.id)) return;
+  private scheduleLoopHitSoundWindow(): void {
+    const context = this.context;
+    const loop = this.loopRange;
+    if (!context || !loop) return;
+    const rawStartUs = this.rawCurrentTimeUs();
+    const rawEndUs = rawStartUs + HIT_SOUND_LOOKAHEAD_MS * 1_000 * this.rate;
+    const loopDurationUs = loop.endUs - loop.startUs;
+    const chartStartUs = this.loopedTimeUs(rawStartUs);
+    const currentIteration = rawStartUs < loop.endUs
+      ? 0
+      : Math.max(1, Math.floor((rawStartUs - loop.startUs) / loopDurationUs));
+    for (const event of this.hitSoundEvents) {
+      if (event.endTimeUs === undefined
+        || event.timeUs >= chartStartUs
+        || event.endTimeUs <= chartStartUs) continue;
+      const activeStartUs = currentIteration === 0 || event.timeUs >= loop.startUs
+        ? event.timeUs
+        : loop.startUs;
+      const endChartUs = Math.min(event.endTimeUs, loop.endUs);
+      const endWhen = context.currentTime
+        + Math.max(1_000, endChartUs - chartStartUs) / 1_000_000 / this.rate;
+      this.scheduleHitSound(
+        event,
+        context.currentTime,
+        endWhen,
+        `${event.id}@${currentIteration}:${activeStartUs}`,
+      );
+    }
+    for (const event of this.hitSoundEvents) {
+      const scheduleOccurrence = (rawEventUs: number, iteration: number, startAtUs = event.timeUs) => {
+        if (rawEventUs < rawStartUs || rawEventUs > rawEndUs) return;
+        const when = this.anchorContextTime
+          + (rawEventUs - this.anchorChartUs) / 1_000_000 / this.rate;
+        const eventDurationUs = event.endTimeUs === undefined
+          ? undefined
+          : Math.max(1_000, Math.min(event.endTimeUs, loop.endUs) - startAtUs);
+        const endWhen = eventDurationUs === undefined
+          ? undefined
+          : when + eventDurationUs / 1_000_000 / this.rate;
+        this.scheduleHitSound(
+          event,
+          Math.max(context.currentTime, when),
+          endWhen,
+          `${event.id}@${iteration}:${startAtUs}`,
+        );
+      };
+
+      if (event.timeUs < loop.endUs) scheduleOccurrence(event.timeUs, 0);
+      if (event.timeUs >= loop.startUs && event.timeUs < loop.endUs) {
+        const firstIteration = Math.max(1, Math.ceil((rawStartUs - event.timeUs) / loopDurationUs));
+        const lastIteration = Math.floor((rawEndUs - event.timeUs) / loopDurationUs);
+        for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1) {
+          scheduleOccurrence(event.timeUs + iteration * loopDurationUs, iteration);
+        }
+      }
+      if (event.endTimeUs !== undefined && event.timeUs < loop.startUs && event.endTimeUs > loop.startUs) {
+        const firstIteration = Math.max(1, Math.ceil((rawStartUs - loop.startUs) / loopDurationUs));
+        const lastIteration = Math.floor((rawEndUs - loop.startUs) / loopDurationUs);
+        for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1) {
+          scheduleOccurrence(loop.startUs + iteration * loopDurationUs, iteration, loop.startUs);
+        }
+      }
+    }
+  }
+
+  private scheduleHitSound(
+    event: HitSoundEvent,
+    when: number,
+    explicitEndWhen?: number,
+    occurrenceId = event.id,
+  ): void {
+    if (this.scheduledHitSoundEvents.has(occurrenceId)) return;
     const context = this.getContext();
     const buffer = this.hitSoundBuffers.get(event.kind);
     if (!buffer) return;
     const startWhen = Math.max(context.currentTime, when);
-    const endWhen = event.endTimeUs === undefined
+    const endWhen = explicitEndWhen ?? (event.endTimeUs === undefined
       ? undefined
       : hitSoundContextTime(
         event.endTimeUs,
         this.anchorChartUs,
         this.anchorContextTime,
         this.rate,
-      );
+      ));
     if (endWhen !== undefined && endWhen <= startWhen) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -290,10 +413,11 @@ export class AudioTransport {
     source.connect(this.hitSoundKindGains.get(event.kind) ?? this.hitSoundGain!);
     source.onended = () => {
       this.scheduledHitSounds.delete(source);
+      this.scheduledHitSoundEvents.delete(occurrenceId);
       source.disconnect();
     };
     this.scheduledHitSounds.add(source);
-    this.scheduledHitSoundEvents.add(event.id);
+    this.scheduledHitSoundEvents.add(occurrenceId);
     source.start(startWhen);
     if (endWhen !== undefined) source.stop(Math.max(startWhen + 0.001, endWhen));
     for (const listener of this.hitSoundListeners) listener(event);
@@ -350,40 +474,29 @@ export class AudioTransport {
   }
 }
 
-function downsampleWaveformSync(buffer: AudioBuffer, bins: number): number[] {
+function createWaveformDataSync(buffer: AudioBuffer): WaveformData {
   const channels = Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
-  const blockSize = Math.max(1, Math.floor(buffer.length / bins));
-  const result: number[] = [];
-  for (let bin = 0; bin < bins; bin += 1) {
-    const start = bin * blockSize;
-    const end = Math.min(buffer.length, start + blockSize);
-    let peak = 0;
-    for (let sample = start; sample < end; sample += 1) {
-      for (const channel of channels) peak = Math.max(peak, Math.abs(channel[sample] ?? 0));
-    }
-    result.push(peak);
-  }
-  return result;
+  return buildWaveformData(channels, buffer.sampleRate);
 }
 
-async function downsampleWaveform(buffer: AudioBuffer, bins: number): Promise<number[]> {
-  if (typeof Worker === "undefined") return downsampleWaveformSync(buffer, bins);
+async function createWaveformData(buffer: AudioBuffer): Promise<WaveformData> {
+  if (typeof Worker === "undefined") return createWaveformDataSync(buffer);
   const channels = Array.from(
     { length: buffer.numberOfChannels },
     (_, index) => buffer.getChannelData(index).slice(),
   );
   const transfer = channels.map((channel) => channel.buffer);
   const worker = new Worker(new URL("../workers/waveform.worker.ts", import.meta.url), { type: "module" });
-  return new Promise<number[]>((resolve) => {
-    worker.onmessage = (event: MessageEvent<Float32Array>) => {
-      resolve(Array.from(event.data));
+  return new Promise<WaveformData>((resolve) => {
+    worker.onmessage = (event: MessageEvent<WaveformData>) => {
+      resolve(event.data);
       worker.terminate();
     };
     worker.onerror = () => {
-      resolve(downsampleWaveformSync(buffer, bins));
+      resolve(createWaveformDataSync(buffer));
       worker.terminate();
     };
-    worker.postMessage({ channels, bins }, transfer);
+    worker.postMessage({ channels, sampleRate: buffer.sampleRate }, transfer);
   });
 }
 

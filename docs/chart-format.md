@@ -69,7 +69,7 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 - `tap(timeMs,width,key)` 的第二个参数是宽度，第三个是起始轨道/按键；`hold(timeMs,key,width,lengthMs)` 的顺序不同，长度仍是毫秒。
 - `flick` 的位置和宽度使用共同分母；方向码 `16` 映射为左，`4` 映射为右，其他码保留并警告。
 - `skyarea` 必须包含第 11 个 `group_id` 参数；`shape_l` 和 `shape_r` 分别是左、右边界缓动，而不是中心和宽度缓动。`0/1/2` 分别为 linear/ease-out/ease-in。
-- 编辑器新建且没有原生 group ID 的 Field 分组，导出时会按稳定遍历顺序分配确定性的非负 group ID。
+- 编辑器新建且没有原生 group ID 的 SkyArea 分组，导出时会按稳定遍历顺序分配确定性的非负 group ID。
 
 已知、格式错误或无法表达的行不会静默丢失：原文放入 `chart.native.unknownLines`，重新导出时追加到文件末尾并报告警告。未知行并不保证游戏接受导出的文件。
 
@@ -77,7 +77,7 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 
 - 所有时间、持续时间、固定点 BPM、Track 倍率和 Rational 分子/分母均为安全整数；
 - `bpmMicro = BPM × 1,000,000`，`multiplierMicro = multiplier × 1,000,000`；
-- SKY 坐标仍以 `[0,1]` 中的 Rational 中心/宽度保存，但 Field 采样先求左、右边界，再分别使用两侧缓动，最后还原中心/宽度；
+- SKY 坐标仍以 `[0,1]` 中的 Rational 中心/宽度保存，但 SkyArea 采样先求左、右边界，再分别使用两侧缓动，最后还原中心/宽度；
 - offset 只属于编辑器扩展；轨道可见性事件通过原生 `lane(...)` 保存，manifest 中的 `laneVisibility` 仅用于旧工程兼容。
 
 ## 浏览器便携工程

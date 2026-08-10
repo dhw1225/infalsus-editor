@@ -24,9 +24,9 @@ The game directory was inspected read-only. No game files are stored in this rep
 | Hold may be re-pressed and has no release judgement          | Community corroborated                                       | Community gameplay guide                                     |
 | Hold tick interval formula and 249.99 BPM threshold          | Locally confirmed                                            | Logical note event generation IL                             |
 | Flick is region intersection plus correct-direction motion in a 50 ms history | Locally confirmed + community corroborated                   | Pointer history and judgement IL; gameplay guide             |
-| Field bounds have 0.02 horizontal tolerance                  | Locally confirmed                                            | Sky-area judgement bounds                                    |
-| Field has 300 ms safety, 2x outside drain, and 500 ms forced miss | Locally confirmed                                            | Field state transition IL                                    |
-| Field centre/width use linear, sine ease-out, and cosine ease-in | Locally confirmed                                            | Interpolation IL                                             |
+| SkyArea bounds have 0.02 horizontal tolerance                | Locally confirmed                                            | Sky-area judgement bounds                                    |
+| SkyArea has 300 ms safety, 2x outside drain, and 500 ms forced miss | Locally confirmed                                        | SkyArea state transition IL                                  |
+| SkyArea centre/width use linear, sine ease-out, and cosine ease-in | Locally confirmed                                        | Interpolation IL                                             |
 | Player chart speed ranges from 0.5 to 10.0 in 0.1 steps and defaults to 2.0 | Locally confirmed + community corroborated                   | Settings slider IL stores 50–1000 in steps of 10 with default 200; community play screen and player settings reports |
 | Full-track visual positioning uses a 3.333333334-second scale before speed multiplication | Locally confirmed                                            | `Track` positioning IL                                       |
 | Player speed and positive `track()` changes jointly scale visual chart distance | Inferred from local structure                                | Separate player setting, `TrackSpeedChange`, visual-chart-progress fields, and positioning multiplier; exact internal boundary implementation remains obfuscated |
@@ -35,7 +35,7 @@ The game directory was inspected read-only. No game files are stored in this rep
 | At 16:9 the composition is approximately: horizon 7.5% height, SKY judgement 63%, ground judgement 88%, near track width 73%, and horizon track width 14% | Locally confirmed + official-media corroborated              | Read-only scene pitch/track markers, measured against the 1600×900 official gameplay reel; screen ratios are responsive approximations |
 | The ground cross-section is four flat centre lanes between about ±0.8117 scene units plus two separately sloped side lanes; their outer edges reach about ±1.1361 and rise about 0.3275 units | Locally confirmed + official-media corroborated              | Read-only judgement meshes/transforms and official gameplay reel |
 | The visible track endpoint is finite: raised SKY and side surfaces remain separated from the ground at the far marker instead of sharing an infinite vanishing point | Locally confirmed + inferred projection composition          | Read-only track end markers and official gameplay reel; editor projection is an independent calibrated reconstruction |
-| Tap uses a luminous-edged cyan slab, Hold adds a bright longitudinal core, Flick combines a curved directional body with an angular terminal bar, and Field uses a pale fill with bright inner and purple outer edges | Locally confirmed + official-media corroborated              | Read-only material/mesh characteristics and official gameplay reel; editor visuals are original Pixi geometry and colours |
+| Tap uses a luminous-edged cyan slab, Hold adds a bright longitudinal core, Flick combines a curved directional body with an angular terminal bar, and SkyArea uses a pale fill with bright inner and purple outer edges | Locally confirmed + official-media corroborated              | Read-only material/mesh characteristics and official gameplay reel; editor visuals are original Pixi geometry and colours |
 | Flick width deforms a fixed backing mesh rather than multiplying an unbounded tail; the renderer uses short/long backing textures split at normalized width 0.49 plus separate standard mesh renderers | Locally confirmed                                            | Read-only `FlickNoteV3` field metadata and IL from the hashed local `Game.dll`; no mesh or texture was copied or unpacked |
 
 ## Sampling
@@ -46,7 +46,7 @@ For the active BPM at a note's start:
 tickMs = BPM < 249.99 ? 30000 / BPM : 60000 / BPM
 ```
 
-A Hold has a head sample, interval samples, and an exact tail sample when the final remainder is at least 2 ms. A Field segment starts at the first interval and uses the same tail rule. Connected Field segment boundaries are deduplicated by the editor preview.
+A Hold has a head sample, interval samples, and an exact tail sample when the final remainder is at least 2 ms. A SkyArea segment starts at the first interval and uses the same tail rule. Connected SkyArea segment boundaries are deduplicated by the editor preview.
 
 ## Judgement windows reserved for milestone 2
 

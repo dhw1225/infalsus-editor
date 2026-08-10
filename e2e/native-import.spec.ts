@@ -11,6 +11,21 @@ const syntheticNativeChart = [
   "track(1200,1.25)",
 ].join("\n");
 
+const richSkyAreaChart = [
+  "chart(120,4)",
+  "hold(400,2,2,1800)",
+  "tap(700,2,1)",
+  "tap(1400,3,1)",
+  "tap(2100,2,2)",
+  // Three segments in one group; adjacent endpoints intentionally do not all match.
+  "skyarea(400,12,32,8,20,32,8,0,1,700,0)",
+  "skyarea(1100,8,32,6,26,32,6,1,2,700,0)",
+  "skyarea(1800,24,32,8,10,32,10,2,1,600,0)",
+  // A straight overlay and a second curved overlay cross both ground notes and group 0.
+  "skyarea(700,16,32,12,16,32,12,0,0,1500,1)",
+  "skyarea(900,8,32,6,24,32,6,2,1,1300,2)",
+].join("\n");
+
 test("imports synthetic native text into a new difficulty project", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "导入原生谱面" }).click();
@@ -64,4 +79,41 @@ test("shows an explicit unsupported-file message for hashed sam input", async ({
   const alert = page.getByRole("alertdialog");
   await expect(alert).toBeVisible();
   await expect(alert).toContainText("sam");
+});
+
+test("renders rich SkyArea shapes over readable ground notes in the timeline", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "导入原生谱面" }).click();
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: "Rich SkyArea Preview.spc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(richSkyAreaChart, "utf8"),
+  });
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
+
+  const timeline = page.getByTestId("timeline-scrubber");
+  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
+  await expect(timeline).toHaveAttribute("data-skyarea-objects", "3");
+  await expect(timeline).toHaveAttribute("data-skyarea-segments", "5");
+  await expect(timeline).toHaveAttribute("data-ground-preview-rows", "6");
+  await timeline.screenshot({ path: "test-results/timeline-skyarea-rich-detail.png" });
+  await page.screenshot({
+    path: "test-results/timeline-skyarea-rich-1440x900.png",
+    fullPage: true,
+  });
+
+  await page.getByRole("button", { name: "下一个对象" }).click();
+  await page.getByRole("button", { name: "下一个对象" }).click();
+  await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
+  await expect(page.locator(".statusbar span").nth(1)).toContainText("SkyArea");
+  await expect(page.getByTestId("perspective-editor")).toHaveAttribute("data-visible-field-segments", "5");
+  await page.waitForTimeout(300);
+  await page.screenshot({
+    path: "test-results/timeline-skyarea-rich-selected-1440x900.png",
+    fullPage: true,
+  });
 });

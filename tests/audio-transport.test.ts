@@ -32,12 +32,18 @@ class FakeBuffer {
   }
 
   copyToChannel(): void {}
+
+  getChannelData(): Float32Array {
+    return new Float32Array(this.length);
+  }
 }
 
 class FakeSource extends FakeNode {
   buffer: FakeBuffer | null = null;
   playbackRate = new FakeAudioParam(1);
   loop = false;
+  loopStart = 0;
+  loopEnd = 0;
   onended: (() => void) | null = null;
   starts: Array<{ when: number; offset?: number }> = [];
   stops: number[] = [];
@@ -66,6 +72,10 @@ class FakeAudioContext {
   }
 
   async resume(): Promise<void> {}
+
+  async decodeAudioData(): Promise<FakeBuffer> {
+    return new FakeBuffer(48_000, 48_000);
+  }
 
   createGain(): FakeNode & { gain: FakeAudioParam } {
     const gain = Object.assign(new FakeNode(), { gain: new FakeAudioParam() });
@@ -226,5 +236,72 @@ describe("AudioTransport hit-sound scheduling", () => {
     expect(resumedSource.loop).toBe(true);
     expect(resumedSource.starts[0].when).toBe(0);
     expect(resumedSource.stops[0]).toBeCloseTo(0.25);
+  });
+
+  it("wraps the Web Audio clock and configures native music looping", async () => {
+    const transport = createTransport();
+    await transport.load({
+      name: "loop.wav",
+      arrayBuffer: async () => new ArrayBuffer(32),
+    } as File);
+    transport.setLoopRange({ startUs: 100_000, endUs: 300_000 });
+    await transport.play(100_000);
+    const context = FakeAudioContext.instances[0];
+    const music = context.sources[0];
+    expect(music.loop).toBe(true);
+    expect(music.loopStart).toBeCloseTo(0.1);
+    expect(music.loopEnd).toBeCloseTo(0.3);
+    context.currentTime = 0.25;
+    expect(transport.currentTimeUs()).toBe(150_000);
+  });
+
+  it("repeats hit-sound occurrences across a loop boundary", async () => {
+    const transport = createTransport();
+    const scheduled: string[] = [];
+    transport.onHitSoundScheduled((event) => scheduled.push(event.id));
+    transport.setHitSoundEvents([{ id: "loop-hit", timeUs: 150_000, kind: "floor", noteId: "loop-hit" }]);
+    transport.setLoopRange({ startUs: 100_000, endUs: 200_000 });
+    await transport.play(100_000);
+    expect(scheduled).toEqual(["loop-hit"]);
+    const context = FakeAudioContext.instances[0];
+    context.currentTime = 0.09;
+    vi.advanceTimersByTime(25);
+    expect(scheduled).toEqual(["loop-hit", "loop-hit"]);
+  });
+
+  it("enters a silent loop from before its start and normalizes starts beyond its tail at playback rate", async () => {
+    const transport = createTransport();
+    transport.setLoopRange({ startUs: 100_000, endUs: 300_000 });
+    transport.setPlaybackRate(2);
+    await transport.play(0);
+    const context = FakeAudioContext.instances[0];
+    context.currentTime = 0.1;
+    expect(transport.currentTimeUs()).toBe(200_000);
+    context.currentTime = 0.2;
+    expect(transport.currentTimeUs()).toBe(200_000);
+
+    transport.pause();
+    await transport.play(550_000);
+    expect(transport.currentTimeUs()).toBe(150_000);
+  });
+
+  it("does not duplicate an already-scheduled persistent sound after the loop wraps", async () => {
+    const transport = createTransport();
+    const scheduled: string[] = [];
+    transport.onHitSoundScheduled((event) => scheduled.push(event.id));
+    transport.setHitSoundEvents([{
+      id: "crossing-field",
+      timeUs: 50_000,
+      endTimeUs: 150_000,
+      kind: "field",
+      noteId: "crossing-field",
+    }]);
+    transport.setLoopRange({ startUs: 100_000, endUs: 200_000 });
+    await transport.play(100_000);
+    expect(scheduled).toEqual(["crossing-field", "crossing-field"]);
+    const context = FakeAudioContext.instances[0];
+    context.currentTime = 0.11;
+    vi.advanceTimersByTime(25);
+    expect(scheduled).toEqual(["crossing-field", "crossing-field", "crossing-field"]);
   });
 });

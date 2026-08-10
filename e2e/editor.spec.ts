@@ -30,6 +30,21 @@ function silentWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
   return buffer;
 }
 
+function pulsedWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
+  const buffer = silentWav(durationSeconds, sampleRate);
+  for (const centerSeconds of [0.25, 0.75]) {
+    const center = Math.round(centerSeconds * sampleRate);
+    for (let offset = -40; offset <= 40; offset += 1) {
+      const sample = center + offset;
+      if (sample < 0 || sample >= Math.round(durationSeconds * sampleRate)) continue;
+      const envelope = 1 - Math.abs(offset) / 41;
+      const value = Math.round(Math.sin(offset * 0.7) * envelope * 28_000);
+      buffer.writeInt16LE(value, 44 + sample * 2);
+    }
+  }
+  return buffer;
+}
+
 const TAURI_CSP = "default-src 'self' customprotocol: asset:; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'";
 
 async function installTauriCsp(page: Page): Promise<void> {
@@ -91,7 +106,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
     ["Hold", width * 0.7, groundJudgeY * 0.58],
     ["左 Flick", width * 0.32, skyJudgeY * 0.72],
     ["右 Flick", width * 0.68, skyJudgeY * 0.57],
-    ["Field", width * 0.5, skyJudgeY * 0.38],
+    ["SkyArea", width * 0.5, skyJudgeY * 0.38],
   ] as const;
   for (const [index, [tool, x, y]] of placements.entries()) {
     await page.getByText(tool, { exact: true }).click();
@@ -106,7 +121,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
       await beats.press("Tab");
       await expect(milliseconds).toHaveValue("1000");
     }
-    if (tool === "Field") {
+    if (tool === "SkyArea") {
       await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input"))
         .toHaveValue("1");
       await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "持续时间 (ms)" }).locator("input"))
@@ -114,7 +129,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
     }
   }
 
-  await expect(page.getByText("FIELD", { exact: true })).toBeVisible();
+  await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
   await page.getByTitle("从当前末端连续追加").click();
   await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
   const durationBeats = page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input");
@@ -429,7 +444,7 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
 
   const fieldStart = skyPoint(layout, 0.5, 0.3);
   const fieldBody = skyPoint(layout, 0.5, 0.4);
-  await page.getByText("Field", { exact: true }).click();
+  await page.getByText("SkyArea", { exact: true }).click();
   await viewport.click({ position: fieldStart });
   await expect(viewport).toHaveAttribute("data-active-width-handles", "4");
   const fieldStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
@@ -448,7 +463,7 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await expect(fieldCount).toBeVisible();
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: movedField });
-  await expect(page.getByText("FIELD", { exact: true })).toBeVisible();
+  await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
   await viewport.click({ position: movedField, button: "right" });
   await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
   await expect(page.getByText("FLICK", { exact: true })).toBeVisible();
@@ -698,6 +713,7 @@ test("shows safe multi-selection Inspector fields with explicit Apply", async ({
 });
 
 test("advances chart visuals with both silent-clock and synthetic-audio preview", async ({ page }) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
   const hitSoundRequests: string[] = [];
   await page.route("**/key-sounds/**", (route) => {
     hitSoundRequests.push(route.request().url());
@@ -723,7 +739,10 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   const volume = page.getByLabel("按键音量");
   await expect(volume).toHaveValue("0.7");
-  await expect(page.getByTestId("timeline-scrubber")).toHaveCount(0);
+  const timeline = page.getByTestId("timeline-scrubber");
+  await expect(timeline).toBeVisible();
+  await expect(timeline).toHaveAttribute("data-waveform-levels", "0");
+  await expect(timeline.getByText(/导入音频后显示波形/)).toBeVisible();
   await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
   const viewport = page.getByTestId("perspective-editor");
   const box = await viewport.boundingBox();
@@ -732,6 +751,32 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.25) });
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+  const tapTimelineId = await timeline.getAttribute("data-selected-ids");
+  await page.getByText("BPM", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.55) });
+  const tempoTimelineId = await timeline.getAttribute("data-selected-ids");
+  expect(tempoTimelineId).not.toBe(tapTimelineId);
+  await timeline.getByRole("button", { name: "上一个对象" }).click();
+  await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
+  await timeline.getByRole("button", { name: "上一个对象" }).click();
+  await expect(timeline).toHaveAttribute("data-selected-ids", tempoTimelineId ?? "");
+  await timeline.getByRole("button", { name: "下一个对象" }).click();
+  await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
+  await page.locator(".time-field input").fill("0");
+  await page.getByText("右 Flick", { exact: true }).click();
+  await viewport.click({ position: skyPoint(layout, 2.5 / 6, 0.25) });
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "2");
+  await page.screenshot({ path: "test-results/timeline-ground-sky-overlap-1440x900.png", fullPage: true });
+  await timeline.getByRole("button", { name: "上一个对象" }).click();
+  await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
+  await page.screenshot({ path: "test-results/timeline-ground-sky-overlap-sky-transparent-1440x900.png", fullPage: true });
+  await timeline.getByRole("button", { name: "下一个对象" }).click();
+  await page.keyboard.press("Delete");
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+  await timeline.getByRole("button", { name: "下一个对象" }).click();
+  await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
+  await page.locator(".time-field input").fill("0");
+  await page.screenshot({ path: "test-results/timeline-no-audio-1440x900.png", fullPage: true });
   const clock = page.locator(".time-field input");
   await expect(clock).toHaveValue("0.000");
   await expect(page.locator(".time-field span")).toHaveText("s");
@@ -756,17 +801,24 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
     name: "preview.wav",
     mimeType: "audio/wav",
-    buffer: silentWav(),
+    buffer: pulsedWav(),
   });
   await expect(page.getByRole("button", { name: /preview\.wav/ })).toBeVisible();
-  const timeline = page.getByTestId("timeline-scrubber");
-  const timelineInput = timeline.locator('input[type="range"]');
   await expect(timeline).toBeVisible();
-  await expect(timeline.getByText("0 ms", { exact: true })).toBeVisible();
-  await expect(timeline.getByText("1000 ms", { exact: true })).toBeVisible();
-  await expect(timelineInput).toHaveAttribute("min", "0");
-  await expect(timelineInput).toHaveAttribute("max", "1000000");
-  await expect(timelineInput).toHaveValue("0");
+  await expect.poll(async () => Number(await timeline.getAttribute("data-waveform-levels"))).toBeGreaterThan(1);
+  await expect(timeline).toHaveAttribute("data-marker-mode", "detail");
+  const timelineSurface = timeline.locator(".timeline-surface");
+  const markerSurfaceBox = await timelineSurface.boundingBox();
+  expect(markerSurfaceBox).not.toBeNull();
+  const selectedBeforeMarkerClick = await timeline.getAttribute("data-selected-ids");
+  const selectedTimeUs = Number(await page.getByLabel("时间 (ms)").inputValue()) * 1_000;
+  const markerViewStartUs = Number(await timeline.getAttribute("data-view-start-us"));
+  const markerViewEndUs = Number(await timeline.getAttribute("data-view-end-us"));
+  const markerX = (selectedTimeUs - markerViewStartUs) / (markerViewEndUs - markerViewStartUs)
+    * markerSurfaceBox!.width;
+  await timelineSurface.click({ position: { x: markerX, y: 74 } });
+  await expect(timeline).toHaveAttribute("data-selected-ids", selectedBeforeMarkerClick ?? "");
+  expect(Math.abs(Number(await clock.inputValue()) * 1_000_000 - selectedTimeUs)).toBeLessThan(1_000);
   await volume.fill("1");
   await expect(volume).toHaveValue("1");
   await clock.fill("0");
@@ -780,27 +832,76 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   ).hitSoundStarts)).toBe(withoutAudioCount + 1);
   await page.locator(".play-button").click();
   await clock.fill("2");
-  await expect(timelineInput).toHaveValue("1000000");
   await clock.fill("-2");
-  await expect(timelineInput).toHaveValue("0");
   await clock.fill("0");
   await viewport.hover();
   for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, -100);
-  await expect(timelineInput).toHaveValue("1000000");
   await clock.fill("0.2");
   await page.locator(".play-button").click();
   await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0.05);
-  const timelineBox = await timelineInput.boundingBox();
+  const timelineBox = await timelineSurface.boundingBox();
   expect(timelineBox).not.toBeNull();
+  const transientTimeUs = 750_000;
+  const scrubViewStartUs = Number(await timeline.getAttribute("data-view-start-us"));
+  const scrubViewEndUs = Number(await timeline.getAttribute("data-view-end-us"));
+  const transientX = (transientTimeUs - scrubViewStartUs) / (scrubViewEndUs - scrubViewStartUs)
+    * timelineBox!.width;
   await page.mouse.click(
-    (timelineBox?.x ?? 0) + (timelineBox?.width ?? 0) * 0.75,
-    (timelineBox?.y ?? 0) + (timelineBox?.height ?? 0) / 2,
+    timelineBox!.x + transientX,
+    timelineBox!.y + 27,
   );
   const scrubbedTime = Number(await clock.inputValue());
-  expect(scrubbedTime).toBeGreaterThan(0.6);
+  expect(Math.abs(scrubbedTime - 0.75)).toBeLessThan(0.01);
   await page.waitForTimeout(150);
   expect(Math.abs(Number(await clock.inputValue()) - scrubbedTime)).toBeLessThan(0.02);
   await expect(page.locator(".play-button")).toHaveText("▶");
+
+  const viewStartBeforePan = Number(await timeline.getAttribute("data-view-start-us"));
+  await timelineSurface.hover({ position: { x: timelineBox!.width / 2, y: 40 } });
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(
+    timelineBox!.x + timelineBox!.width / 2 - 80,
+    timelineBox!.y + 40,
+    { steps: 4 },
+  );
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  await expect.poll(async () => Number(await timeline.getAttribute("data-view-start-us")))
+    .toBeGreaterThan(viewStartBeforePan);
+  await expect(page.locator(".play-button")).toHaveText("▶");
+
+  const initialSpan = Number(await timeline.getAttribute("data-view-end-us"))
+    - Number(await timeline.getAttribute("data-view-start-us"));
+  await timeline.getByRole("button", { name: "放大时间轴" }).click();
+  await expect.poll(async () => (
+    Number(await timeline.getAttribute("data-view-end-us"))
+      - Number(await timeline.getAttribute("data-view-start-us"))
+  )).toBeLessThan(initialSpan);
+  await timeline.getByRole("button", { name: "当前时间居中" }).click();
+  await timeline.getByRole("button", { name: "将当前时间设为第 1 拍" }).click();
+  await expect.poll(async () => Math.abs(
+    Number(await timeline.getAttribute("data-beat-zero-us")) - scrubbedTime * 1_000_000,
+  )).toBeLessThan(1_000);
+
+  await clock.fill("0.2");
+  await timeline.getByRole("button", { name: "循环播放" }).click();
+  await expect(timeline).toHaveAttribute("data-loop-enabled", "true");
+  await page.locator(".play-button").click();
+  await page.waitForTimeout(1_050);
+  expect(Number(await clock.inputValue())).toBeLessThan(0.7);
+  await page.locator(".play-button").click();
+
+  await timeline.getByRole("button", { name: "折叠时间轴" }).click();
+  await expect(timeline).toHaveAttribute("data-collapsed", "true");
+  await expect(page.locator(".editor-center")).toHaveClass(/timeline-collapsed/);
+  await timeline.getByRole("button", { name: "展开时间轴" }).click();
+  await page.screenshot({ path: "test-results/waveform-timeline-expanded-1440x900.png", fullPage: true });
+  await page.setViewportSize({ width: 960, height: 640 });
+  await expect(timeline.locator(".timeline-controls button span").first()).toBeHidden();
+  await page.screenshot({ path: "test-results/waveform-timeline-compact-960x640.png", fullPage: true });
+  await timeline.getByRole("button", { name: "折叠时间轴" }).click();
+  await page.screenshot({ path: "test-results/waveform-timeline-collapsed-960x640.png", fullPage: true });
 });
 
 test("persists the device hit-sound volume and supports immediate mute", async ({ page }) => {

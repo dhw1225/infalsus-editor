@@ -317,7 +317,7 @@ function NoteInspector({ note, chart }: { note: NoteV1; chart: ChartV1 }) {
   return (
     <>
       <div className="inspector-title">
-        <span className={`note-chip ${note.type}`}>{note.type.toUpperCase()}</span>
+        <span className={`note-chip ${note.type}`}>{note.type === "field" ? "SKYAREA" : note.type.toUpperCase()}</span>
         <code>{note.id.slice(0, 8)}</code>
       </div>
       {note.type !== "field" && (
@@ -409,7 +409,7 @@ function FieldSegmentInspector({
           <button type="button" onClick={removeSegment} disabled={note.segments.length <= 1} title="删除当前分段">－</button>
         </span>
       </div>
-      <div className="segment-tabs" aria-label="Field 分段">
+      <div className="segment-tabs" aria-label="SkyArea 分段">
         {note.segments.map((item, index) => (
           <button
             type="button"
@@ -665,7 +665,7 @@ function MultiSelectionInspector({
           </label>
         </>
       )}
-      <p className="multi-selection-note">Field 几何和控制事件参数暂不支持批量修改。</p>
+      <p className="multi-selection-note">SkyArea 几何和控制事件参数暂不支持批量修改。</p>
     </div>
   );
 }

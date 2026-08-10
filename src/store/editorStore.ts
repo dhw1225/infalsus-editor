@@ -24,12 +24,15 @@ import {
   noteSkyBounds,
   normalizePlaybackRate,
   normalizeTrackSpeed,
+  adjacentTimelineObject,
   objectIdsInTimeRange,
   rationalFromFloat,
   rationalToNumber,
   resizeSkyPoint,
   selectionHorizontalMode,
   translatedSkyCenter,
+  timelineObjects,
+  timelineObjectLabel,
   TimingMap,
 } from "../core";
 import type {
@@ -37,9 +40,12 @@ import type {
   ControlEvent,
   Difficulty,
   FlickDirection,
+  LoopRange,
   NoteV1,
   ProjectBundleV1,
   Rational,
+  TimelineObject,
+  TimelineView,
   Tool,
 } from "../core";
 
@@ -94,6 +100,10 @@ interface EditorState {
   snapSubdivision: number;
   snapEnabled: boolean;
   showGrid: boolean;
+  timelineView?: TimelineView;
+  timelineCollapsed: boolean;
+  loopRange?: LoopRange;
+  loopEnabled: boolean;
   currentTimeUs: number;
   playbackRate: number;
   trackSpeed: number;
@@ -130,6 +140,12 @@ interface EditorState {
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
   setShowGrid: (showGrid: boolean) => void;
+  setTimelineView: (view?: TimelineView) => void;
+  setTimelineCollapsed: (collapsed: boolean) => void;
+  setLoopRange: (range?: LoopRange) => void;
+  setLoopEnabled: (enabled: boolean) => void;
+  alignBeatZeroToCurrentTime: () => boolean;
+  navigateTimelineObject: (direction: -1 | 1) => TimelineObject | undefined;
   setCurrentTimeUs: (timeUs: number) => void;
   setPlaybackRate: (rate: number) => void;
   setTrackSpeed: (speed: number) => void;
@@ -317,6 +333,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   snapSubdivision: 4,
   snapEnabled: true,
   showGrid: true,
+  timelineView: undefined,
+  timelineCollapsed: false,
+  loopRange: undefined,
+  loopEnabled: false,
   currentTimeUs: 0,
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
@@ -399,6 +419,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangePhase: "start",
     activeFieldSegmentId: undefined,
     noteEditGesture: undefined,
+    timelineView: undefined,
+    timelineCollapsed: false,
+    loopRange: undefined,
+    loopEnabled: false,
     currentTimeUs: 0,
     playing: false,
     past: [],
@@ -417,6 +441,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangePhase: "start",
     activeFieldSegmentId: undefined,
     noteEditGesture: undefined,
+    timelineView: undefined,
+    timelineCollapsed: false,
+    loopRange: undefined,
+    loopEnabled: false,
     currentTimeUs: 0,
     playing: false,
     past: [],
@@ -491,6 +519,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     timeRangePhase: "start",
     activeFieldSegmentId: undefined,
     noteEditGesture: undefined,
+    timelineView: undefined,
+    timelineCollapsed: false,
+    loopRange: undefined,
+    loopEnabled: false,
     currentTimeUs: 0,
     playing: false,
     past: [],
@@ -753,6 +785,64 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setShowGrid: (showGrid) => set({ showGrid }),
+  setTimelineView: (timelineView) => set((state) => {
+    if (timelineView === undefined) return { timelineView: undefined };
+    if (!Number.isFinite(timelineView.startUs) || !Number.isFinite(timelineView.endUs)
+      || timelineView.endUs <= timelineView.startUs) return state;
+    return {
+      timelineView: {
+        startUs: Math.round(timelineView.startUs),
+        endUs: Math.round(timelineView.endUs),
+      },
+    };
+  }),
+  setTimelineCollapsed: (timelineCollapsed) => set({ timelineCollapsed }),
+  setLoopRange: (loopRange) => set((state) => {
+    if (loopRange === undefined) return { loopRange: undefined, loopEnabled: false };
+    if (!Number.isFinite(loopRange.startUs) || !Number.isFinite(loopRange.endUs)
+      || loopRange.endUs - loopRange.startUs < 10_000) return state;
+    return {
+      loopRange: {
+        startUs: Math.round(loopRange.startUs),
+        endUs: Math.round(loopRange.endUs),
+      },
+    };
+  }),
+  setLoopEnabled: (loopEnabled) => set((state) => (
+    loopEnabled && !state.loopRange ? state : { loopEnabled }
+  )),
+  alignBeatZeroToCurrentTime: () => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || state.playing) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const offsetUs = Math.round(state.currentTimeUs);
+    if (chart.baseTiming.offsetUs === offsetUs) return false;
+    state.execute("将第 1 拍对齐当前时间", (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (target) target.baseTiming.offsetUs = offsetUs;
+    });
+    return true;
+  },
+  navigateTimelineObject: (direction) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty) return undefined;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return undefined;
+    const target = adjacentTimelineObject(
+      timelineObjects(chart),
+      state.currentTimeUs,
+      state.selectedIds,
+      direction,
+    );
+    if (!target) return undefined;
+    set({
+      selectedIds: [target.id],
+      activeFieldSegmentId: undefined,
+      statusMessage: `${direction < 0 ? "上一个" : "下一个"}对象：${timelineObjectLabel(target.kind)}`,
+    });
+    return target;
+  },
   setCurrentTimeUs: (currentTimeUs) => set({ currentTimeUs: Math.max(-5_000_000, Math.round(currentTimeUs)) }),
   setPlaybackRate: (playbackRate) => set((state) => {
     const normalized = normalizePlaybackRate(playbackRate);
@@ -887,7 +977,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!last) return undefined;
     const durationUs = new TimingMap(chart).durationUsForBeats(last.endUs, 1);
     const segmentId = createId();
-    state.execute("追加 Field 分段", (draft) => {
+    state.execute("追加 SkyArea 分段", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (target?.type !== "field") return;
       const previous = target.segments.at(-1);
@@ -915,7 +1005,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeFieldSegment: (noteId, segmentId) => {
     const state = get();
     if (!state.activeDifficulty) return;
-    state.execute("删除 Field 分段", (draft) => {
+    state.execute("删除 SkyArea 分段", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (target?.type !== "field" || target.segments.length <= 1) return;
       const index = target.segments.findIndex((segment) => segment.id === segmentId);
@@ -933,7 +1023,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   moveFieldStart: (noteId, startUs) => {
     const state = get();
     if (!state.activeDifficulty) return;
-    state.execute("修改 Field 起点", (draft) => {
+    state.execute("修改 SkyArea 起点", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (target?.type !== "field" || !target.segments[0]) return;
       const deltaUs = Math.round(startUs) - target.segments[0].startUs;
@@ -947,7 +1037,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setFieldSegmentDuration: (noteId, segmentId, durationUs) => {
     const state = get();
     if (!state.activeDifficulty) return;
-    state.execute("修改 Field 分段时长", (draft) => {
+    state.execute("修改 SkyArea 分段时长", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (target?.type !== "field") return;
       const index = target.segments.findIndex((segment) => segment.id === segmentId);

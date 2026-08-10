@@ -12,6 +12,7 @@ import {
   type Difficulty,
 } from "./core";
 import { audioTransport } from "./audio/AudioTransport";
+import { EMPTY_WAVEFORM, type WaveformData } from "./audio/waveform";
 import { Inspector } from "./components/Inspector";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
@@ -46,7 +47,7 @@ import { activeChart, useEditorStore } from "./store/editorStore";
 interface AudioUiState {
   name?: string;
   durationUs: number;
-  waveform: number[];
+  waveform: WaveformData;
   sourcePath?: string;
   allowOverwrite?: boolean;
   missing?: boolean;
@@ -62,7 +63,7 @@ interface JacketUiState {
 export default function App() {
   const store = useEditorStore();
   const chart = activeChart(store);
-  const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: [] });
+  const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: EMPTY_WAVEFORM });
   const [jacket, setJacket] = useState<JacketUiState>({});
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
   const [requireFolderName, setRequireFolderName] = useState(false);
@@ -86,6 +87,7 @@ export default function App() {
   const loadAudio = useCallback(async (file: File, sourcePath?: string) => {
     const result = await audioTransport.load(file);
     setAudio({ ...result, sourcePath });
+    store.setLoopRange(undefined);
     store.setPlaying(false);
     store.setCurrentTimeUs(0);
     return result;
@@ -164,7 +166,7 @@ export default function App() {
       const result = await openDesktopProject();
       if (result) {
         audioTransport.unload();
-        setAudio({ durationUs: 0, waveform: [] });
+        setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM });
         setJacket({});
         store.loadProject(result.bundle, result.path);
         const messages = [...result.warnings];
@@ -174,7 +176,7 @@ export default function App() {
             const asset = await readDesktopProjectAudio(result.path, audioPath);
             if (asset) await loadAudio(asset.file, asset.sourcePath);
           } catch {
-            setAudio({ name: audioPath, durationUs: 0, waveform: [], missing: true });
+            setAudio({ name: audioPath, durationUs: 0, waveform: EMPTY_WAVEFORM, missing: true });
             messages.push(`找不到或无法读取音频 ${audioPath}，请重新选择`);
           }
         }
@@ -338,7 +340,7 @@ export default function App() {
       const parsed = await parsePortableProjectWithWarnings(file);
       const portableAudio = parsed.bundle.manifest.assets.audio;
       const portableJacket = parsed.bundle.manifest.assets.jacket;
-      setAudio({ name: portableAudio, durationUs: 0, waveform: [], missing: Boolean(portableAudio) });
+      setAudio({ name: portableAudio, durationUs: 0, waveform: EMPTY_WAVEFORM, missing: Boolean(portableAudio) });
       setJacket({ name: portableJacket, missing: Boolean(portableJacket) });
       store.loadProject(parsed.bundle);
       const missing = [portableAudio && "音频", portableJacket && "曲绘"].filter(Boolean);
@@ -357,7 +359,7 @@ export default function App() {
   useEffect(() => {
     if (store.bundle?.manifest.assets.audio) return;
     audioTransport.unload();
-    setAudio({ durationUs: 0, waveform: [] });
+    setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM });
   }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio]);
 
   useEffect(() => {
@@ -376,6 +378,10 @@ export default function App() {
   useEffect(() => {
     audioTransport.setHitSoundEvents(chart ? chartHitSoundEvents(chart) : []);
   }, [chart]);
+
+  useEffect(() => {
+    audioTransport.setLoopRange(store.loopEnabled ? store.loopRange : undefined);
+  }, [store.loopEnabled, store.loopRange]);
 
   useEffect(() => audioTransport.onEnded(() => {
     useEditorStore.getState().setPlaying(false);
@@ -440,7 +446,7 @@ export default function App() {
         store.deleteSelected();
       } else if (!editingText && event.code === "Space") {
         event.preventDefault();
-        togglePlayback();
+        if (!document.querySelector(".timeline-surface:hover")) togglePlayback();
       } else if (!editingText) {
         const shortcuts = ["tap", "hold", "flick-left", "flick-right", "field", "tempo", "scroll", "lane"] as const;
         const index = Number(event.key) - 1;
@@ -508,7 +514,7 @@ export default function App() {
         store.createProject(difficulty, level, projectName);
       }
       audioTransport.unload();
-      setAudio({ durationUs: 0, waveform: [] });
+      setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM });
       setJacket({});
       setNativeImport(undefined);
       setRequireFolderName(false);
@@ -578,15 +584,16 @@ export default function App() {
         />
         <main className="workspace">
           <ToolPalette />
-          <section className={`editor-center ${audio.durationUs > 0 ? "with-timeline" : ""}`}>
-            {audio.durationUs > 0 && (
-              <TimelineScrubber
-                currentTimeUs={store.currentTimeUs}
-                durationUs={audio.durationUs}
-                onScrubStart={pauseForTimelineScrub}
-                onSeek={seekTo}
-              />
-            )}
+          <section className={`editor-center with-timeline ${store.timelineCollapsed ? "timeline-collapsed" : "timeline-expanded"}`}>
+            <TimelineScrubber
+              chart={chart}
+              waveform={audio.waveform}
+              currentTimeUs={store.currentTimeUs}
+              durationUs={audio.durationUs}
+              playing={store.playing}
+              onScrubStart={pauseForTimelineScrub}
+              onSeek={seekTo}
+            />
             <PerspectiveEditor chart={chart} onSelectionIntent={pauseForTimelineScrub} />
             <footer className="statusbar">
               <span className="status-dot" />

@@ -3,6 +3,7 @@ export * from "./rational";
 export * from "./schema";
 export * from "./migrations";
 export * from "./timeIndex";
+export * from "./timeline";
 export * from "./defaults";
 export * from "./timing";
 export * from "./sampling";

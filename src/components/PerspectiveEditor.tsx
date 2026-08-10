@@ -1115,7 +1115,7 @@ export function PerspectiveEditor({
             note.id,
             "field",
             layers.field,
-            "FIELD",
+            "SKYAREA",
           );
           line(node.glow, leftPoints).stroke({ color: THEME.fieldGlow, alpha: 0.34 * pulse, width: 11 });
           line(node.glow, rightPoints).stroke({ color: THEME.fieldGlow, alpha: 0.34 * pulse, width: 11 });
@@ -1137,7 +1137,7 @@ export function PerspectiveEditor({
             drawFieldEndpoint(node.detail, leftPoints.at(-1)!, rightPoints.at(-1)!);
           }
           node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
-          bindNoteInteraction(node, note, "FIELD", segment.id);
+          bindNoteInteraction(node, note, "SKYAREA", segment.id);
           decorateSelection(node, polygon);
         }
         if (selected.size === 1 && selected.has(note.id)) {
