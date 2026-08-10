@@ -1,13 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import "pixi.js/unsafe-eval";
 import {
-  Application,
   Container,
   FederatedPointerEvent,
-  FillGradient,
   Graphics,
   Rectangle,
-  Text,
 } from "pixi.js";
 import {
   createPerspectiveLayout,
@@ -29,7 +25,6 @@ import {
   rationalToNumber,
   rectangleIntersectsPolygon,
   selectionHorizontalMode,
-  skyJudgementPoint,
   skyPoint,
   skyPositionAtScreen,
   snapSubdivisionLabel,
@@ -43,69 +38,25 @@ import {
   type SkyAreaSegment,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
-
-const THEME = {
-  background: 0x050912,
-  floorNear: 0x0b2536,
-  floorFar: 0x07111e,
-  floorInset: 0x102f42,
-  lane: 0x56c7ee,
-  laneDim: 0x28627d,
-  leftSideNear: 0x3c326d,
-  leftSideFar: 0x17152e,
-  leftEdge: 0xc4a5ff,
-  rightSideNear: 0x5a1f38,
-  rightSideFar: 0x21101e,
-  rightEdge: 0xff7f9d,
-  skyNear: 0x3f4d99,
-  skyFar: 0x17152e,
-  skyEdge: 0xb58aff,
-  subdivision: 0x376079,
-  beat: 0x6da3b9,
-  measure: 0xc4eaff,
-  tapBody: 0x76cfe9,
-  tapCore: 0xdaf8ff,
-  hold: 0x45c9f1,
-  holdCore: 0xf4ffff,
-  flickLeft: 0xb884ff,
-  flickRight: 0x73efb4,
-  skyArea: 0xc3acff,
-  skyAreaEdge: 0xf8efff,
-  skyAreaGlow: 0x7247e1,
-  tempo: 0xff668e,
-  scroll: 0xffa55e,
-  laneEvent: 0x84e0ff,
-  surfaceGround: 0x2b9dcc,
-  surfaceGroundEdge: 0x73dfff,
-  surfaceSky: 0x8874df,
-  surfaceSkyEdge: 0xd1c4ff,
-  selected: 0xffffff,
-  hovered: 0x91efff,
-} as const;
-
-interface EditorLayers {
-  track: Container;
-  surfaceHighlight: Container;
-  grid: Container;
-  bodies: Container;
-  skyArea: Container;
-  notes: Container;
-  events: Container;
-  edit: Container;
-  overlay: Container;
-}
-
-interface VisualNode {
-  key: string;
-  objectId: string;
-  kind: string;
-  container: Container;
-  glow: Graphics;
-  body: Graphics;
-  detail: Graphics;
-  interaction: Graphics;
-  edit: Graphics;
-}
+import { PERSPECTIVE_THEME as THEME } from "./perspective/perspectiveTheme";
+import {
+  addEventLabel,
+  addText,
+  clearLayer,
+  flatten,
+  groundRibbon,
+  inView,
+  line,
+  type VisualNode,
+} from "./perspective/pixiScene";
+import {
+  renderJudgementLines,
+  renderLaneOffShadows,
+  renderStaticTrack,
+  renderSurfaceHighlights,
+  renderTimingGrid,
+} from "./perspective/staticTrackRenderer";
+import { usePerspectivePixi } from "./perspective/usePerspectivePixi";
 
 interface ObjectPointerEdit {
   kind: "move";
@@ -163,98 +114,6 @@ interface KeyboardEdit {
   visualTiming: VisualTimingMap;
 }
 
-function clearLayer(layer: Container): void {
-  layer.removeChildren().forEach((child) => child.destroy({ children: true }));
-}
-
-function flatten(points: PerspectivePoint[]): number[] {
-  return points.flatMap((point) => [point.x, point.y]);
-}
-
-function addText(
-  layer: Container,
-  text: string,
-  x: number,
-  y: number,
-  size = 10,
-  color = 0x8e9bb5,
-): void {
-  const label = new Text({
-    text,
-    style: {
-      fill: color,
-      fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
-      fontSize: size,
-      fontWeight: "600",
-    },
-  });
-  label.position.set(x, y);
-  layer.addChild(label);
-}
-
-function addEventLabel(
-  layer: Container,
-  text: string,
-  x: number,
-  timeY: number,
-  color: number,
-): void {
-  const label = new Text({
-    text,
-    style: {
-      fill: color,
-      fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
-      fontSize: 8,
-      fontWeight: "700",
-      stroke: { color: THEME.background, width: 3 },
-    },
-  });
-  const placeAbove = timeY >= 22;
-  label.anchor.set(0.5, placeAbove ? 1 : 0);
-  label.position.set(x, timeY + (placeAbove ? -10 : 10));
-  label.eventMode = "none";
-  layer.addChild(label);
-}
-
-function inView(depth: number): boolean {
-  return depth >= 0 && depth <= 1;
-}
-
-function groundRibbon(
-  layout: ReturnType<typeof createPerspectiveLayout>,
-  laneStart: number,
-  laneSpan: number,
-  nearDepth: number,
-  farDepth: number,
-): PerspectivePoint[] {
-  return [
-    ...groundSpanPoints(layout, laneStart, laneSpan, nearDepth),
-    ...groundSpanPoints(layout, laneStart, laneSpan, farDepth).reverse(),
-  ];
-}
-
-function line(graphic: Graphics, points: PerspectivePoint[]): Graphics {
-  if (points.length === 0) return graphic;
-  graphic.moveTo(points[0].x, points[0].y);
-  for (let index = 1; index < points.length; index += 1) {
-    graphic.lineTo(points[index].x, points[index].y);
-  }
-  return graphic;
-}
-
-function makeGradient(start: number, end: number): FillGradient {
-  return new FillGradient({
-    type: "linear",
-    start: { x: 0, y: 1 },
-    end: { x: 0, y: 0 },
-    colorStops: [
-      { offset: 0, color: start },
-      { offset: 1, color: end },
-    ],
-    textureSpace: "local",
-  });
-}
-
 export function PerspectiveEditor({
   chart,
   onSelectionIntent,
@@ -262,20 +121,22 @@ export function PerspectiveEditor({
   chart: ChartV1;
   onSelectionIntent: () => void;
 }) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const appRef = useRef<Application | null>(null);
-  const layersRef = useRef<EditorLayers | null>(null);
-  const visualsRef = useRef(new Map<string, VisualNode>());
-  const gradientsRef = useRef<FillGradient[]>([]);
+  const {
+    appRef,
+    gradientsRef,
+    hostRef,
+    layersRef,
+    rendererError,
+    rendererKind,
+    rendererReady,
+    sizeVersion,
+    visualsRef,
+  } = usePerspectivePixi();
   const scrubRef = useRef<{ startY: number; startTimeUs: number } | null>(null);
   const pointerEditRef = useRef<PointerEdit | null>(null);
   const keyboardEditRef = useRef<KeyboardEdit | null>(null);
   const marqueeRef = useRef<MarqueeSelection | null>(null);
   const marqueeGraphicRef = useRef<Graphics | null>(null);
-  const [rendererReady, setRendererReady] = useState(false);
-  const [rendererKind, setRendererKind] = useState<"webgl" | "canvas">();
-  const [rendererError, setRendererError] = useState<string>();
-  const [sizeVersion, setSizeVersion] = useState(0);
   const [hoveredId, setHoveredId] = useState<string>();
   const currentTimeUs = useEditorStore((state) => state.currentTimeUs);
   const trackSpeed = useEditorStore((state) => state.trackSpeed);
@@ -292,95 +153,6 @@ export function PerspectiveEditor({
   const playing = useEditorStore((state) => state.playing);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    let disposed = false;
-    let activeApp: Application | null = null;
-    const observer = new ResizeObserver(() => setSizeVersion((value) => value + 1));
-    observer.observe(host);
-    const destroyApp = (app: Application) => {
-      try {
-        app.destroy(true, { children: true });
-      } catch {
-        // A renderer can fail during initialization before it has a complete teardown path.
-      }
-    };
-    const initialize = async () => {
-      let lastError: unknown;
-      for (const preference of ["webgl", "canvas"] as const) {
-        const app = new Application();
-        try {
-          await app.init({
-            resizeTo: host,
-            preference: [preference],
-            antialias: true,
-            backgroundColor: THEME.background,
-            resolution: window.devicePixelRatio,
-            autoDensity: true,
-          });
-          if (disposed) {
-            destroyApp(app);
-            return;
-          }
-          const layers: EditorLayers = {
-            track: new Container(),
-            surfaceHighlight: new Container(),
-            grid: new Container(),
-            bodies: new Container(),
-            skyArea: new Container(),
-            notes: new Container(),
-            events: new Container(),
-            edit: new Container(),
-            overlay: new Container(),
-          };
-          app.stage.addChild(
-            layers.track,
-            layers.surfaceHighlight,
-            layers.grid,
-            layers.bodies,
-            layers.skyArea,
-            layers.notes,
-            layers.events,
-            layers.edit,
-            layers.overlay,
-          );
-          host.appendChild(app.canvas);
-          activeApp = app;
-          appRef.current = app;
-          layersRef.current = layers;
-          setRendererKind(preference);
-          setRendererError(undefined);
-          if (preference === "canvas") {
-            useEditorStore.getState().setStatusMessage("WebGL 预览不可用，已切换到 Canvas 渲染器");
-          }
-          setRendererReady(true);
-          setSizeVersion((value) => value + 1);
-          return;
-        } catch (error) {
-          lastError = error;
-          destroyApp(app);
-        }
-      }
-      if (disposed) return;
-      const detail = lastError instanceof Error ? lastError.message : String(lastError);
-      const message = `透视预览初始化失败：${detail}`;
-      setRendererError(message);
-      useEditorStore.getState().setStatusMessage(message);
-    };
-    void initialize();
-    return () => {
-      disposed = true;
-      observer.disconnect();
-      visualsRef.current.clear();
-      gradientsRef.current.forEach((gradient) => gradient.destroy());
-      gradientsRef.current = [];
-      appRef.current = null;
-      layersRef.current = null;
-      if (activeApp) destroyApp(activeApp);
-    };
-  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -569,67 +341,7 @@ export function PerspectiveEditor({
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
-    clearLayer(layers.track);
-    gradientsRef.current.forEach((gradient) => gradient.destroy());
-    gradientsRef.current = [];
-    const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
-    const floorGradient = makeGradient(THEME.floorNear, THEME.floorFar);
-    const leftGradient = makeGradient(THEME.leftSideNear, THEME.leftSideFar);
-    const rightGradient = makeGradient(THEME.rightSideNear, THEME.rightSideFar);
-    const skyGradient = makeGradient(THEME.skyNear, THEME.skyFar);
-    gradientsRef.current.push(floorGradient, leftGradient, rightGradient, skyGradient);
-
-    for (let lane = 1; lane <= 4; lane += 1) {
-      const polygon = groundRibbon(layout, lane, 1, 0, 1);
-      const floor = new Graphics().poly(flatten(polygon)).fill(floorGradient);
-      floor.stroke({ color: THEME.floorInset, alpha: 0.9, width: 1 });
-      layers.track.addChild(floor);
-    }
-    const leftSide = new Graphics().poly(flatten(groundRibbon(layout, 0, 1, 0, 1)))
-      .fill(leftGradient)
-      .stroke({ color: THEME.leftEdge, alpha: 0.75, width: 1.4 });
-    const rightSide = new Graphics().poly(flatten(groundRibbon(layout, 5, 1, 0, 1)))
-      .fill(rightGradient)
-      .stroke({ color: THEME.rightEdge, alpha: 0.75, width: 1.4 });
-    layers.track.addChild(leftSide, rightSide);
-
-    const longitudinal = new Graphics();
-    for (let boundary = 1; boundary <= 5; boundary += 1) {
-      line(longitudinal, [
-        groundBoundaryPoint(layout, boundary, 0),
-        groundBoundaryPoint(layout, boundary, 1),
-      ]);
-    }
-    for (const coordinate of [0.2, 0.4, 0.6, 0.8, 5.2, 5.4, 5.6, 5.8]) {
-      line(longitudinal, [
-        groundLaneCoordinatePoint(layout, coordinate, 0),
-        groundLaneCoordinatePoint(layout, coordinate, 1),
-      ]);
-    }
-    longitudinal.stroke({ color: THEME.laneDim, alpha: 0.74, width: 1 });
-    layers.track.addChild(longitudinal);
-
-    const skyPlane = new Graphics().poly(flatten([
-      skyPoint(layout, 0, 0),
-      skyPoint(layout, 1, 0),
-      skyPoint(layout, 1, 1),
-      skyPoint(layout, 0, 1),
-    ])).fill({ fill: skyGradient, alpha: 0.18 });
-    skyPlane.stroke({ color: THEME.skyEdge, alpha: 0.26, width: 1.2 });
-    layers.track.addChild(skyPlane);
-
-    const frontGlow = new Graphics();
-    const frontCore = new Graphics();
-    const leftFront = [groundBoundaryPoint(layout, 0, 0), groundBoundaryPoint(layout, 1, 0)];
-    const mainFront = [groundBoundaryPoint(layout, 1, 0), groundBoundaryPoint(layout, 5, 0)];
-    const rightFront = [groundBoundaryPoint(layout, 5, 0), groundBoundaryPoint(layout, 6, 0)];
-    line(frontGlow, leftFront).stroke({ color: THEME.leftEdge, alpha: 0.3, width: 10 });
-    line(frontGlow, mainFront).stroke({ color: THEME.lane, alpha: 0.32, width: 10 });
-    line(frontGlow, rightFront).stroke({ color: THEME.rightEdge, alpha: 0.3, width: 10 });
-    line(frontCore, leftFront).stroke({ color: THEME.leftEdge, alpha: 1, width: 3 });
-    line(frontCore, mainFront).stroke({ color: 0x9ff5ff, alpha: 1, width: 3 });
-    line(frontCore, rightFront).stroke({ color: THEME.rightEdge, alpha: 1, width: 3 });
-    layers.track.addChild(frontGlow, frontCore);
+    gradientsRef.current = renderStaticTrack(app, layers, gradientsRef.current);
   }, [rendererReady, sizeVersion]);
 
   useEffect(() => {
@@ -653,57 +365,7 @@ export function PerspectiveEditor({
     const singleGridSurface = showGroundGrid !== showSkyGrid;
     const highlightedGround = singleGridSurface ? showGroundGrid : selectedGround;
     const highlightedSky = singleGridSurface ? showSkyGrid : selectedSky;
-    const addSurfaceHighlight = (
-      polygon: PerspectivePoint[],
-      fillColor: number,
-      fillAlpha: number,
-      edgeColor: number,
-      edgeAlpha: number,
-    ) => {
-      const highlight = new Graphics()
-        .poly(flatten(polygon))
-        .fill({ color: fillColor, alpha: fillAlpha })
-        .stroke({ color: edgeColor, alpha: edgeAlpha, width: 1 });
-      highlight.eventMode = "none";
-      layers.surfaceHighlight.addChild(highlight);
-    };
-    if (highlightedGround) {
-      addSurfaceHighlight(
-        groundRibbon(layout, 0, 1, 0, 1),
-        THEME.surfaceGround,
-        0.15,
-        THEME.leftEdge,
-        0.36,
-      );
-      addSurfaceHighlight(
-        groundRibbon(layout, 1, 4, 0, 1),
-        THEME.surfaceGround,
-        0.195,
-        THEME.surfaceGroundEdge,
-        0.42,
-      );
-      addSurfaceHighlight(
-        groundRibbon(layout, 5, 1, 0, 1),
-        THEME.surfaceGround,
-        0.15,
-        THEME.rightEdge,
-        0.36,
-      );
-    }
-    if (highlightedSky) {
-      addSurfaceHighlight(
-        [
-          skyPoint(layout, 0, 0),
-          skyPoint(layout, 1, 0),
-          skyPoint(layout, 1, 1),
-          skyPoint(layout, 0, 1),
-        ],
-        THEME.surfaceSky,
-        0.225,
-        THEME.surfaceSkyEdge,
-        0.48,
-      );
-    }
+    renderSurfaceHighlights(layers, layout, highlightedGround, highlightedSky);
     const visibleKeys = new Set<string>();
     const selectableShapes = new Map<string, PerspectivePoint[][]>();
     const registerSelectionShape = (id: string, polygon: PerspectivePoint[]) => {
@@ -997,49 +659,18 @@ export function PerspectiveEditor({
     };
 
     const hiddenLaneIntervals = disabledLaneIntervals(chart.events, currentTimeUs, visibleEndUs);
-    const hiddenLanes = new Graphics();
-    hiddenLanes.eventMode = "none";
-    for (const interval of hiddenLaneIntervals) {
-      const startDepth = depthFor(interval.startUs);
-      const endDepth = depthFor(interval.endUs);
-      hiddenLanes.poly(flatten(groundRibbon(layout, interval.lane, 1, startDepth, endDepth)))
-        .fill({ color: THEME.background, alpha: 0.66 })
-        .stroke({ color: THEME.laneDim, alpha: 0.42, width: 1 });
-    }
-    layers.grid.addChild(hiddenLanes);
-
-    if (showGroundGrid || showSkyGrid) {
-      const minorGrid = new Graphics();
-      const beatGrid = new Graphics();
-      const measureGrid = new Graphics();
-      for (const gridLine of timing.gridLines(currentTimeUs, visibleEndUs, snapSubdivision)) {
-        const depth = depthFor(gridLine.timeUs);
-        if (!inView(depth)) continue;
-        const target = gridLine.major
-          ? measureGrid
-          : Number.isInteger(gridLine.beat) ? beatGrid : minorGrid;
-        if (showGroundGrid) {
-          const groundPoints = Array.from(
-            { length: 7 },
-            (_, index) => groundBoundaryPoint(layout, index, depth),
-          );
-          line(target, groundPoints);
-        }
-        if (showSkyGrid) {
-          line(target, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
-        }
-        if (showGroundGrid && gridLine.major) {
-          const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
-          const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
-          const marker = groundBoundaryPoint(layout, 0, depth);
-          addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 9, THEME.measure);
-        }
-      }
-      minorGrid.stroke({ color: THEME.subdivision, alpha: 0.42, width: 1 });
-      beatGrid.stroke({ color: THEME.beat, alpha: 0.68, width: 1.2 });
-      measureGrid.stroke({ color: THEME.measure, alpha: 0.88, width: 1.8 });
-      layers.grid.addChild(minorGrid, beatGrid, measureGrid);
-    }
+    renderLaneOffShadows(layers, layout, hiddenLaneIntervals, depthFor);
+    renderTimingGrid(
+      layers,
+      layout,
+      timing,
+      currentTimeUs,
+      visibleEndUs,
+      snapSubdivision,
+      showGroundGrid,
+      showSkyGrid,
+      depthFor,
+    );
 
     const renderGroundHead = (note: Extract<NoteV1, { type: "tap" | "hold" }>) => {
       const depth = depthFor(note.timeUs);
@@ -1347,17 +978,7 @@ export function PerspectiveEditor({
       visualsRef.current.delete(key);
     }
 
-    const skyGlow = new Graphics();
-    const skyCore = new Graphics();
-    const skyLine = [skyJudgementPoint(layout, 0), skyJudgementPoint(layout, 1)];
-    line(skyGlow, skyLine).stroke({ color: THEME.skyEdge, alpha: 0.3, width: 11 });
-    line(skyCore, skyLine).stroke({ color: THEME.skyEdge, alpha: 0.98, width: 3 });
-    layers.overlay.addChild(skyGlow, skyCore);
-    const groundLeft = groundBoundaryPoint(layout, 0, 0);
-    const groundRight = groundBoundaryPoint(layout, 6, 0);
-    addText(layers.overlay, "GROUND", Math.max(8, groundLeft.x + 6), layout.groundJudgeY + 9, 9, THEME.lane);
-    addText(layers.overlay, "SKY", Math.max(8, skyLine[0].x + 12), layout.skyJudgeY - 19, 9, THEME.skyEdge);
-    addText(layers.overlay, formatMilliseconds(currentTimeUs), Math.min(width - 90, groundRight.x - 70), layout.groundJudgeY + 9, 9, THEME.lane);
+    renderJudgementLines(layers, layout, width, currentTimeUs);
     const renderTimeRangeMarker = (timeUs: number | undefined, label: string, color: number) => {
       if (timeUs === undefined) return;
       const depth = depthFor(timeUs);
