@@ -55,6 +55,62 @@ describe("audio decoding and waveform generation", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["constructor", "postMessage"] as const)(
+    "falls back synchronously when the Worker %s throws",
+    async (failurePoint) => {
+      const buffer = fakeBuffer([[0, 0.5, -1, 0]], 4);
+      const synchronous = createAudioAnalysisDataSync(buffer);
+      const terminate = vi.fn();
+
+      class FailingWorker {
+        onmessage?: (event: MessageEvent<ReturnType<typeof buildAudioAnalysisData>>) => void;
+        onerror?: () => void;
+        onmessageerror?: () => void;
+
+        constructor() {
+          if (failurePoint === "constructor") throw new Error("Worker unavailable");
+        }
+
+        postMessage(): void {
+          throw new Error("Transfer failed");
+        }
+
+        terminate = terminate;
+      }
+
+      vi.stubGlobal("Worker", FailingWorker);
+      await expect(createAudioAnalysisData(buffer)).resolves.toEqual(synchronous);
+      expect(terminate).toHaveBeenCalledTimes(failurePoint === "constructor" ? 0 : 1);
+      vi.unstubAllGlobals();
+    },
+  );
+
+  it("falls back once and terminates on an asynchronous Worker error", async () => {
+    const buffer = fakeBuffer([[0, 0.5, -1, 0]], 4);
+    const synchronous = createAudioAnalysisDataSync(buffer);
+    const terminate = vi.fn();
+
+    class ErrorWorker {
+      onmessage?: (event: MessageEvent<ReturnType<typeof buildAudioAnalysisData>>) => void;
+      onerror?: () => void;
+      onmessageerror?: () => void;
+
+      postMessage(): void {
+        queueMicrotask(() => {
+          this.onerror?.();
+          this.onmessageerror?.();
+        });
+      }
+
+      terminate = terminate;
+    }
+
+    vi.stubGlobal("Worker", ErrorWorker);
+    await expect(createAudioAnalysisData(buffer)).resolves.toEqual(synchronous);
+    expect(terminate).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
   it("decodes one file and reports integer microseconds without hiding failures", async () => {
     const buffer = fakeBuffer([[0, 1, 0, -1]], 4);
     const context = {

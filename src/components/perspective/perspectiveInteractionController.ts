@@ -215,6 +215,7 @@ export class PerspectiveInteractionController {
       finishPointerEdit();
     });
     app.stage.on("pointercancel", () => {
+      finishScrub();
       marqueeRef.current = null;
       marqueeGraphic.clear();
       finishPointerEdit(true);

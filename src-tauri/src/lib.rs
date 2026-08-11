@@ -6,8 +6,14 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Component, Path, PathBuf},
+    sync::Mutex,
 };
 use tauri::ipc::Response;
+
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_NATIVE_CHART_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CREATOR_ASSET_BYTES: u64 = 1024 * 1024 * 1024;
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,23 +77,23 @@ fn ensure_safe_existing_directory(path: &Path) -> Result<PathBuf, String> {
     Ok(absolute)
 }
 
-fn safe_project_folder_name(value: &str) -> Result<&str, String> {
+fn safe_project_child_name(value: &str) -> Result<&str, String> {
     if value.is_empty() || value.trim().is_empty() {
-        return Err("Project folder name cannot be empty".into());
+        return Err("Project file name cannot be empty".into());
     }
     if value.ends_with([' ', '.']) {
-        return Err("Project folder name cannot end with a space or period".into());
+        return Err("Project file name cannot end with a space or period".into());
     }
     if value
         .chars()
         .any(|character| character < ' ' || "<>:\"/\\|?*".contains(character))
     {
-        return Err("Project folder name contains characters forbidden by Windows".into());
+        return Err("Project file name contains characters forbidden by Windows".into());
     }
     let path = Path::new(value);
     let components: Vec<Component<'_>> = path.components().collect();
     if components.len() != 1 || !matches!(components[0], Component::Normal(_)) {
-        return Err("Project folder name must be one direct directory name".into());
+        return Err("Project file name must be one direct child name".into());
     }
     let base = value.split('.').next().unwrap_or("").to_ascii_uppercase();
     let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -95,12 +101,17 @@ fn safe_project_folder_name(value: &str) -> Result<&str, String> {
             && (base.starts_with("COM") || base.starts_with("LPT"))
             && matches!(base.as_bytes()[3], b'1'..=b'9'));
     if reserved {
-        return Err("Project folder name is reserved by Windows".into());
+        return Err("Project file name is reserved by Windows".into());
     }
     Ok(value)
 }
 
+fn safe_project_folder_name(value: &str) -> Result<&str, String> {
+    safe_project_child_name(value)
+}
+
 fn safe_relative_chart_path(value: &str) -> Result<PathBuf, String> {
+    safe_project_child_name(value)?;
     let path = Path::new(value);
     if path.is_absolute() {
         return Err("Chart path must be relative".into());
@@ -121,6 +132,7 @@ fn safe_relative_chart_path(value: &str) -> Result<PathBuf, String> {
 }
 
 fn safe_relative_asset_path(value: &str) -> Result<PathBuf, String> {
+    safe_project_child_name(value)?;
     let path = Path::new(value);
     let components: Vec<Component<'_>> = path.components().collect();
     if path.is_absolute() || components.len() != 1 || !matches!(components[0], Component::Normal(_))
@@ -135,7 +147,68 @@ fn canonical_creator_asset(path: &Path) -> Result<PathBuf, String> {
     if !absolute.is_file() {
         return Err("Creator asset is not a file".into());
     }
+    if absolute
+        .metadata()
+        .map_err(|error| error.to_string())?
+        .len()
+        > MAX_CREATOR_ASSET_BYTES
+    {
+        return Err("Creator asset exceeds the 1 GiB safety limit".into());
+    }
     Ok(absolute)
+}
+
+fn ensure_existing_target_inside(root: &Path, target: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(target) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    }
+    let canonical = target.canonicalize().map_err(|error| error.to_string())?;
+    if !canonical.starts_with(root) {
+        return Err("Project target resolves outside the project directory".into());
+    }
+    Ok(())
+}
+
+fn project_target_identity(root: &Path, target: &Path) -> Result<String, String> {
+    ensure_existing_target_inside(root, target)?;
+    let identity = match fs::symlink_metadata(target) {
+        Ok(_) => target.canonicalize().map_err(|error| error.to_string())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => target.to_path_buf(),
+        Err(error) => return Err(error.to_string()),
+    };
+    Ok(normalized_name(&identity))
+}
+
+fn register_destination_identity(
+    registry: &mut HashSet<String>,
+    root: &Path,
+    target: &Path,
+) -> Result<(), String> {
+    if !registry.insert(project_target_identity(root, target)?) {
+        return Err(format!(
+            "Project destinations resolve to the same target: {}",
+            target.display()
+        ));
+    }
+    Ok(())
+}
+
+fn read_text_limited(path: &Path, limit: u64, label: &str) -> Result<String, String> {
+    let size = path.metadata().map_err(|error| error.to_string())?.len();
+    if size > limit {
+        return Err(format!("{label} exceeds the 16 MiB safety limit"));
+    }
+    let file = fs::File::open(path).map_err(|error| format!("Unable to read {label}: {error}"))?;
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Unable to read {label}: {error}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("{label} exceeds the 16 MiB safety limit"));
+    }
+    String::from_utf8(bytes).map_err(|error| format!("Unable to read {label}: {error}"))
 }
 
 fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
@@ -152,11 +225,124 @@ fn copy_atomic(source: &Path, destination: &Path) -> Result<(), String> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let mut source_file = fs::File::open(source).map_err(|error| error.to_string())?;
+    let source_file = fs::File::open(source).map_err(|error| error.to_string())?;
     let mut destination_file =
         AtomicWriteFile::open(destination).map_err(|error| error.to_string())?;
-    std::io::copy(&mut source_file, &mut destination_file).map_err(|error| error.to_string())?;
+    let mut limited_source = source_file.take(MAX_CREATOR_ASSET_BYTES + 1);
+    let copied = std::io::copy(&mut limited_source, &mut destination_file)
+        .map_err(|error| error.to_string())?;
+    if copied > MAX_CREATOR_ASSET_BYTES {
+        return Err("Creator asset exceeds the 1 GiB safety limit".into());
+    }
     destination_file.commit().map_err(|error| error.to_string())
+}
+
+struct ManifestPathSet {
+    chart_paths: HashSet<String>,
+    asset_paths: HashSet<String>,
+}
+
+fn normalized_name(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+fn register_project_target(registry: &mut HashSet<String>, path: &Path) -> Result<String, String> {
+    let normalized = normalized_name(path);
+    if !registry.insert(normalized.clone()) {
+        return Err(format!(
+            "Project targets conflict case-insensitively: {}",
+            path.display()
+        ));
+    }
+    Ok(normalized)
+}
+
+fn validate_manifest_paths(manifest_json: &str) -> Result<(Value, ManifestPathSet), String> {
+    if manifest_json.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err("Project manifest exceeds the 16 MiB safety limit".into());
+    }
+    let manifest: Value = serde_json::from_str(manifest_json)
+        .map_err(|error| format!("Invalid manifest JSON: {error}"))?;
+    let references = manifest
+        .get("charts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Manifest has no chart references".to_string())?;
+    let mut registry = HashSet::from(["project.ifproj.json".to_string()]);
+    let mut chart_paths = HashSet::new();
+    for reference in references {
+        let value = reference
+            .get("chartFile")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Chart reference has no chartFile".to_string())?;
+        let path = safe_relative_chart_path(value)?;
+        let normalized = register_project_target(&mut registry, &path)?;
+        chart_paths.insert(normalized);
+    }
+    let mut asset_paths = HashSet::new();
+    if let Some(assets) = manifest.get("assets") {
+        let assets = assets
+            .as_object()
+            .ok_or_else(|| "Manifest assets must be an object".to_string())?;
+        for kind in ["audio", "jacket"] {
+            let Some(value) = assets.get(kind) else {
+                continue;
+            };
+            if value.is_null() {
+                continue;
+            }
+            let value = value
+                .as_str()
+                .ok_or_else(|| format!("Manifest asset {kind} must be a file name"))?;
+            let path = safe_relative_asset_path(value)?;
+            let normalized = register_project_target(&mut registry, &path)?;
+            asset_paths.insert(normalized);
+        }
+    }
+    Ok((
+        manifest,
+        ManifestPathSet {
+            chart_paths,
+            asset_paths,
+        },
+    ))
+}
+
+fn validate_payload_paths(
+    paths: &ManifestPathSet,
+    charts: &[ChartPayload],
+    assets: &[AssetPayload],
+) -> Result<(), String> {
+    let mut chart_paths = HashSet::new();
+    for chart in charts {
+        let relative = safe_relative_chart_path(&chart.relative_path)?;
+        if chart.text.len() as u64 > MAX_NATIVE_CHART_BYTES {
+            return Err(format!(
+                "Native chart {} exceeds the 16 MiB safety limit",
+                relative.display()
+            ));
+        }
+        if !chart_paths.insert(normalized_name(&relative)) {
+            return Err(format!("Duplicate chart payload: {}", relative.display()));
+        }
+    }
+    if chart_paths != paths.chart_paths {
+        return Err("Chart payload paths do not exactly match manifest references".into());
+    }
+    let mut asset_paths = HashSet::new();
+    for asset in assets {
+        let relative = safe_relative_asset_path(&asset.relative_path)?;
+        let normalized = normalized_name(&relative);
+        if !paths.asset_paths.contains(&normalized) {
+            return Err(format!(
+                "Asset payload is not referenced by the manifest: {}",
+                relative.display()
+            ));
+        }
+        if !asset_paths.insert(normalized) {
+            return Err(format!("Duplicate asset payload: {}", relative.display()));
+        }
+    }
+    Ok(())
 }
 
 fn previous_chart_paths(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
@@ -165,7 +351,7 @@ fn previous_chart_paths(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
         return (Vec::new(), Vec::new());
     }
     let mut warnings = Vec::new();
-    let text = match fs::read_to_string(&manifest_path) {
+    let text = match read_text_limited(&manifest_path, MAX_MANIFEST_BYTES, "old project manifest") {
         Ok(text) => text,
         Err(error) => {
             warnings.push(format!("无法读取旧 manifest，未清理旧谱面：{error}"));
@@ -198,13 +384,23 @@ fn previous_chart_paths(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
 
 #[tauri::command]
 fn save_project(payload: SavePayload) -> Result<SaveResult, String> {
+    let _save_guard = SAVE_LOCK
+        .lock()
+        .map_err(|_| "Project save lock is poisoned".to_string())?;
     let root = ensure_safe_existing_directory(Path::new(&payload.project_dir))?;
+    let (_, manifest_paths) = validate_manifest_paths(&payload.manifest_json)?;
+    validate_payload_paths(&manifest_paths, &payload.charts, &payload.assets)?;
+    let mut destination_identities = HashSet::new();
+    register_destination_identity(
+        &mut destination_identities,
+        &root,
+        &root.join("project.ifproj.json"),
+    )?;
     let (previous_paths, mut warnings) = previous_chart_paths(&root);
-    serde_json::from_str::<Value>(&payload.manifest_json)
-        .map_err(|error| format!("Invalid manifest JSON: {error}"))?;
     let mut validated_charts = Vec::with_capacity(payload.charts.len());
     for chart in &payload.charts {
         let relative = safe_relative_chart_path(&chart.relative_path)?;
+        register_destination_identity(&mut destination_identities, &root, &root.join(&relative))?;
         validated_charts.push((relative, chart));
     }
     let mut validated_assets = Vec::with_capacity(payload.assets.len());
@@ -212,6 +408,7 @@ fn save_project(payload: SavePayload) -> Result<SaveResult, String> {
         let source = canonical_creator_asset(Path::new(&asset.source_path))?;
         let relative = safe_relative_asset_path(&asset.relative_path)?;
         let destination = root.join(&relative);
+        register_destination_identity(&mut destination_identities, &root, &destination)?;
         let same_file = destination.is_file()
             && destination
                 .canonicalize()
@@ -241,15 +438,22 @@ fn save_project(payload: SavePayload) -> Result<SaveResult, String> {
         payload.manifest_json.as_bytes(),
     )?;
 
-    let current_paths: HashSet<PathBuf> = validated_charts
+    let current_paths: HashSet<String> = validated_charts
         .iter()
-        .map(|(relative, _)| relative.clone())
+        .map(|(relative, _)| normalized_name(relative))
         .collect();
     for relative in previous_paths {
-        if current_paths.contains(&relative) {
+        if current_paths.contains(&normalized_name(&relative)) {
             continue;
         }
         let stale = root.join(&relative);
+        if let Err(error) = ensure_existing_target_inside(&root, &stale) {
+            warnings.push(format!(
+                "工程已保存，但旧谱面 {} 的路径不安全，未删除：{error}",
+                relative.display()
+            ));
+            continue;
+        }
         if !stale.is_file() {
             continue;
         }
@@ -303,6 +507,7 @@ fn inspect_project_asset(
     if !destination.exists() {
         return Ok(AssetStatus { status: "missing" });
     }
+    ensure_existing_target_inside(&root, &destination)?;
     if !destination.is_file() {
         return Err("Asset destination is not a file".into());
     }
@@ -321,14 +526,18 @@ fn inspect_project_asset(
 #[tauri::command]
 fn read_creator_asset(path: String) -> Result<Response, String> {
     let source = canonical_creator_asset(Path::new(&path))?;
-    let mut file = fs::File::open(source).map_err(|error| error.to_string())?;
+    let file = fs::File::open(source).map_err(|error| error.to_string())?;
     let size = file.metadata().map_err(|error| error.to_string())?.len();
-    if size > 1_073_741_824 {
+    if size > MAX_CREATOR_ASSET_BYTES {
         return Err("Creator asset exceeds the 1 GiB safety limit".into());
     }
     let mut bytes = Vec::with_capacity(size as usize);
-    file.read_to_end(&mut bytes)
+    file.take(MAX_CREATOR_ASSET_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_CREATOR_ASSET_BYTES {
+        return Err("Creator asset exceeds the 1 GiB safety limit".into());
+    }
     Ok(Response::new(bytes))
 }
 
@@ -336,36 +545,41 @@ fn read_creator_asset(path: String) -> Result<Response, String> {
 fn read_project_asset(project_dir: String, relative_path: String) -> Result<Response, String> {
     let root = ensure_safe_existing_directory(Path::new(&project_dir))?;
     let relative = safe_relative_asset_path(&relative_path)?;
-    read_creator_asset(root.join(relative).to_string_lossy().into_owned())
+    let target = root.join(relative);
+    ensure_existing_target_inside(&root, &target)?;
+    read_creator_asset(target.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
 fn load_project(manifest_path: String) -> Result<Value, String> {
-    let manifest_path = Path::new(&manifest_path)
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
-    if !manifest_path.is_file() {
-        return Err("Project manifest path is not a file".into());
-    }
-    let file_name = manifest_path
+    let requested_manifest = Path::new(&manifest_path);
+    let file_name = requested_manifest
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("");
     if !file_name.eq_ignore_ascii_case("project.ifproj.json") {
         return Err("Project manifest must be named project.ifproj.json".into());
     }
-    let root = manifest_path
+    let requested_root = requested_manifest
         .parent()
-        .ok_or_else(|| "Project manifest has no parent directory".to_string())?
-        .to_path_buf();
-    let manifest_text = fs::read_to_string(&manifest_path)
-        .map_err(|error| format!("Unable to read project manifest: {error}"))?;
-    let manifest: Value = serde_json::from_str(&manifest_text)
-        .map_err(|error| format!("Invalid project manifest: {error}"))?;
+        .ok_or_else(|| "Project manifest has no parent directory".to_string())?;
+    let root = ensure_safe_existing_directory(requested_root)?;
+    let manifest_path = root.join(file_name);
+    ensure_existing_target_inside(&root, &manifest_path)?;
+    let manifest_path = manifest_path
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if !manifest_path.is_file() {
+        return Err("Project manifest path is not a file".into());
+    }
+    let manifest_text = read_text_limited(&manifest_path, MAX_MANIFEST_BYTES, "project manifest")?;
+    let (manifest, _) = validate_manifest_paths(&manifest_text)?;
     let references = manifest
         .get("charts")
         .and_then(Value::as_array)
         .ok_or_else(|| "Manifest has no chart references".to_string())?;
+    let mut destination_identities = HashSet::new();
+    register_destination_identity(&mut destination_identities, &root, &manifest_path)?;
     let mut charts = Vec::new();
     for reference in references {
         let difficulty = reference
@@ -377,13 +591,31 @@ fn load_project(manifest_path: String) -> Result<Value, String> {
             .and_then(Value::as_str)
             .ok_or_else(|| "Chart reference has no chartFile".to_string())?;
         let relative = safe_relative_chart_path(relative)?;
-        let chart_text = fs::read_to_string(root.join(&relative))
-            .map_err(|error| format!("Unable to read {difficulty} chart: {error}"))?;
+        let chart_path = root.join(&relative);
+        register_destination_identity(&mut destination_identities, &root, &chart_path)?;
+        let chart_text = read_text_limited(
+            &chart_path,
+            MAX_NATIVE_CHART_BYTES,
+            &format!("{difficulty} chart"),
+        )?;
         charts.push(json!({
             "difficulty": difficulty,
             "relativePath": relative.to_string_lossy(),
             "text": chart_text,
         }));
+    }
+    if let Some(assets) = manifest.get("assets").and_then(Value::as_object) {
+        for kind in ["audio", "jacket"] {
+            let Some(relative) = assets.get(kind).and_then(Value::as_str) else {
+                continue;
+            };
+            let relative = safe_relative_asset_path(relative)?;
+            register_destination_identity(
+                &mut destination_identities,
+                &root,
+                &root.join(relative),
+            )?;
+        }
     }
     Ok(json!({
         "manifestJson": manifest_text,
@@ -409,7 +641,7 @@ fn read_native_chart(path: String) -> Result<String, String> {
         return Err("Only UTF-8 .spc/.txt native chart text is supported; hashed sam containers are unsupported".into());
     }
     let metadata = fs::metadata(&source).map_err(|error| error.to_string())?;
-    if metadata.len() > 16 * 1024 * 1024 {
+    if metadata.len() > MAX_NATIVE_CHART_BYTES {
         return Err("Native chart text exceeds the 16 MiB safety limit".into());
     }
     fs::read_to_string(source).map_err(|error| {
@@ -449,6 +681,84 @@ mod tests {
         assert!(safe_relative_asset_path("assets/song.ogg").is_err());
         assert!(safe_relative_asset_path("charts/song.ogg").is_err());
         assert!(safe_relative_asset_path("../song.ogg").is_err());
+        assert!(safe_relative_asset_path("CON").is_err());
+        assert!(safe_relative_asset_path("project.ifproj.json").is_ok());
+    }
+
+    #[test]
+    fn rejects_case_insensitive_manifest_target_conflicts() {
+        assert!(validate_manifest_paths(
+            r#"{"charts":[{"chartFile":"Minimal.spc"},{"chartFile":"minimal.spc"}]}"#
+        )
+        .is_err());
+        assert!(validate_manifest_paths(
+            r#"{"charts":[{"chartFile":"minimal.spc"}],"assets":{"audio":"MINIMAL.SPC"}}"#
+        )
+        .is_err());
+        assert!(validate_manifest_paths(
+            r#"{"charts":[],"assets":{"jacket":"PROJECT.IFPROJ.JSON"}}"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn requires_chart_payloads_to_match_manifest_references() {
+        let (_, paths) = validate_manifest_paths(
+            r#"{"charts":[{"chartFile":"minimal.spc"}],"assets":{"audio":"song.ogg"}}"#,
+        )
+        .unwrap();
+        assert!(validate_payload_paths(
+            &paths,
+            &[ChartPayload {
+                relative_path: "minimal.spc".into(),
+                text: "chart(170,4)\n".into(),
+            }],
+            &[],
+        )
+        .is_ok());
+        assert!(validate_payload_paths(&paths, &[], &[]).is_err());
+        assert!(validate_payload_paths(
+            &paths,
+            &[ChartPayload {
+                relative_path: "forbidden.spc".into(),
+                text: "chart(170,4)\n".into(),
+            }],
+            &[],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_existing_targets_that_resolve_outside_root() {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("infalsus-editor-containment-{suffix}"));
+        let outside = std::env::temp_dir().join(format!("infalsus-editor-outside-{suffix}.spc"));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&outside, b"outside").unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+        assert!(ensure_existing_target_inside(&canonical_root, &outside).is_err());
+        fs::remove_file(outside).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_oversized_manifest_and_chart_payloads() {
+        let oversized_manifest = "x".repeat(MAX_MANIFEST_BYTES as usize + 1);
+        assert!(validate_manifest_paths(&oversized_manifest).is_err());
+        let (_, paths) =
+            validate_manifest_paths(r#"{"charts":[{"chartFile":"minimal.spc"}]}"#).unwrap();
+        assert!(validate_payload_paths(
+            &paths,
+            &[ChartPayload {
+                relative_path: "minimal.spc".into(),
+                text: "x".repeat(MAX_NATIVE_CHART_BYTES as usize + 1),
+            }],
+            &[],
+        )
+        .is_err());
     }
 
     #[test]
@@ -468,7 +778,7 @@ mod tests {
         let created = create_project(CreateProjectPayload {
             parent_dir: parent.to_string_lossy().into_owned(),
             folder_name: "Community Chart".into(),
-            manifest_json: r#"{"schemaVersion":2,"charts":[]}"#.into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[{"difficulty":"minimal","chartFile":"minimal.spc"}]}"#.into(),
             charts: vec![ChartPayload {
                 relative_path: "minimal.spc".into(),
                 text: "chart(170,4)\n".into(),
@@ -506,7 +816,7 @@ mod tests {
         fs::write(&source, b"synthetic creator audio").unwrap();
         let payload = SavePayload {
             project_dir: root.to_string_lossy().into_owned(),
-            manifest_json: r#"{"schemaVersion":2,"charts":[]}"#.into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[{"difficulty":"minimal","chartFile":"minimal.spc"}],"assets":{"audio":"song.ogg"}}"#.into(),
             charts: vec![ChartPayload {
                 relative_path: "minimal.spc".into(),
                 text: "chart(170,4)\ntap(100,1,1)\n".into(),
@@ -608,14 +918,16 @@ mod tests {
             .as_nanos();
         let parent = std::env::temp_dir().join(format!("infalsus-editor-parent-{suffix}"));
         fs::create_dir_all(&parent).unwrap();
-        let payload = || CreateProjectPayload {
+        let payload = || {
+            CreateProjectPayload {
             parent_dir: parent.to_string_lossy().into_owned(),
             folder_name: "Community Chart".into(),
-            manifest_json: r#"{"schemaVersion":2,"charts":[]}"#.into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[{"difficulty":"minimal","chartFile":"minimal.spc"}]}"#.into(),
             charts: vec![ChartPayload {
                 relative_path: "minimal.spc".into(),
                 text: "chart(170,4)\n".into(),
             }],
+        }
         };
 
         let created = create_project(payload()).unwrap();
@@ -667,7 +979,8 @@ mod tests {
 
         let payload = |allow_overwrite| SavePayload {
             project_dir: root.to_string_lossy().into_owned(),
-            manifest_json: r#"{"schemaVersion":2,"charts":[]}"#.into(),
+            manifest_json: r#"{"schemaVersion":2,"charts":[],"assets":{"jacket":"jacket.webp"}}"#
+                .into(),
             charts: vec![],
             assets: vec![AssetPayload {
                 source_path: source.to_string_lossy().into_owned(),

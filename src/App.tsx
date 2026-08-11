@@ -7,12 +7,13 @@ import {
   DIFFICULTIES,
   formatBeatPosition,
   parseNativeChart,
+  projectBundleSchema,
   titleFromNativeFileName,
   TimingMap,
   type ChartV1,
   type Difficulty,
 } from "./core";
-import { audioTransport } from "./audio/AudioTransport";
+import { AudioLoadSupersededError, audioTransport } from "./audio/AudioTransport";
 import { EMPTY_WAVEFORM, type WaveformData } from "./audio/waveform";
 import { Inspector } from "./components/Inspector";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
@@ -43,6 +44,7 @@ import {
   validateJacketFile,
   writeAutosave,
 } from "./persistence/projectPersistence";
+import { SerialTaskQueue } from "./persistence/serialTaskQueue";
 import { activeChart, useEditorStore } from "./store/editorStore";
 import {
   playbackPositionUs,
@@ -67,6 +69,12 @@ interface JacketUiState {
   allowOverwrite?: boolean;
   missing?: boolean;
 }
+
+const emptyAudioState = (): AudioUiState => ({
+  durationUs: 0,
+  waveform: EMPTY_WAVEFORM,
+  transientTimesUs: new Float64Array(),
+});
 
 function BeatStatus({ timing }: { timing: TimingMap }) {
   const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
@@ -106,6 +114,7 @@ export default function App() {
     projectPath: state.projectPath,
     redo: state.redo,
     removeDifficulty: state.removeDifficulty,
+    restoreAutosave: state.restoreAutosave,
     setLoopRange: state.setLoopRange,
     setPlaying: state.setPlaying,
     setStatusMessage: state.setStatusMessage,
@@ -116,120 +125,193 @@ export default function App() {
     undo: state.undo,
   })));
   const chart = activeChart(store);
-  const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
+  const [audio, setAudio] = useState<AudioUiState>(emptyAudioState);
   const [jacket, setJacket] = useState<JacketUiState>({});
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
   const [requireFolderName, setRequireFolderName] = useState(false);
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const restoredRef = useRef(false);
+  const audioRef = useRef(audio);
+  const jacketRef = useRef(jacket);
+  const assetLoadGenerationRef = useRef<Record<ProjectAssetKind, number>>({ audio: 0, jacket: 0 });
+  const projectSessionEpochRef = useRef(0);
+  const projectLoadGenerationRef = useRef(0);
+  const nativeImportGenerationRef = useRef(0);
+  const projectCreationPendingRef = useRef(false);
+  const writeQueueRef = useRef(new SerialTaskQueue());
+  const playbackToggleGenerationRef = useRef(0);
+  const playbackStartPendingRef = useRef(false);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
 
+  const updateAudio = useCallback((next: AudioUiState | ((current: AudioUiState) => AudioUiState)) => {
+    const resolved = typeof next === "function" ? next(audioRef.current) : next;
+    audioRef.current = resolved;
+    setAudio(resolved);
+  }, []);
+
+  const updateJacket = useCallback((next: JacketUiState | ((current: JacketUiState) => JacketUiState)) => {
+    const resolved = typeof next === "function" ? next(jacketRef.current) : next;
+    jacketRef.current = resolved;
+    setJacket(resolved);
+  }, []);
+
+  const beginProjectSession = useCallback(() => {
+    const epoch = ++projectSessionEpochRef.current;
+    ++assetLoadGenerationRef.current.audio;
+    ++assetLoadGenerationRef.current.jacket;
+    ++nativeImportGenerationRef.current;
+    ++playbackToggleGenerationRef.current;
+    playbackStartPendingRef.current = false;
+    audioTransport.unload();
+    useEditorStore.getState().setPlaying(false);
+    setPlaybackPositionUs(0);
+    updateAudio(emptyAudioState());
+    updateJacket({});
+    return epoch;
+  }, [updateAudio, updateJacket]);
+
   const seekTo = useCallback((timeUs: number) => {
-    const targetUs = Math.round(timeUs);
-    audioTransport.seek(targetUs);
-    setPlaybackPositionUs(targetUs);
-  }, [store]);
+    setPlaybackPositionUs(audioTransport.seek(timeUs));
+  }, []);
 
   const pauseForTimelineScrub = useCallback(() => {
-    if (!store.playing) return;
+    ++playbackToggleGenerationRef.current;
+    playbackStartPendingRef.current = false;
     const pausedAt = audioTransport.pause();
     setPlaybackPositionUs(pausedAt);
-    store.setPlaying(false);
+    if (store.playing) store.setPlaying(false);
   }, [store]);
 
-  const loadAudio = useCallback(async (file: File, sourcePath?: string) => {
+  const loadAudio = useCallback(async (
+    file: File,
+    sourcePath?: string,
+    epoch = projectSessionEpochRef.current,
+  ) => {
+    if (epoch !== projectSessionEpochRef.current) throw new AudioLoadSupersededError();
+    useEditorStore.getState().setPlaying(false);
     const result = await audioTransport.load(file);
-    setAudio({ ...result, sourcePath });
-    store.setLoopRange(undefined);
-    store.setPlaying(false);
+    if (epoch !== projectSessionEpochRef.current) throw new AudioLoadSupersededError();
+    updateAudio({ ...result, sourcePath });
+    useEditorStore.getState().setLoopRange(undefined);
     setPlaybackPositionUs(0);
     return result;
-  }, [store]);
+  }, [updateAudio]);
 
   const togglePlayback = useCallback(async () => {
-    if (store.playing) {
+    if (store.playing || playbackStartPendingRef.current || audioTransport.isPlaying()) {
+      ++playbackToggleGenerationRef.current;
+      playbackStartPendingRef.current = false;
       const pausedAt = audioTransport.pause();
       setPlaybackPositionUs(pausedAt);
       store.setPlaying(false);
       return;
     }
+    const generation = ++playbackToggleGenerationRef.current;
+    playbackStartPendingRef.current = true;
     try {
       await audioTransport.play(playbackPositionUs());
-      if (audioTransport.isPlaying()) store.setPlaying(true);
+      if (generation === playbackToggleGenerationRef.current && audioTransport.isPlaying()) {
+        store.setPlaying(true);
+      }
     } catch (error) {
-      store.setStatusMessage(`无法启动音频预览：${error instanceof Error ? error.message : String(error)}`);
+      if (generation === playbackToggleGenerationRef.current) {
+        store.setStatusMessage(`无法启动音频预览：${error instanceof Error ? error.message : String(error)}`);
+      }
+    } finally {
+      if (generation === playbackToggleGenerationRef.current) {
+        playbackStartPendingRef.current = false;
+      }
     }
   }, [store]);
 
   const doSave = useCallback(async () => {
-    if (!store.bundle) return;
-    try {
-      store.setStatusMessage("正在保存…");
-      const assetSources: ProjectAssetSaveSources = {};
-      if (audio.sourcePath) {
-        assetSources.audio = { sourcePath: audio.sourcePath, allowOverwrite: audio.allowOverwrite };
-      }
-      if (jacket.sourcePath) {
-        assetSources.jacket = { sourcePath: jacket.sourcePath, allowOverwrite: jacket.allowOverwrite };
-      }
-      let result;
-      if (isTauriRuntime() && !store.projectPath) {
-        result = await createDesktopProject(
-          store.bundle,
-          suggestProjectFolderName(store.bundle.manifest.metadata.title),
-        );
-        if (result?.path && Object.keys(assetSources).length > 0) {
-          result = await saveProject(store.bundle, result.path, assetSources);
+    const state = useEditorStore.getState();
+    if (!state.bundle) return;
+    const bundleToSave = state.bundle;
+    const epoch = projectSessionEpochRef.current;
+    const audioToSave = { ...audioRef.current };
+    const jacketToSave = { ...jacketRef.current };
+    state.setStatusMessage("正在保存…");
+    await writeQueueRef.current.run(async () => {
+      if (epoch !== projectSessionEpochRef.current) return;
+      try {
+        const assetSources: ProjectAssetSaveSources = {};
+        if (audioToSave.sourcePath) {
+          assetSources.audio = { sourcePath: audioToSave.sourcePath, allowOverwrite: audioToSave.allowOverwrite };
         }
-      } else {
-        result = await saveProject(store.bundle, store.projectPath, assetSources);
-      }
-      if (!result) {
-        store.setStatusMessage("已取消保存");
-        return;
-      }
-      store.markSaved(result.path);
-      if (isTauriRuntime() && result.path) {
-        if (audio.name && audio.sourcePath) {
-          setAudio((current) => ({
-            ...current,
-            sourcePath: desktopProjectAssetPath(result.path!, audio.name!),
-            allowOverwrite: false,
-          }));
+        if (jacketToSave.sourcePath) {
+          assetSources.jacket = { sourcePath: jacketToSave.sourcePath, allowOverwrite: jacketToSave.allowOverwrite };
         }
-        if (jacket.name && jacket.sourcePath) {
-          setJacket((current) => ({
-            ...current,
-            sourcePath: desktopProjectAssetPath(result.path!, jacket.name!),
-            allowOverwrite: false,
-          }));
+        const currentPath = useEditorStore.getState().projectPath;
+        let result;
+        if (isTauriRuntime() && !currentPath) {
+          result = await createDesktopProject(
+            bundleToSave,
+            suggestProjectFolderName(bundleToSave.manifest.metadata.title),
+          );
+          if (result?.path && Object.keys(assetSources).length > 0) {
+            result = await saveProject(bundleToSave, result.path, assetSources);
+          }
+        } else {
+          result = await saveProject(bundleToSave, currentPath, assetSources);
+        }
+        if (epoch !== projectSessionEpochRef.current) return;
+        const current = useEditorStore.getState();
+        if (!result) {
+          current.setStatusMessage("已取消保存");
+          return;
+        }
+        const savedSnapshotIsCurrent = current.bundle === bundleToSave;
+        current.markSaved(result.path, bundleToSave);
+        if (isTauriRuntime() && result.path) {
+          if (audioToSave.name && audioToSave.sourcePath && audioRef.current.sourcePath === audioToSave.sourcePath) {
+            updateAudio((value) => ({
+              ...value,
+              sourcePath: desktopProjectAssetPath(result.path!, audioToSave.name!),
+              allowOverwrite: false,
+            }));
+          }
+          if (jacketToSave.name && jacketToSave.sourcePath && jacketRef.current.sourcePath === jacketToSave.sourcePath) {
+            updateJacket((value) => ({
+              ...value,
+              sourcePath: desktopProjectAssetPath(result.path!, jacketToSave.name!),
+              allowOverwrite: false,
+            }));
+          }
+        }
+        if (savedSnapshotIsCurrent) clearAutosave();
+        if (result.warnings.length > 0) {
+          current.setStatusMessage(`${savedSnapshotIsCurrent ? "工程已保存" : "已保存快照，仍有后续修改未保存"}；${result.warnings.join("；")}`);
+        }
+      } catch (error) {
+        if (epoch === projectSessionEpochRef.current) {
+          useEditorStore.getState().setStatusMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      clearAutosave();
-      if (result.warnings.length > 0) {
-        store.setStatusMessage(`工程已保存；${result.warnings.join("；")}`);
-      }
-    } catch (error) {
-      store.setStatusMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }, [audio, jacket, store]);
+    });
+  }, [updateAudio, updateJacket]);
 
   const doOpen = useCallback(async () => {
+    const requestGeneration = ++projectLoadGenerationRef.current;
     try {
       const result = await openDesktopProject();
+      if (requestGeneration !== projectLoadGenerationRef.current) return;
       if (result) {
-        audioTransport.unload();
-        setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
-        setJacket({});
+        const epoch = beginProjectSession();
         store.loadProject(result.bundle, result.path);
+        const projectIsCurrent = () => projectSessionEpochRef.current === epoch;
         const messages = [...result.warnings];
         const audioPath = result.bundle.manifest.assets.audio;
         if (audioPath) {
           try {
             const asset = await readDesktopProjectAudio(result.path, audioPath);
-            if (asset) await loadAudio(asset.file, asset.sourcePath);
-          } catch {
-            setAudio({ name: audioPath, durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array(), missing: true });
+            if (!projectIsCurrent()) return;
+            if (asset) await loadAudio(asset.file, asset.sourcePath, epoch);
+            if (!projectIsCurrent()) return;
+          } catch (error) {
+            if (error instanceof AudioLoadSupersededError) return;
+            if (!projectIsCurrent()) return;
+            updateAudio({ ...emptyAudioState(), name: audioPath, missing: true });
             messages.push(`找不到或无法读取音频 ${audioPath}，请重新选择`);
           }
         }
@@ -239,22 +321,27 @@ export default function App() {
             const asset = await readDesktopProjectAsset(result.path, jacketPath);
             if (!asset) throw new Error("Missing jacket");
             await validateJacketFile(asset.file);
-            setJacket({ name: jacketPath, sourcePath: asset.sourcePath });
+            if (!projectIsCurrent()) return;
+            updateJacket({ name: jacketPath, sourcePath: asset.sourcePath });
           } catch {
-            setJacket({ name: jacketPath, missing: true });
+            if (!projectIsCurrent()) return;
+            updateJacket({ name: jacketPath, missing: true });
             messages.push(`找不到或无法读取曲绘 ${jacketPath}，请重新选择`);
           }
         }
+        if (!projectIsCurrent()) return;
         store.setStatusMessage(messages.length > 0
           ? `工程已打开；${messages.join("；")}`
           : "工程已打开");
       }
     } catch (error) {
+      if (error instanceof AudioLoadSupersededError) return;
+      if (requestGeneration !== projectLoadGenerationRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
-      store.setStatusMessage(`打开失败：${message}`);
-      store.showAlert("无法打开工程", message);
+      useEditorStore.getState().setStatusMessage(`打开失败：${message}`);
+      useEditorStore.getState().showAlert("无法打开工程", message);
     }
-  }, [loadAudio, store]);
+  }, [beginProjectSession, loadAudio, store, updateAudio, updateJacket]);
 
   const importProjectAsset = useCallback(async (
     kind: ProjectAssetKind,
@@ -263,12 +350,28 @@ export default function App() {
   ) => {
     const state = useEditorStore.getState();
     if (!state.bundle) return;
+    const epoch = projectSessionEpochRef.current;
+    const generation = ++assetLoadGenerationRef.current[kind];
+    const importIsCurrent = () => (
+      assetLoadGenerationRef.current[kind] === generation
+      && projectSessionEpochRef.current === epoch
+    );
     const relativePath = file.name.replace(/[\\/]/g, "-");
     let allowOverwrite = false;
     try {
-      if (kind === "jacket") await validateJacketFile(file);
+      const candidate = structuredClone(state.bundle);
+      candidate.manifest.assets[kind] = relativePath;
+      const candidateResult = projectBundleSchema.safeParse(candidate);
+      if (!candidateResult.success) {
+        throw new Error(candidateResult.error.issues[0]?.message ?? "资源文件名与工程文件冲突");
+      }
+      if (kind === "jacket") {
+        await validateJacketFile(file);
+        if (!importIsCurrent()) return;
+      }
       if (isTauriRuntime() && state.projectPath && sourcePath) {
         const status = await inspectDesktopProjectAsset(state.projectPath, sourcePath, relativePath);
+        if (!importIsCurrent()) return;
         if (status === "conflict") {
           const accepted = window.confirm(`工程目录中已有 ${relativePath}，是否用新文件原子替换？`);
           if (!accepted) {
@@ -281,56 +384,78 @@ export default function App() {
 
       if (kind === "audio") {
         state.setStatusMessage("正在解码音频…");
-        const decoded = await audioTransport.load(file);
-        setAudio({ ...decoded, sourcePath, allowOverwrite });
         state.setPlaying(false);
+        const decoded = await audioTransport.load(file);
+        if (!importIsCurrent()) return;
+        updateAudio({ ...decoded, sourcePath, allowOverwrite });
         setPlaybackPositionUs(0);
       } else {
-        setJacket({ name: relativePath, sourcePath, allowOverwrite });
+        if (!importIsCurrent()) return;
+        updateJacket({ name: relativePath, sourcePath, allowOverwrite });
       }
-      state.execute(kind === "audio" ? "设置工程音频" : "设置工程曲绘", (draft) => {
+      if (!importIsCurrent()) return;
+      const committed = state.execute(kind === "audio" ? "设置工程音频" : "设置工程曲绘", (draft) => {
         draft.manifest.assets[kind] = relativePath;
       });
+      if (!committed) return;
 
       const latest = useEditorStore.getState();
       if (isTauriRuntime() && latest.bundle && latest.projectPath && sourcePath) {
+        const bundleToArchive = latest.bundle;
+        const projectPath = latest.projectPath;
         const assetSources: ProjectAssetSaveSources = {};
+        const currentAudio = audioRef.current;
+        const currentJacket = jacketRef.current;
         const nextAudio = kind === "audio"
           ? { sourcePath, allowOverwrite }
-          : audio.sourcePath ? { sourcePath: audio.sourcePath, allowOverwrite: audio.allowOverwrite } : undefined;
+          : currentAudio.sourcePath ? { sourcePath: currentAudio.sourcePath, allowOverwrite: currentAudio.allowOverwrite } : undefined;
         const nextJacket = kind === "jacket"
           ? { sourcePath, allowOverwrite }
-          : jacket.sourcePath ? { sourcePath: jacket.sourcePath, allowOverwrite: jacket.allowOverwrite } : undefined;
+          : currentJacket.sourcePath ? { sourcePath: currentJacket.sourcePath, allowOverwrite: currentJacket.allowOverwrite } : undefined;
         if (nextAudio) assetSources.audio = nextAudio;
         if (nextJacket) assetSources.jacket = nextJacket;
-        const result = await saveProject(latest.bundle, latest.projectPath, assetSources);
+        const result = await writeQueueRef.current.run(async () => {
+          if (!importIsCurrent()) return undefined;
+          return saveProject(bundleToArchive, projectPath, assetSources);
+        });
         if (!result) throw new Error("资源保存已取消");
-        const storedPath = desktopProjectAssetPath(latest.projectPath, relativePath);
+        if (!importIsCurrent()) return;
+        const storedPath = desktopProjectAssetPath(projectPath, relativePath);
         if (kind === "audio") {
-          setAudio((current) => ({ ...current, sourcePath: storedPath, allowOverwrite: false, missing: false }));
+          updateAudio((current) => ({ ...current, sourcePath: storedPath, allowOverwrite: false, missing: false }));
         } else {
-          setJacket({ name: relativePath, sourcePath: storedPath, allowOverwrite: false, missing: false });
+          updateJacket({ name: relativePath, sourcePath: storedPath, allowOverwrite: false, missing: false });
         }
-        latest.markSaved(result.path);
-        clearAutosave();
-        latest.setStatusMessage(result.warnings.length > 0
-          ? `资源已归档并保存；${result.warnings.join("；")}`
-          : `${kind === "audio" ? "音频" : "曲绘"}已归档到工程目录并保存`);
+        const current = useEditorStore.getState();
+        const savedSnapshotIsCurrent = current.bundle === bundleToArchive;
+        current.markSaved(result.path, bundleToArchive);
+        if (savedSnapshotIsCurrent) clearAutosave();
+        current.setStatusMessage(result.warnings.length > 0
+          ? `资源已归档并保存；${result.warnings.join("；")}${savedSnapshotIsCurrent ? "" : "；仍有后续修改未保存"}`
+          : `${kind === "audio" ? "音频" : "曲绘"}已归档到工程目录并保存${savedSnapshotIsCurrent ? "" : "；仍有后续修改未保存"}`);
       } else {
         state.setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}已载入；便携工程不会嵌入资源文件`);
       }
     } catch (error) {
+      if (error instanceof AudioLoadSupersededError) return;
+      if (!importIsCurrent()) return;
       const message = error instanceof Error ? error.message : String(error);
       useEditorStore.getState().setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}导入失败：${message}`);
       useEditorStore.getState().showAlert("资源导入失败", message);
     }
-  }, [audio, jacket]);
+  }, [updateAudio, updateJacket]);
 
   const pickDesktopAudio = useCallback(async () => {
+    const epoch = projectSessionEpochRef.current;
+    const generation = ++assetLoadGenerationRef.current.audio;
     try {
       const asset = await openDesktopAudio();
+      if (epoch !== projectSessionEpochRef.current
+        || generation !== assetLoadGenerationRef.current.audio) return;
       if (asset) await importProjectAsset("audio", asset.file, asset.sourcePath);
     } catch (error) {
+      if (epoch !== projectSessionEpochRef.current
+        || generation !== assetLoadGenerationRef.current.audio) return;
       const message = error instanceof Error ? error.message : String(error);
       store.setStatusMessage(`音频导入失败：${message}`);
       store.showAlert("资源导入失败", message);
@@ -338,10 +463,16 @@ export default function App() {
   }, [importProjectAsset, store]);
 
   const pickDesktopJacket = useCallback(async () => {
+    const epoch = projectSessionEpochRef.current;
+    const generation = ++assetLoadGenerationRef.current.jacket;
     try {
       const asset = await openDesktopJacket();
+      if (epoch !== projectSessionEpochRef.current
+        || generation !== assetLoadGenerationRef.current.jacket) return;
       if (asset) await importProjectAsset("jacket", asset.file, asset.sourcePath);
     } catch (error) {
+      if (epoch !== projectSessionEpochRef.current
+        || generation !== assetLoadGenerationRef.current.jacket) return;
       const message = error instanceof Error ? error.message : String(error);
       store.setStatusMessage(`曲绘导入失败：${message}`);
       store.showAlert("资源导入失败", message);
@@ -349,9 +480,10 @@ export default function App() {
   }, [importProjectAsset, store]);
 
   const importNativeSource = useCallback(async (source: NativeChartSource) => {
-    if (store.bundle && store.dirty && !window.confirm("当前工程有未保存修改，仍要导入并创建新工程吗？")) return;
     try {
       const parsed = parseNativeChart(source.text, "forbidden");
+      const state = useEditorStore.getState();
+      if (state.bundle && state.dirty && !window.confirm("当前工程有未保存修改，仍要导入并创建新工程吗？")) return;
       setNativeImport({
         chart: parsed.chart,
         title: titleFromNativeFileName(source.fileName),
@@ -369,56 +501,71 @@ export default function App() {
   }, [store]);
 
   const importNativeFile = useCallback(async (file: File) => {
+    const generation = ++nativeImportGenerationRef.current;
     try {
-      await importNativeSource(await readNativeChartFile(file));
+      const source = await readNativeChartFile(file);
+      if (generation !== nativeImportGenerationRef.current) return;
+      await importNativeSource(source);
     } catch (error) {
+      if (generation !== nativeImportGenerationRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
       store.showAlert("不支持的谱面文件", message);
     }
   }, [importNativeSource, store]);
 
   const pickDesktopNativeChart = useCallback(async () => {
+    const generation = ++nativeImportGenerationRef.current;
     try {
       const source = await openDesktopNativeChart();
+      if (generation !== nativeImportGenerationRef.current) return;
       if (source) await importNativeSource(source);
     } catch (error) {
+      if (generation !== nativeImportGenerationRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
       store.showAlert("不支持的谱面文件", message);
     }
   }, [importNativeSource, store]);
 
   const loadPortable = useCallback(async (file: File) => {
+    const requestGeneration = ++projectLoadGenerationRef.current;
     try {
-      audioTransport.unload();
       const parsed = await parsePortableProjectWithWarnings(file);
+      if (requestGeneration !== projectLoadGenerationRef.current) return;
+      const state = useEditorStore.getState();
+      if (state.bundle && state.dirty && !window.confirm("当前工程有未保存修改，仍要导入便携工程吗？")) {
+        state.setStatusMessage("已取消导入便携工程");
+        return;
+      }
+      beginProjectSession();
       const portableAudio = parsed.bundle.manifest.assets.audio;
       const portableJacket = parsed.bundle.manifest.assets.jacket;
-      setAudio({ name: portableAudio, durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array(), missing: Boolean(portableAudio) });
-      setJacket({ name: portableJacket, missing: Boolean(portableJacket) });
-      store.loadProject(parsed.bundle);
+      updateAudio({ ...emptyAudioState(), name: portableAudio, missing: Boolean(portableAudio) });
+      updateJacket({ name: portableJacket, missing: Boolean(portableJacket) });
+      state.loadProject(parsed.bundle);
       const missing = [portableAudio && "音频", portableJacket && "曲绘"].filter(Boolean);
       const messages = [
         ...parsed.warnings,
         ...(missing.length > 0 ? [`便携工程不包含${missing.join("和")}文件，请重新选择`] : []),
       ];
-      store.setStatusMessage(messages.length > 0 ? `工程已打开；${messages.join("；")}` : "工程已打开");
+      state.setStatusMessage(messages.length > 0 ? `工程已打开；${messages.join("；")}` : "工程已打开");
     } catch (error) {
+      if (requestGeneration !== projectLoadGenerationRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
-      store.setStatusMessage(`工程文件无效：${message}`);
-      store.showAlert("工程文件无效", message);
+      useEditorStore.getState().setStatusMessage(`工程文件无效：${message}`);
+      useEditorStore.getState().showAlert("工程文件无效", message);
     }
-  }, [store]);
+  }, [beginProjectSession, updateAudio, updateJacket]);
 
   useEffect(() => {
     if (store.bundle?.manifest.assets.audio) return;
     audioTransport.unload();
-    setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
-  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio]);
+    updateAudio(emptyAudioState());
+  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio, updateAudio]);
 
   useEffect(() => {
     if (store.bundle?.manifest.assets.jacket) return;
-    setJacket({});
-  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.jacket]);
+    updateJacket({});
+  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.jacket, updateJacket]);
 
   useEffect(() => {
     audioTransport.setPlaybackRate(store.playbackRate);
@@ -476,10 +623,10 @@ export default function App() {
     restoredRef.current = true;
     const autosave = readAutosave();
     if (autosave && window.confirm("检测到上次未正式保存的恢复数据，是否载入？")) {
-      store.loadProject(autosave);
-      store.setStatusMessage("已恢复自动保存数据");
+      beginProjectSession();
+      store.restoreAutosave(autosave);
     }
-  }, [store]);
+  }, [beginProjectSession, store]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -498,10 +645,10 @@ export default function App() {
       } else if (event.ctrlKey && key === "s") {
         event.preventDefault();
         void doSave();
-      } else if (event.ctrlKey && key === "z") {
+      } else if (!editingText && event.ctrlKey && key === "z") {
         event.preventDefault();
         event.shiftKey ? store.redo() : store.undo();
-      } else if (event.ctrlKey && key === "y") {
+      } else if (!editingText && event.ctrlKey && key === "y") {
         event.preventDefault();
         store.redo();
       } else if (!editingText && (event.key === "Delete" || event.key === "Backspace")) {
@@ -510,7 +657,7 @@ export default function App() {
       } else if (!editingText && event.code === "Space") {
         event.preventDefault();
         if (!document.querySelector(".timeline-surface:hover")) togglePlayback();
-      } else if (!editingText) {
+      } else if (!editingText && !event.ctrlKey && !event.metaKey && !event.altKey) {
         const shortcuts = ["tap", "hold", "flick-left", "flick-right", "sky-area", "tempo", "scroll", "lane"] as const;
         const index = Number(event.key) - 1;
         if (index >= 0 && index < shortcuts.length) store.setTool(shortcuts[index]);
@@ -545,21 +692,29 @@ export default function App() {
     projectName: string,
     folderName: string,
   ) => {
-    if (difficultyDialog === "add") {
-      store.addDifficulty(difficulty, level);
-      setDifficultyDialog(undefined);
-      return;
-    }
+    if (projectCreationPendingRef.current) return;
+    projectCreationPendingRef.current = true;
+    const createsProject = difficultyDialog !== "add";
+    const requestGeneration = createsProject
+      ? ++projectLoadGenerationRef.current
+      : projectLoadGenerationRef.current;
     const bundle = difficultyDialog === "native" && nativeImport
       ? createProjectFromNativeChart(nativeImport.chart, difficulty, level, projectName)
       : createEmptyProject(difficulty, level, projectName);
     try {
+      if (difficultyDialog === "add") {
+        store.addDifficulty(difficulty, level);
+        setDifficultyDialog(undefined);
+        return;
+      }
       if (isTauriRuntime()) {
         const created = await createDesktopProject(bundle, folderName);
+        if (requestGeneration !== projectLoadGenerationRef.current) return;
         if (!created) {
           store.setStatusMessage("已取消创建工程");
           return;
         }
+        beginProjectSession();
         store.loadProject(bundle, created.path);
         const warnings = [
           ...(nativeImport?.warnings ?? []),
@@ -569,28 +724,30 @@ export default function App() {
           ? `工程已创建；${warnings.join("；")}`
           : `工程已创建：${created.path}`);
       } else if (difficultyDialog === "native" && nativeImport) {
+        beginProjectSession();
         store.createImportedProject(bundle);
         if (nativeImport.warnings.length > 0) {
           store.setStatusMessage(`原生谱面已导入，发现 ${nativeImport.warnings.length} 条警告`);
         }
       } else {
+        beginProjectSession();
         store.createProject(difficulty, level, projectName);
       }
-      audioTransport.unload();
-      setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
-      setJacket({});
       setNativeImport(undefined);
       setRequireFolderName(false);
       setDifficultyDialog(undefined);
     } catch (error) {
+      if (requestGeneration !== projectLoadGenerationRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
       if (message.includes("PROJECT_FOLDER_EXISTS:")) setRequireFolderName(true);
       store.setStatusMessage(`工程创建失败：${message}`);
       store.showAlert("无法创建工程", message.includes("PROJECT_FOLDER_EXISTS:")
         ? "所选父目录中已存在同名文件夹，请指定新的文件夹名后重试。"
         : message);
+    } finally {
+      projectCreationPendingRef.current = false;
     }
-  }, [difficultyDialog, nativeImport, store]);
+  }, [beginProjectSession, difficultyDialog, nativeImport, store]);
 
   const dialogDifficulties = difficultyDialog === "add" && store.bundle
     ? DIFFICULTIES.filter((difficulty) => !store.bundle?.charts[difficulty])

@@ -76,7 +76,7 @@ interface DifficultyDialogProps {
     level: string,
     projectName: string,
     folderName: string,
-  ) => void;
+  ) => void | Promise<void>;
 }
 
 export function DifficultyDialog({
@@ -94,12 +94,15 @@ export function DifficultyDialog({
   const [folderName, setFolderName] = useState(suggestProjectFolderName(initialProjectName));
   const [folderTouched, setFolderTouched] = useState(false);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const isNative = mode === "native";
   const ownsProject = mode === "create" || isNative;
   const needsFolderName = ownsProject
     && desktopRuntime
     && (requireFolderName || !isValidWindowsProjectFolderName(projectName));
-  const submit = () => {
+  const submit = async () => {
+    if (submittingRef.current) return;
     if (ownsProject && !projectName.trim()) {
       setError("请输入工程名。");
       return;
@@ -110,11 +113,18 @@ export function DifficultyDialog({
       return;
     }
     setError("");
-    onSubmit(difficulty, level, projectName, requestedFolder);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await onSubmit(difficulty, level, projectName, requestedFolder);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
   return (
     <div className="dialog-backdrop" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onCancel();
+      if (!submitting && event.target === event.currentTarget) onCancel();
     }}>
       <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="difficulty-dialog-title">
         <p className="panel-kicker">{isNative ? "IMPORT NATIVE CHART" : mode === "create" ? "NEW PROJECT" : "ADD CHART"}</p>
@@ -124,6 +134,7 @@ export function DifficultyDialog({
             <span>工程名</span>
             <input
               value={projectName}
+              disabled={submitting}
               onChange={(event) => {
                 const next = event.target.value;
                 setProjectName(next);
@@ -139,6 +150,7 @@ export function DifficultyDialog({
             <span>文件夹名</span>
             <input
               value={folderName}
+              disabled={submitting}
               onChange={(event) => {
                 setFolderTouched(true);
                 setFolderName(event.target.value);
@@ -150,7 +162,7 @@ export function DifficultyDialog({
         )}
         <label className="dialog-field">
           <span>难度</span>
-          <select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)} autoFocus={!ownsProject}>
+          <select value={difficulty} disabled={submitting} onChange={(event) => setDifficulty(event.target.value as Difficulty)} autoFocus={!ownsProject}>
             {difficulties.map((item) => (
               <option key={item} value={item}>{DIFFICULTY_LABELS[item]}</option>
             ))}
@@ -158,15 +170,15 @@ export function DifficultyDialog({
         </label>
         <label className="dialog-field">
           <span>定数</span>
-          <input value={level} onChange={(event) => setLevel(event.target.value)} placeholder="可留空，例如 10 或 10+" />
+          <input value={level} disabled={submitting} onChange={(event) => setLevel(event.target.value)} placeholder="可留空，例如 10 或 10+" />
         </label>
         {mode === "add" && <p className="dialog-hint">将复制当前谱面的基础 BPM、拍号和偏移；音符与控制事件保持为空。</p>}
         {isNative && <p className="dialog-hint">原生文本不包含曲名、难度或定数；这些信息只写入新工程 manifest。</p>}
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          <button type="button" onClick={onCancel}>取消</button>
-          <button type="button" className="primary" onClick={submit}>
-            {isNative ? "导入并创建工程" : mode === "create" ? "创建工程" : "添加难度"}
+          <button type="button" disabled={submitting} onClick={onCancel}>取消</button>
+          <button type="button" className="primary" disabled={submitting} onClick={() => { void submit(); }}>
+            {submitting ? "处理中…" : isNative ? "导入并创建工程" : mode === "create" ? "创建工程" : "添加难度"}
           </button>
         </div>
       </section>

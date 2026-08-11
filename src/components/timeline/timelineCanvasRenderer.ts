@@ -243,14 +243,16 @@ function drawDensityMarkers(
   controlEventFocus: ControlEventFocus,
 ): void {
   const binCount = Math.max(1, Math.floor(surfaceWidth));
-  const eventBins = new Uint16Array(binCount);
-  const skyAreaBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
-  const flickLeftBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
-  const flickRightBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
-  const groundBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
+  const tempoBins = new Uint32Array(binCount);
+  const scrollBins = new Uint32Array(binCount);
+  const skyAreaBins = Array.from({ length: 6 }, () => new Uint32Array(binCount));
+  const flickLeftBins = Array.from({ length: 6 }, () => new Uint32Array(binCount));
+  const flickRightBins = Array.from({ length: 6 }, () => new Uint32Array(binCount));
+  const groundBins = Array.from({ length: 6 }, () => new Uint32Array(binCount));
   for (const object of visibleObjects) {
     const x = Math.max(0, Math.min(binCount - 1, Math.floor(timelineXAtTime(object.startUs, view, surfaceWidth))));
-    if (object.kind === "tempo" || object.kind === "scroll-speed") eventBins[x] += 1;
+    if (object.kind === "tempo") tempoBins[x] += 1;
+    if (object.kind === "scroll-speed") scrollBins[x] += 1;
     if (isSkyTimelineObject(object)) {
       const targetBins = object.kind === "sky-area"
         ? skyAreaBins
@@ -270,7 +272,7 @@ function drawDensityMarkers(
   }
   let maximum = 1;
   for (let x = 0; x < binCount; x += 1) {
-    maximum = Math.max(maximum, eventBins[x]);
+    maximum = Math.max(maximum, tempoBins[x], scrollBins[x]);
     for (let lane = 0; lane < 6; lane += 1) {
       maximum = Math.max(
         maximum,
@@ -282,9 +284,13 @@ function drawDensityMarkers(
     }
   }
   for (let x = 0; x < binCount; x += 1) {
-    if (eventBins[x] > 0) {
-      context.fillStyle = TIMELINE_COLORS.scroll;
-      context.globalAlpha = (controlEventFocus === "all" ? 0.24 : 0.42) + eventBins[x] / maximum * 0.5;
+    for (const [bins, kind] of [
+      [tempoBins, "tempo"],
+      [scrollBins, "scroll-speed"],
+    ] as const) {
+      if (bins[x] === 0) continue;
+      context.fillStyle = timelineObjectColor(kind);
+      context.globalAlpha = (controlEventFocus === kind ? 0.42 : 0.24) + bins[x] / maximum * 0.5;
       context.fillRect(x, MARKER_TOP + 1, 1, EVENT_STRIP_HEIGHT - 2);
     }
     for (let lane = 0; lane < 6; lane += 1) {

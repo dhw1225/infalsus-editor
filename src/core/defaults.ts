@@ -1,4 +1,5 @@
 import { rational, rationalFromFloat } from "./rational";
+import { bpmNumberToMicro } from "./timing";
 import type {
   ChartV1,
   Difficulty,
@@ -66,7 +67,7 @@ export function createEmptyChart(difficulty: Difficulty, bpm = 170, level = ""):
     difficulty,
     level,
     baseTiming: {
-      bpmMicro: Math.round(bpm * 1_000_000),
+      bpmMicro: bpmNumberToMicro(bpm),
       beats: rational(4),
       offsetUs: 0,
     },

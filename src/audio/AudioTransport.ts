@@ -26,6 +26,14 @@ export interface AudioLoadResult {
   transientTimesUs: Float64Array;
 }
 
+/** Raised when a newer load/unload/playback operation invalidates an in-flight decode. */
+export class AudioLoadSupersededError extends Error {
+  constructor() {
+    super("音频载入已被较新的操作取代");
+    this.name = "AudioLoadSupersededError";
+  }
+}
+
 type EndListener = () => void;
 type HitSoundListener = (event: HitSoundEvent) => void;
 export type { HitSoundBufferLoader } from "./HitSoundScheduler";
@@ -39,7 +47,8 @@ export class AudioTransport {
   private readonly clock = new PlaybackClock();
   private readonly hitSoundScheduler: HitSoundScheduler;
   private readonly metronomeScheduler: MetronomeScheduler;
-  private operationGeneration = 0;
+  private loadGeneration = 0;
+  private playbackGeneration = 0;
   private endListeners = new Set<EndListener>();
 
   constructor(options: AudioTransportOptions = {}) {
@@ -56,7 +65,9 @@ export class AudioTransport {
 
   async load(file: File): Promise<AudioLoadResult> {
     this.stopPlayback();
+    const generation = ++this.loadGeneration;
     const decoded = await decodeAudioFile(this.musicSource.getContext(), file);
+    if (generation !== this.loadGeneration) throw new AudioLoadSupersededError();
     this.musicSource.setBuffer(decoded.buffer);
     this.clock.reset(0);
     return {
@@ -72,6 +83,7 @@ export class AudioTransport {
   }
 
   unload(): void {
+    ++this.loadGeneration;
     this.stopPlayback();
     this.musicSource.setBuffer(undefined);
     this.clock.reset(0);
@@ -96,12 +108,13 @@ export class AudioTransport {
   }
 
   async play(fromUs = this.clock.snapshot().pausedAtUs): Promise<void> {
-    const generation = ++this.operationGeneration;
+    ++this.loadGeneration;
+    const generation = ++this.playbackGeneration;
     const context = await this.musicSource.resume();
-    if (generation !== this.operationGeneration) return;
+    if (generation !== this.playbackGeneration) return;
 
     await this.hitSoundScheduler.prepare();
-    if (generation !== this.operationGeneration) return;
+    if (generation !== this.playbackGeneration) return;
 
     this.musicSource.stop();
     this.hitSoundScheduler.stop();
@@ -132,7 +145,7 @@ export class AudioTransport {
 
   pause(): number {
     if (!this.clock.isPlaying()) {
-      ++this.operationGeneration;
+      ++this.playbackGeneration;
       this.musicSource.stop();
       this.hitSoundScheduler.stop();
       this.metronomeScheduler.stop();
@@ -144,13 +157,14 @@ export class AudioTransport {
     return positionUs;
   }
 
-  seek(timeUs: number): void {
+  seek(timeUs: number): number {
     const wasPlaying = this.clock.isPlaying();
     this.pause();
     const positionUs = this.clampPosition(timeUs);
     this.clock.setPausedPosition(positionUs);
     this.hitSoundScheduler.resetCursor(positionUs);
     if (wasPlaying) void this.play(positionUs);
+    return positionUs;
   }
 
   setPlaybackRate(rate: number): void {
@@ -189,9 +203,9 @@ export class AudioTransport {
     const positionUs = this.currentTimeUs();
     this.hitSoundScheduler.replaceEvents(events, positionUs);
     if (!this.clock.isPlaying()) return;
-    const generation = this.operationGeneration;
+    const generation = this.playbackGeneration;
     void this.hitSoundScheduler.prepare().then(() => {
-      if (generation === this.operationGeneration) {
+      if (generation === this.playbackGeneration) {
         this.hitSoundScheduler.schedulePreparedWindow();
       }
     });
@@ -227,7 +241,11 @@ export class AudioTransport {
   }
 
   private clampPosition(timeUs: number): number {
-    const finiteTimeUs = Number.isFinite(timeUs) ? Math.round(timeUs) : 0;
+    const finiteTimeUs = Number.isSafeInteger(timeUs)
+      ? timeUs
+      : Number.isFinite(timeUs)
+        ? Math.max(Number.MIN_SAFE_INTEGER, Math.min(Number.MAX_SAFE_INTEGER, Math.round(timeUs)))
+        : 0;
     const lowerBounded = Math.max(MIN_CHART_TIME_US, finiteTimeUs);
     return this.musicSource.hasAudio()
       ? Math.min(this.durationUs(), lowerBounded)
@@ -260,7 +278,7 @@ export class AudioTransport {
   }
 
   private stopPlayback(resetCursor = true): void {
-    ++this.operationGeneration;
+    ++this.playbackGeneration;
     const pausedAtUs = this.clock.snapshot().pausedAtUs;
     this.clock.pauseAt(pausedAtUs);
     this.musicSource.stop();

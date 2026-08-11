@@ -136,6 +136,7 @@ describe("TimingMap", () => {
     expect(microsecondsToMilliseconds(Number.NaN)).toBe(0);
     expect(millisecondsToMicroseconds(571)).toBe(571_000);
     expect(millisecondsToMicroseconds(-1)).toBe(-1_000);
+    expect(millisecondsToMicroseconds(Number.MAX_SAFE_INTEGER)).toBeNaN();
     expect(formatMilliseconds(571_499)).toBe("571 ms");
   });
 });

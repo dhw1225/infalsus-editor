@@ -2,11 +2,27 @@ import { z } from "zod";
 import { migrateProjectBundle } from "./migrations";
 import type { ProjectBundleV1, ProjectManifestV2 } from "./types";
 
+// Tauri's production CSP intentionally forbids eval; keep Zod on its interpreter path.
+z.config({ jitless: true });
+
 const safeInteger = z.number().int().safe();
 const uuidLike = z.string().min(1);
+const WINDOWS_RESERVED_NAMES = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+
+export function isValidProjectSiblingFileName(value: string): boolean {
+  return value.length > 0
+    && value.trim().length > 0
+    && !/[\\/]/.test(value)
+    && !/[\u0000-\u001f<>:"|?*]/.test(value)
+    && !/[ .]$/.test(value)
+    && value !== "."
+    && value !== ".."
+    && !WINDOWS_RESERVED_NAMES.test(value);
+}
+
 const siblingFileName = z.string().min(1).refine(
-  (value) => !/[\\/]/.test(value) && value !== "." && value !== "..",
-  { message: "File paths must refer to a direct child of the project directory" },
+  isValidProjectSiblingFileName,
+  { message: "File paths must be valid Windows direct children of the project directory" },
 );
 const siblingChartFileName = siblingFileName.regex(/\.spc$/i, "Chart files must use the .spc extension");
 const rationalSchema = z.object({
@@ -34,9 +50,17 @@ const holdSchema = z.object({
   id: uuidLike,
   type: z.literal("hold"),
   timeUs: safeInteger,
-  durationUs: safeInteger,
+  durationUs: safeInteger.positive(),
   laneStart: safeInteger,
   laneSpan: safeInteger,
+}).superRefine((hold, context) => {
+  if (!Number.isSafeInteger(hold.timeUs + hold.durationUs)) {
+    context.addIssue({
+      code: "custom",
+      path: ["durationUs"],
+      message: "Hold end time must remain within safe integer precision",
+    });
+  }
 });
 
 const flickSchema = z.object({
@@ -142,6 +166,26 @@ export const projectManifestSchema = z.object({
       })),
     }).optional(),
   })).min(1).max(4),
+}).superRefine((manifest, context) => {
+  const destinations = new Map<string, string>([["project.ifproj.json", "project.ifproj.json"]]);
+  const register = (value: string, path: Array<string | number>) => {
+    const key = value.toLocaleLowerCase("en-US");
+    const previous = destinations.get(key);
+    if (previous) {
+      context.addIssue({
+        code: "custom",
+        path,
+        message: `Project files collide on Windows: ${previous} and ${value}`,
+      });
+      return;
+    }
+    destinations.set(key, value);
+  };
+  manifest.charts.forEach((reference, index) => {
+    register(reference.chartFile, ["charts", index, "chartFile"]);
+  });
+  if (manifest.assets.audio) register(manifest.assets.audio, ["assets", "audio"]);
+  if (manifest.assets.jacket) register(manifest.assets.jacket, ["assets", "jacket"]);
 });
 
 const projectChartsSchema = z.object({
@@ -233,6 +277,30 @@ export const portableProjectSchema = z.object({
       path: ["charts"],
       message: "Portable project must contain at least one native chart source",
     });
+  }
+  const referenced = new Set(project.manifest.charts.map((reference) => reference.difficulty));
+  const present = new Set(
+    Object.entries(project.charts)
+      .filter(([, source]) => source !== undefined)
+      .map(([difficulty]) => difficulty),
+  );
+  for (const difficulty of referenced) {
+    if (!present.has(difficulty)) {
+      context.addIssue({
+        code: "custom",
+        path: ["charts", difficulty],
+        message: `Portable project is missing chart source ${difficulty}`,
+      });
+    }
+  }
+  for (const difficulty of present) {
+    if (!referenced.has(difficulty as typeof project.manifest.charts[number]["difficulty"])) {
+      context.addIssue({
+        code: "custom",
+        path: ["charts", difficulty],
+        message: `Portable project contains unreferenced chart source ${difficulty}`,
+      });
+    }
   }
 });
 

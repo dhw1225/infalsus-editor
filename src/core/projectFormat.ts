@@ -132,6 +132,7 @@ export function parsePortableProject(input: unknown): NativeProjectParseResult {
 }
 
 export function serializeNativeProject(bundle: ProjectBundleV1): NativeProjectSerialization {
+  projectBundleSchema.parse(bundle);
   const manifest = manifestForBundle(bundle);
   const warnings: string[] = [];
   const charts = manifest.charts.map((reference) => {

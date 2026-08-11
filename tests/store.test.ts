@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { rationalFromFloat, validateChart } from "../src/core";
+import { createEmptyProject, rationalFromFloat, validateChart } from "../src/core";
 import { useEditorStore } from "../src/store/editorStore";
 import {
   setPlaybackPositionUs,
@@ -65,6 +65,30 @@ describe("command history", () => {
     const id = useEditorStore.getState().addAt(250_000, 3);
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(useEditorStore.getState().selectedIds).toEqual([id]);
+  });
+
+  it("does not clear newer edits when an older asynchronous save snapshot finishes", () => {
+    const state = useEditorStore.getState();
+    state.markSaved("D:\\charts\\timing");
+    const savedSnapshot = useEditorStore.getState().bundle!;
+    state.execute("保存期间修改", (draft) => {
+      draft.manifest.metadata.title = "Newer title";
+    });
+
+    useEditorStore.getState().markSaved("D:\\charts\\timing", savedSnapshot);
+    expect(useEditorStore.getState()).toMatchObject({
+      dirty: true,
+      projectPath: "D:\\charts\\timing",
+      statusMessage: "已保存快照；仍有后续修改未保存",
+    });
+
+    const otherProject = createEmptyProject("minimal", "", "Other project");
+    useEditorStore.getState().loadProject(otherProject, "D:\\charts\\other");
+    useEditorStore.getState().markSaved("D:\\charts\\timing", savedSnapshot);
+    expect(useEditorStore.getState()).toMatchObject({
+      projectPath: "D:\\charts\\other",
+      statusMessage: "工程已打开",
+    });
   });
 
   it("keeps timeline view and loop state transient while aligning beat zero through history", () => {
@@ -762,5 +786,75 @@ describe("command history", () => {
     const eventId = useEditorStore.getState().addAt(300_000, 0)!;
     useEditorStore.getState().setSelection([blockingId, eventId]);
     expect(useEditorStore.getState().mirrorSelected()).toBe(false);
+  });
+
+  it("atomically rejects commands and gesture commits outside safe integer persistence", () => {
+    const state = useEditorStore.getState();
+    state.markSaved();
+    const before = state.bundle;
+    expect(state.execute("写入不安全时间", (draft) => {
+      draft.charts.minimal!.notes.push({
+        id: "unsafe",
+        type: "tap",
+        timeUs: Number.MAX_SAFE_INTEGER + 1,
+        laneStart: 2,
+        laneSpan: 1,
+      });
+    })).toBe(false);
+    expect(useEditorStore.getState().bundle).toBe(before);
+    expect(useEditorStore.getState().dirty).toBe(false);
+
+    expect(state.execute("加入边界按键", (draft) => {
+      draft.charts.minimal!.notes.push({
+        id: "edge",
+        type: "tap",
+        timeUs: Number.MAX_SAFE_INTEGER - 10,
+        laneStart: 2,
+        laneSpan: 1,
+      });
+    })).toBe(true);
+    useEditorStore.getState().setSelection(["edge"]);
+    const validBundle = useEditorStore.getState().bundle;
+    expect(useEditorStore.getState().beginNoteEdit("溢出移动")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(100, 0);
+    useEditorStore.getState().commitNoteEdit();
+    expect(useEditorStore.getState().bundle).toBe(validBundle);
+    expect(useEditorStore.getState().noteEditGesture).toBeUndefined();
+  });
+
+  it("blocks history mutations while playing or editing without clearing selection", () => {
+    const id = useEditorStore.getState().addAt(250_000, 2)!;
+    const withNote = useEditorStore.getState().bundle;
+    useEditorStore.getState().setPlaying(true);
+    expect(useEditorStore.getState().execute("播放中修改", (draft) => {
+      draft.manifest.metadata.title = "must not change";
+    })).toBe(false);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().deleteSelected();
+    expect(useEditorStore.getState().bundle).toBe(withNote);
+    expect(useEditorStore.getState().selectedIds).toEqual([id]);
+    expect(useEditorStore.getState().beginNoteEdit("播放中手势")).toBe(false);
+
+    useEditorStore.getState().setPlaying(false);
+    expect(useEditorStore.getState().beginNoteEdit("进行中手势")).toBe(true);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().deleteSelected();
+    expect(useEditorStore.getState().selectedIds).toEqual([id]);
+    expect(useEditorStore.getState().noteEditGesture).toBeDefined();
+    useEditorStore.getState().cancelNoteEdit();
+  });
+
+  it("restores autosave data as dirty and without a trusted disk path", () => {
+    const autosave = createEmptyProject("ultimate", "10", "Recovered");
+    useEditorStore.getState().markSaved("D:\\charts\\old");
+    useEditorStore.getState().restoreAutosave(autosave);
+
+    expect(useEditorStore.getState()).toMatchObject({
+      bundle: autosave,
+      activeDifficulty: "ultimate",
+      dirty: true,
+      projectPath: undefined,
+      statusMessage: "已恢复自动保存数据；请正式保存工程",
+    });
   });
 });

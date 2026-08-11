@@ -40,6 +40,7 @@ function CurrentBpmControl({ chart, onPause }: { chart: ChartV1; onPause: () => 
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
   const [draft, setDraft] = useState((source.bpmMicro / 1_000_000).toFixed(2));
   const [editing, setEditing] = useState(false);
+  const cancelBlurCommitRef = useRef(false);
 
   useEffect(() => {
     if (!editing) setDraft((tempoSourceAt(chart, playbackPositionUs()).bpmMicro / 1_000_000).toFixed(2));
@@ -47,6 +48,10 @@ function CurrentBpmControl({ chart, onPause }: { chart: ChartV1; onPause: () => 
 
   const commit = () => {
     setEditing(false);
+    if (cancelBlurCommitRef.current) {
+      cancelBlurCommitRef.current = false;
+      return;
+    }
     const bpm = Number(draft);
     if (!Number.isFinite(bpm) || bpm < 1) {
       setDraft((tempoSourceAt(chart, playbackPositionUs()).bpmMicro / 1_000_000).toFixed(2));
@@ -70,6 +75,8 @@ function CurrentBpmControl({ chart, onPause }: { chart: ChartV1; onPause: () => 
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") {
+            event.preventDefault();
+            cancelBlurCommitRef.current = true;
             setEditing(false);
             setDraft((tempoSourceAt(chart, playbackPositionUs()).bpmMicro / 1_000_000).toFixed(2));
             event.currentTarget.blur();

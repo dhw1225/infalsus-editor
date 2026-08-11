@@ -75,7 +75,7 @@ export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
     const state = get();
     if (!state.bundle || !state.activeDifficulty || state.bundle.charts[difficulty]) return false;
     const sourceTiming = chartOf(state.bundle, state.activeDifficulty).baseTiming;
-    state.execute(`添加 ${difficulty.toUpperCase()} 难度`, (draft) => {
+    const committed = state.execute(`添加 ${difficulty.toUpperCase()} 难度`, (draft) => {
       const chart = createEmptyChart(difficulty, sourceTiming.bpmMicro / 1_000_000, level);
       chart.baseTiming = { ...sourceTiming };
       draft.charts[difficulty] = chart;
@@ -87,6 +87,7 @@ export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
       });
       sortChartReferences(draft);
     }, difficulty);
+    if (!committed) return false;
     set({
       selectedIds: [],
       timeRangeStartUs: undefined,
@@ -111,12 +112,13 @@ export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
     const nextDifficulty = state.activeDifficulty === difficulty
       ? (remaining.find((candidate) => DIFFICULTIES.indexOf(candidate) > removedIndex) ?? remaining[0])
       : state.activeDifficulty;
-    state.execute(`移除 ${difficulty.toUpperCase()} 难度`, (draft) => {
+    const committed = state.execute(`移除 ${difficulty.toUpperCase()} 难度`, (draft) => {
       delete draft.charts[difficulty];
       draft.manifest.charts = draft.manifest.charts.filter(
         (reference) => reference.difficulty !== difficulty,
       );
     }, nextDifficulty);
+    if (!committed) return false;
     set({
       selectedIds: [],
       timeRangeStartUs: undefined,
@@ -155,11 +157,46 @@ export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
     });
   },
 
-  markSaved: (projectPath) => set((state) => ({
-    dirty: false,
-    projectPath: projectPath ?? state.projectPath,
-    statusMessage: "工程已保存",
-  })),
+  restoreAutosave: (bundle) => {
+    setPlaybackPositionUs(0);
+    set({
+      bundle,
+      activeDifficulty: firstDifficulty(bundle),
+      selectedIds: [],
+      timeRangeStartUs: undefined,
+      timeRangeEndUs: undefined,
+      timeRangePhase: "start",
+      activeSkyAreaSegmentId: undefined,
+      noteEditGesture: undefined,
+      timelineView: undefined,
+      timelineCollapsed: false,
+      loopRange: undefined,
+      loopEnabled: false,
+      timingToolsExpanded: true,
+      metronomeEnabled: false,
+      waveformGain: 1,
+      controlEventFocus: "all",
+      playing: false,
+      past: [],
+      future: [],
+      dirty: true,
+      projectPath: undefined,
+      statusMessage: "已恢复自动保存数据；请正式保存工程",
+    });
+  },
+
+  markSaved: (projectPath, savedBundle) => set((state) => {
+    if (savedBundle
+      && state.bundle?.manifest.projectId !== savedBundle.manifest.projectId) return state;
+    const savedSnapshotIsCurrent = savedBundle === undefined || state.bundle === savedBundle;
+    return {
+      dirty: savedSnapshotIsCurrent ? false : state.dirty,
+      projectPath: projectPath ?? state.projectPath,
+      statusMessage: savedSnapshotIsCurrent
+        ? "工程已保存"
+        : "已保存快照；仍有后续修改未保存",
+    };
+  }),
   setActiveDifficulty: (activeDifficulty) => set((state) => (
     state.bundle?.charts[activeDifficulty]
       ? {

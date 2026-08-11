@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AudioTransport } from "../src/audio/AudioTransport";
+import { AudioLoadSupersededError, AudioTransport } from "../src/audio/AudioTransport";
 import { createEmptyChart, type HitSoundEvent } from "../src/core";
 
 class FakeAudioParam {
@@ -61,6 +61,7 @@ class FakeSource extends FakeNode {
 
 class FakeAudioContext {
   static instances: FakeAudioContext[] = [];
+  static decodeResults: Array<Promise<FakeBuffer>> = [];
   currentTime = 0;
   sampleRate = 48_000;
   destination = new FakeNode();
@@ -74,7 +75,7 @@ class FakeAudioContext {
   async resume(): Promise<void> {}
 
   async decodeAudioData(): Promise<FakeBuffer> {
-    return new FakeBuffer(48_000, 48_000);
+    return FakeAudioContext.decodeResults.shift() ?? new FakeBuffer(48_000, 48_000);
   }
 
   createGain(): FakeNode & { gain: FakeAudioParam } {
@@ -160,6 +161,7 @@ function instrumentedLoopEvents(
 describe("AudioTransport hit-sound scheduling", () => {
   beforeEach(() => {
     FakeAudioContext.instances = [];
+    FakeAudioContext.decodeResults = [];
     vi.stubGlobal("AudioContext", FakeAudioContext);
     vi.useFakeTimers();
   });
@@ -190,6 +192,117 @@ describe("AudioTransport hit-sound scheduling", () => {
     expect(scheduled).toHaveLength(3);
   });
 
+  it("lets the latest concurrent audio load win and rejects the stale decode", async () => {
+    let resolveFirst!: (buffer: FakeBuffer) => void;
+    let resolveSecond!: (buffer: FakeBuffer) => void;
+    FakeAudioContext.decodeResults = [
+      new Promise((resolve) => { resolveFirst = resolve; }),
+      new Promise((resolve) => { resolveSecond = resolve; }),
+    ];
+    const transport = createTransport();
+    const first = transport.load({
+      name: "old.wav",
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as File);
+    await Promise.resolve();
+    expect(FakeAudioContext.decodeResults).toHaveLength(1);
+    const second = transport.load({
+      name: "new.wav",
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as File);
+    await Promise.resolve();
+    expect(FakeAudioContext.decodeResults).toHaveLength(0);
+
+    resolveSecond(new FakeBuffer(96_000, 48_000));
+    await expect(second).resolves.toMatchObject({ name: "new.wav", durationUs: 2_000_000 });
+    resolveFirst(new FakeBuffer(48_000, 48_000));
+    await expect(first).rejects.toBeInstanceOf(AudioLoadSupersededError);
+    expect(transport.durationUs()).toBe(2_000_000);
+  });
+
+  it("invalidates an in-flight audio load when the project unloads", async () => {
+    let resolveDecode!: (buffer: FakeBuffer) => void;
+    FakeAudioContext.decodeResults = [new Promise((resolve) => { resolveDecode = resolve; })];
+    const transport = createTransport();
+    const loading = transport.load({
+      name: "stale.wav",
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as File);
+    await Promise.resolve();
+    expect(FakeAudioContext.decodeResults).toHaveLength(0);
+    transport.unload();
+    resolveDecode(new FakeBuffer(48_000, 48_000));
+
+    await expect(loading).rejects.toBeInstanceOf(AudioLoadSupersededError);
+    expect(transport.hasAudio()).toBe(false);
+  });
+
+  it("keeps an in-flight decode alive when an idle pause is requested", async () => {
+    let resolveDecode!: (buffer: FakeBuffer) => void;
+    FakeAudioContext.decodeResults = [new Promise((resolve) => { resolveDecode = resolve; })];
+    const transport = createTransport();
+    const loading = transport.load({
+      name: "keep-loading.wav",
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as File);
+    await Promise.resolve();
+
+    transport.pause();
+    resolveDecode(new FakeBuffer(48_000, 48_000));
+
+    await expect(loading).resolves.toMatchObject({ name: "keep-loading.wav" });
+    expect(transport.hasAudio()).toBe(true);
+  });
+
+  it("lets an explicit play supersede an in-flight decode", async () => {
+    let resolveDecode!: (buffer: FakeBuffer) => void;
+    FakeAudioContext.decodeResults = [new Promise((resolve) => { resolveDecode = resolve; })];
+    const transport = createTransport();
+    const loading = transport.load({
+      name: "stale-after-play.wav",
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as File);
+    await Promise.resolve();
+
+    await transport.play(0);
+    resolveDecode(new FakeBuffer(48_000, 48_000));
+
+    await expect(loading).rejects.toBeInstanceOf(AudioLoadSupersededError);
+    transport.pause();
+  });
+
+  it("returns the actual safe normalized seek position", () => {
+    const transport = createTransport();
+    expect(transport.seek(Number.NaN)).toBe(0);
+    expect(transport.seek(-9_000_000)).toBe(-5_000_000);
+    expect(transport.seek(Number.MAX_VALUE)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(transport.currentTimeUs()).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it("does not start playback after pause wins a pending hit-sound preparation", async () => {
+    let resolveBuffer!: (buffer: AudioBuffer) => void;
+    const loaderStarted = vi.fn();
+    const pendingBuffer = new Promise<AudioBuffer>((resolve) => { resolveBuffer = resolve; });
+    const transport = new AudioTransport({
+      hitSoundBufferLoader: async () => {
+        loaderStarted();
+        return pendingBuffer;
+      },
+    });
+    transport.setHitSoundEvents([{ id: "pending", timeUs: 100_000, kind: "floor", noteId: "pending" }]);
+
+    const play = transport.play(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(loaderStarted).toHaveBeenCalledOnce();
+    transport.pause();
+    resolveBuffer(new FakeBuffer(4_800, 48_000) as unknown as AudioBuffer);
+    await play;
+
+    expect(transport.isPlaying()).toBe(false);
+    expect(FakeAudioContext.instances[0].sources).toHaveLength(0);
+  });
+
   it("schedules accented metronome beats from the timing map and repeats loop starts", async () => {
     const transport = createTransport();
     const chart = createEmptyChart("minimal", 120, "");
@@ -212,6 +325,23 @@ describe("AudioTransport hit-sound scheduling", () => {
     const count = scheduled.length;
     vi.advanceTimersByTime(100);
     expect(scheduled).toHaveLength(count);
+  });
+
+  it("schedules every metronome occurrence when one horizon crosses several short loops", async () => {
+    const transport = createTransport();
+    const scheduled: Array<{ timeUs: number; iteration: number }> = [];
+    transport.setMetronomeChart(createEmptyChart("minimal", 120, ""));
+    transport.setMetronomeEnabled(true);
+    transport.setLoopRange({ startUs: 0, endUs: 50_000 });
+    transport.onMetronomeScheduled((beat) => scheduled.push(beat));
+
+    await transport.play(-1);
+
+    expect(scheduled).toEqual([
+      { timeUs: 0, beat: 0, major: true, iteration: 0 },
+      { timeUs: 0, beat: 0, major: true, iteration: 1 },
+      { timeUs: 0, beat: 0, major: true, iteration: 2 },
+    ]);
   });
 
   it("uses normal and accented clicks across BPM/meter changes at playback rate", async () => {

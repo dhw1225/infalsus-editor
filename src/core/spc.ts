@@ -90,13 +90,13 @@ function arg(args: NativeArgument[], index: number, name: string): NativeArgumen
 
 function positiveInteger(value: number, label: string): number {
   const integer = Math.round(value);
-  if (!Number.isInteger(value) || integer <= 0) throw new Error(`${label} must be a positive integer`);
+  if (!Number.isSafeInteger(value) || integer <= 0) throw new Error(`${label} must be a positive safe integer`);
   return integer;
 }
 
 function nonNegativeInteger(value: number, label: string): number {
   const integer = Math.round(value);
-  if (!Number.isInteger(value) || integer < 0) throw new Error(`${label} must be a non-negative integer`);
+  if (!Number.isSafeInteger(value) || integer < 0) throw new Error(`${label} must be a non-negative safe integer`);
   return integer;
 }
 
@@ -269,7 +269,9 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           const multiplier = arg(args, 1, name).value;
           if (multiplier <= 0) throw new Error("track multiplier must be positive");
           const multiplierMicro = Math.round(multiplier * 1_000_000);
-          if (multiplierMicro <= 0) throw new Error("track multiplier is below fixed-point precision");
+          if (!Number.isSafeInteger(multiplierMicro) || multiplierMicro <= 0) {
+            throw new Error("track multiplier is outside safe fixed-point precision");
+          }
           chart.events.push({
             id: createId(),
             type: "scroll-speed",
@@ -302,12 +304,16 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
         }
         case "hold": {
           requireArity(name, args, 4);
+          const timeUs = timeMsToUs(arg(args, 0, name).value, `${name} time`);
           const durationUs = timeMsToUs(arg(args, 3, name).value, `${name} length`);
           if (durationUs <= 0) throw new Error("hold length must be positive");
+          if (!Number.isSafeInteger(timeUs + durationUs)) {
+            throw new Error("hold end time is outside safe integer precision");
+          }
           chart.notes.push({
             id: createId(),
             type: "hold",
-            timeUs: timeMsToUs(arg(args, 0, name).value, `${name} time`),
+            timeUs,
             laneStart: laneIndex(arg(args, 1, name).value, "hold key"),
             laneSpan: positiveInteger(arg(args, 2, name).value, "hold width"),
             durationUs,
@@ -353,6 +359,9 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
             leftEasing: easingFromNative(arg(args, 7, name).value),
             rightEasing: easingFromNative(arg(args, 8, name).value),
           };
+          if (!Number.isSafeInteger(segment.endUs)) {
+            throw new Error("skyarea end time is outside safe integer precision");
+          }
           const explicitId = nonNegativeInteger(arg(args, 10, name).value, "skyarea group id");
           findOrCreateSkyAreaNote(explicitGroups, explicitId, segment);
           break;

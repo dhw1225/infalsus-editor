@@ -62,6 +62,40 @@ describe("v2 project schema", () => {
     });
     expect(() => parseProjectBundle(stopped)).toThrow(/multiplierMicro/);
   });
+
+  it("rejects unsafe integer tails and Windows-insensitive project file conflicts", () => {
+    const holdOverflow = createEmptyProject();
+    holdOverflow.charts.minimal!.notes.push({
+      id: "overflow",
+      type: "hold",
+      timeUs: Number.MAX_SAFE_INTEGER - 10,
+      durationUs: 11,
+      laneStart: 2,
+      laneSpan: 1,
+    });
+    expect(() => parseProjectBundle(holdOverflow)).toThrow(/safe integer precision/);
+
+    const chartCollision = createEmptyProject();
+    chartCollision.manifest.charts.push({
+      difficulty: "ultimate",
+      chartFile: "MINIMAL.SPC",
+      level: "",
+    });
+    chartCollision.charts.ultimate = {
+      ...structuredClone(chartCollision.charts.minimal!),
+      chartId: "ultimate",
+      difficulty: "ultimate",
+    };
+    expect(() => parseProjectBundle(chartCollision)).toThrow(/collide on Windows/);
+
+    const reservedAsset = createEmptyProject();
+    reservedAsset.manifest.assets.audio = "PROJECT.IFPROJ.JSON";
+    expect(() => parseProjectBundle(reservedAsset)).toThrow(/collide on Windows/);
+
+    const invalidName = createEmptyProject();
+    invalidName.manifest.assets.jacket = "CON.webp";
+    expect(() => parseProjectBundle(invalidName)).toThrow(/valid Windows direct children/);
+  });
 });
 
 describe("native chart text", () => {
@@ -205,6 +239,21 @@ describe("native chart text", () => {
     ]);
   });
 
+  it("preserves native rows whose fixed-point values or tails exceed safe integers", () => {
+    const rows = [
+      "chart(9007199254.741,4)",
+      "track(0,9007199254.741)",
+      "hold(9007199254740,1,1,1)",
+      "skyarea(9007199254740,2,4,1,3,4,1,0,0,1,1)",
+    ];
+    const parsed = parseNativeChart(rows.join("\n"));
+
+    expect(parsed.chart.notes).toEqual([]);
+    expect(parsed.chart.events).toEqual([]);
+    expect(parsed.chart.native?.unknownLines).toEqual(rows);
+    expect(parsed.warnings).toHaveLength(5);
+  });
+
   it("rounds internal sub-millisecond times only at native export", () => {
     const chart = createEmptyProject("minimal").charts.minimal!;
     chart.notes.push({ id: "sub-ms", type: "tap", timeUs: 100_500, laneStart: 2, laneSpan: 1 });
@@ -272,6 +321,19 @@ describe("portable native project envelope", () => {
       lane: 2,
       enabled: false,
     });
+  });
+
+  it("requires portable chart sources to exactly match manifest references", () => {
+    const project = createEmptyProject("minimal", "9", "Portable set");
+    const envelope = JSON.parse(serializePortableProject(project).text);
+
+    const missing = structuredClone(envelope);
+    delete missing.charts.minimal;
+    expect(() => parsePortableProject(missing)).toThrow(/at least one|missing chart source/);
+
+    const extra = structuredClone(envelope);
+    extra.charts.ultimate = "chart(170,4)";
+    expect(() => parsePortableProject(extra)).toThrow(/unreferenced chart source ultimate/);
   });
 });
 

@@ -57,7 +57,7 @@ export interface HistorySlice {
     label: string,
     recipe: (draft: Draft<ProjectBundleV1>) => void,
     nextActiveDifficulty?: Difficulty,
-  ) => void;
+  ) => boolean;
   undo: () => void;
   redo: () => void;
 }
@@ -71,7 +71,8 @@ export interface DocumentSlice {
   addDifficulty: (difficulty: Difficulty, level: string) => boolean;
   removeDifficulty: (difficulty: Difficulty) => boolean;
   loadProject: (bundle: ProjectBundleV1, projectPath?: string) => void;
-  markSaved: (projectPath?: string) => void;
+  restoreAutosave: (bundle: ProjectBundleV1) => void;
+  markSaved: (projectPath?: string, savedBundle?: ProjectBundleV1) => void;
   setActiveDifficulty: (difficulty: Difficulty) => void;
 }
 

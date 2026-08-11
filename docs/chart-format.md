@@ -11,7 +11,9 @@ project-folder/
 └── creator-jacket.webp
 ```
 
-路径相对于工程目录，必须是直接子文件，不能包含 `..` 或绝对路径。桌面端新建时选择父目录并创建全新的工程子目录；打开时选择其中固定命名的 `project.ifproj.json`。谱面文本、音频与 PNG/JPEG/WebP 曲绘都写到 manifest 所在目录。
+路径相对于工程目录，必须是 Windows 可直接创建的单个子文件名，不能包含路径分隔符、控制字符、Windows 禁用字符、尾随空格/点或 `CON`/`LPT1` 等保留名。谱面、资源与 `project.ifproj.json` 的目标名按大小写不敏感规则必须全局唯一；chart/chart、asset/asset、asset/chart 及保留 manifest 名冲突都会拒绝。已有目标在读写前还必须 canonicalize 到工程目录内部，指向外部的符号链接不会被跟随。桌面端新建时选择父目录并创建全新的工程子目录；打开时选择其中固定命名的 `project.ifproj.json`。
+
+Manifest 与单个原生谱面文本各限制为 16 MiB；浏览器便携 envelope 限制为 64 MiB；创作者音频/曲绘沿用 1 GiB 上限。
 
 当前只读取 schema v2；没有旧 JSON 谱面迁移路径。自动保存使用独立的 v2 key。
 
@@ -75,7 +77,7 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 
 ## 数值与模型
 
-- 所有时间、持续时间、固定点 BPM、Track 倍率和 Rational 分子/分母均为安全整数；
+- 所有时间、持续时间、固定点 BPM、Track 倍率和 Rational 分子/分母均为安全整数；Hold 结束时间、SkyArea 分段末端以及任何时间平移后的结果也必须仍是安全整数，整次命令否则原子拒绝；
 - `bpmMicro = BPM × 1,000,000`，`multiplierMicro = multiplier × 1,000,000`；
 - SKY 坐标仍以 `[0,1]` 中的 Rational 中心/宽度保存。Inspector 接受精确分数、整数和有限小数；显示使用分母不超过 128 的紧凑近似但不改写内部精确值。SkyArea 采样先求左、右边界，再分别使用两侧缓动，最后还原中心/宽度；
 - offset 只属于编辑器扩展；轨道可见性事件通过原生 `lane(...)` 保存，manifest 中的 `laneVisibility` 仅用于旧工程兼容。
@@ -93,4 +95,4 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 }
 ```
 
-重新导入时，manifest 先验证，再把每个原生文本交给 TypeScript 解析。Rust/Tauri 只负责安全地读写 manifest 和文本，不解释谱面语义。
+重新导入时，envelope 先完整验证，再把每个原生文本交给 TypeScript 解析。`charts` 文本集合必须与 manifest 引用的难度集合完全一致；缺失或额外难度都会拒绝。当前工程有未保存修改时，只有解析成功后才询问是否替换。Rust/Tauri 只负责安全地读写 manifest 和文本，不解释谱面语义。

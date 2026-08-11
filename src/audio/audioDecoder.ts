@@ -31,17 +31,31 @@ export async function createAudioAnalysisData(buffer: AudioBuffer): Promise<Audi
     (_, index) => buffer.getChannelData(index).slice(),
   );
   const transfer = channels.map((channel) => channel.buffer);
-  const worker = new Worker(new URL("../workers/waveform.worker.ts", import.meta.url), { type: "module" });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL("../workers/waveform.worker.ts", import.meta.url), { type: "module" });
+  } catch {
+    return createAudioAnalysisDataSync(buffer);
+  }
   return new Promise<AudioAnalysisData>((resolve) => {
+    let settled = false;
+    const finish = (analysis: AudioAnalysisData) => {
+      if (settled) return;
+      settled = true;
+      worker.terminate();
+      resolve(analysis);
+    };
+    const fallback = () => finish(createAudioAnalysisDataSync(buffer));
     worker.onmessage = (event: MessageEvent<AudioAnalysisData>) => {
-      resolve(event.data);
-      worker.terminate();
+      finish(event.data);
     };
-    worker.onerror = () => {
-      resolve(createAudioAnalysisDataSync(buffer));
-      worker.terminate();
-    };
-    worker.postMessage({ channels, sampleRate: buffer.sampleRate }, transfer);
+    worker.onerror = fallback;
+    worker.onmessageerror = fallback;
+    try {
+      worker.postMessage({ channels, sampleRate: buffer.sampleRate }, transfer);
+    } catch {
+      fallback();
+    }
   });
 }
 

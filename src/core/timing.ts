@@ -17,8 +17,9 @@ export function microsecondsToMilliseconds(timeUs: number): number {
 }
 
 export function millisecondsToMicroseconds(milliseconds: number): number {
-  if (!Number.isFinite(milliseconds)) return 0;
-  return Math.round(milliseconds * MICROSECONDS_PER_MILLISECOND);
+  if (!Number.isFinite(milliseconds)) return Number.NaN;
+  const timeUs = Math.round(milliseconds * MICROSECONDS_PER_MILLISECOND);
+  return Number.isSafeInteger(timeUs) ? timeUs : Number.NaN;
 }
 
 export function formatMilliseconds(timeUs: number): string {
@@ -360,5 +361,9 @@ export function bpmMicroToNumber(bpmMicro: number): number {
 
 export function bpmNumberToMicro(bpm: number): number {
   if (!Number.isFinite(bpm) || bpm <= 0) throw new Error("BPM must be positive");
-  return Math.round(bpm * 1_000_000);
+  const bpmMicro = Math.round(bpm * 1_000_000);
+  if (!Number.isSafeInteger(bpmMicro) || bpmMicro <= 0) {
+    throw new Error("BPM is outside safe fixed-point precision");
+  }
+  return bpmMicro;
 }

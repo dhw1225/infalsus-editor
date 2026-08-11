@@ -77,6 +77,28 @@ function sampleLikeNativeChart(): string {
   ].join("\n");
 }
 
+function portableProject(title: string, audio?: string): Buffer {
+  return Buffer.from(JSON.stringify({
+    schemaVersion: 2,
+    format: "infalsus-portable-v2",
+    manifest: {
+      schemaVersion: 2,
+      projectId: "portable-project",
+      metadata: {
+        title,
+        artist: "",
+        charter: "",
+        illustrator: "",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      assets: audio ? { audio } : {},
+      charts: [{ difficulty: "minimal", chartFile: "minimal.spc", level: "" }],
+    },
+    charts: { minimal: "chart(170.00,4)\n" },
+  }), "utf8");
+}
+
 test("creates and edits a chart entirely in the perspective editor", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "开始创作" })).toBeVisible();
@@ -167,9 +189,11 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   const skyAreaStartSeconds = skyAreaDepth * 3.333333334 / 2;
   const timeInput = page.locator(".time-field input");
   await timeInput.fill((skyAreaStartSeconds + 1.5).toFixed(3));
+  await timeInput.press("Enter");
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "1");
 
   await timeInput.fill("0");
+  await timeInput.press("Enter");
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: { x: placements[0][1], y: placements[0][2] } });
   await expect(page.getByText("5 notes", { exact: true })).toBeVisible();
@@ -246,6 +270,12 @@ test("initializes the perspective preview under the Tauri CSP", async ({ page })
   await expect(viewport.locator("canvas")).toBeVisible();
   await expect(viewport).toHaveAttribute("data-renderer", /^(webgl|canvas)$/);
   await expect(viewport.getByRole("alert")).toHaveCount(0);
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.5) });
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
 });
 
 test("falls back to Canvas when WebGL is unavailable for a dense native chart", async ({ page }) => {
@@ -355,12 +385,14 @@ test("validates transport controls and previews visual lane events", async ({ pa
   const layout = createPerspectiveLayout(box!.width, box!.height);
   await page.getByLabel("吸附").uncheck();
   await timeInput.fill("0.500");
+  await timeInput.press("Enter");
   await viewport.hover();
   await page.mouse.wheel(0, 100);
   expect(Number(await timeInput.inputValue())).toBeLessThan(0.5);
   await page.mouse.wheel(0, -100);
   expect(Number(await timeInput.inputValue())).toBeCloseTo(0.5, 2);
   await timeInput.fill("0");
+  await timeInput.press("Enter");
 
   const eventDepth = 0.62;
   const lane = 2;
@@ -394,6 +426,101 @@ test("validates transport controls and previews visual lane events", async ({ pa
   const expectedTimeY = groundTimePoint(layout, sameTimeDepth).y;
   expect(expectedTimeY).toBeGreaterThan(layout.farGroundY);
   await page.screenshot({ path: "test-results/control-event-alignment-smoke.png", fullPage: true });
+});
+
+test("keeps native text undo and commits the current-time draft explicitly", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Native Input Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const title = page.locator(".inspector-panel .field-row").filter({ hasText: "曲名" }).locator("input");
+  await title.click();
+  await title.press("End");
+  await title.type(" changed");
+  await expect(title).toHaveValue("Native Input Test changed");
+  await title.press("Control+Z");
+  await expect(title).toHaveValue("Native Input Test");
+
+  const clock = page.getByRole("spinbutton", { name: "当前时间", exact: true });
+  await expect(clock).toHaveValue("0.000");
+  await clock.fill("1.234");
+  await clock.press("Escape");
+  await expect(clock).toHaveValue("0.000");
+  await clock.fill("1.234");
+  await clock.press("Enter");
+  await expect(clock).toHaveValue("1.234");
+});
+
+test("blocks delete and undo shortcuts while playback is active", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Playback Guard Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.5) });
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+
+  await page.locator(".play-button").click();
+  await expect(page.locator(".play-button")).toHaveText("Ⅱ");
+  await viewport.focus();
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Control+Z");
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("TAP", { exact: true })).toBeVisible();
+
+  await page.locator(".play-button").click();
+  await page.keyboard.press("Control+Z");
+  await expect(page.getByText("0 notes", { exact: true })).toBeVisible();
+});
+
+test("parses portable projects before confirmation and preserves the current session on cancel", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Original Project");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
+    name: "original.wav",
+    mimeType: "audio/wav",
+    buffer: silentWav(5),
+  });
+  await expect(page.getByRole("button", { name: /original\.wav/ })).toBeVisible();
+  await page.locator(".play-button").click();
+  await expect(page.locator(".play-button")).toHaveText("Ⅱ");
+
+  const portableInput = page.locator('input[type="file"][accept=".json,.ifproj.json"]');
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await portableInput.setInputFiles({
+    name: "replacement.ifproj.json",
+    mimeType: "application/json",
+    buffer: portableProject("Replacement Project", "replacement.ogg"),
+  });
+  await expect(page.locator(".project-title")).toHaveText("Original Project");
+  await expect(page.getByRole("button", { name: /original\.wav/ })).toBeVisible();
+  await expect(page.locator(".play-button")).toHaveText("Ⅱ");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await portableInput.setInputFiles({
+    name: "replacement.ifproj.json",
+    mimeType: "application/json",
+    buffer: portableProject("Replacement Project", "replacement.ogg"),
+  });
+  await expect(page.locator(".project-title")).toHaveText("Replacement Project");
+  await expect(page.getByRole("button", { name: /重新选择音频：replacement\.ogg/ })).toBeVisible();
+  await expect(page.locator(".play-button")).toHaveText("▶");
+
+  await portableInput.setInputFiles({
+    name: "same-id-newer.ifproj.json",
+    mimeType: "application/json",
+    buffer: portableProject("Same ID Newer Project"),
+  });
+  await expect(page.locator(".project-title")).toHaveText("Same ID Newer Project");
+  await expect(page.getByRole("button", { name: /replacement\.ogg/ })).toHaveCount(0);
 });
 
 test("moves notes, repeats Down, resizes SKY edges, and force-places with right click", async ({ page }) => {
@@ -594,6 +721,7 @@ test("marquee-selects, pauses on selection, and copies notes with control events
   await viewport.click({ position: { x: box!.width * 0.8, y: box!.height * 0.8 } });
   await expect(page.locator(".play-button")).toHaveText("▶");
   await page.locator(".time-field input").fill("0");
+  await page.locator(".time-field input").press("Enter");
   await viewport.focus();
 
   const eventDepth = 0.65;
@@ -615,6 +743,7 @@ test("marquee-selects, pauses on selection, and copies notes with control events
 
   await page.keyboard.press("Control+c");
   await page.locator(".time-field input").fill("1.500");
+  await page.locator(".time-field input").press("Enter");
   await viewport.focus();
   await page.keyboard.press("Control+v");
   await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
@@ -865,11 +994,14 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect(timeline.getByText(/导入音频后显示波形/)).toBeVisible();
   await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
   const viewport = page.getByTestId("perspective-editor");
-  const box = await viewport.boundingBox();
+  await expect(viewport).toHaveAttribute("data-visible-end-us", /\d+/);
+  const surface = viewport.locator("canvas");
+  const box = await surface.boundingBox();
   expect(box).not.toBeNull();
   const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
   await page.getByText("Tap", { exact: true }).click();
-  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.25) });
+  await surface.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.25) });
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
   const tapTimelineId = await timeline.getAttribute("data-selected-ids");
   await page.getByText("BPM", { exact: true }).click();
@@ -883,6 +1015,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await timeline.getByRole("button", { name: "下一个对象" }).click();
   await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
   await page.locator(".time-field input").fill("0");
+  await page.locator(".time-field input").press("Enter");
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 2.5 / 6, 0.25) });
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "2");
@@ -918,6 +1051,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await timeline.getByRole("button", { name: "下一个对象" }).click();
   await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
   await page.locator(".time-field input").fill("0");
+  await page.locator(".time-field input").press("Enter");
   await page.screenshot({ path: "test-results/timeline-no-audio-1440x900.png", fullPage: true });
   const clock = page.locator(".time-field input");
   await expect(clock).toHaveValue("0.000");
@@ -964,6 +1098,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await volume.fill("1");
   await expect(volume).toHaveValue("1");
   await clock.fill("0");
+  await clock.press("Enter");
   await page.evaluate(() => { (window as unknown as { hitSoundStarts: number }).hitSoundStarts = 0; });
   await page.locator(".play-button").click();
   await expect.poll(() => page.evaluate(() => (
@@ -974,11 +1109,15 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   ).hitSoundStarts)).toBe(withoutAudioCount + 1);
   await page.locator(".play-button").click();
   await clock.fill("2");
+  await clock.press("Enter");
   await clock.fill("-2");
+  await clock.press("Enter");
   await clock.fill("0");
+  await clock.press("Enter");
   await viewport.hover();
   for (let index = 0; index < 20; index += 1) await page.mouse.wheel(0, -100);
   await clock.fill("0.2");
+  await clock.press("Enter");
   await page.locator(".play-button").click();
   await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0.05);
   const timelineBox = await timelineSurface.boundingBox();
@@ -1027,6 +1166,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   )).toBeLessThan(1_000);
 
   await clock.fill("0.2");
+  await clock.press("Enter");
   await timeline.getByRole("button", { name: "循环播放" }).click();
   await expect(timeline).toHaveAttribute("data-loop-enabled", "true");
   await page.locator(".play-button").click();
@@ -1088,15 +1228,32 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
   });
   await expect.poll(async () => Number(await timeline.getAttribute("data-transient-count"))).toBeGreaterThanOrEqual(2);
 
+  await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles({
+    name: "broken.ifproj.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{not valid json", "utf8"),
+  });
+  await page.getByRole("alertdialog").getByRole("button", { name: "知道了" }).click();
+  const playButton = page.locator(".play-button");
+  await playButton.click();
+  await expect(playButton).toHaveText("Ⅱ");
+  await expect(playButton).toHaveText("▶", { timeout: 1_500 });
+
   await page.getByLabel("波形显示增益").selectOption("8");
   await expect(timeline).toHaveAttribute("data-waveform-gain", "8");
   const clock = page.locator(".time-field input");
   await clock.fill("0");
+  await clock.press("Enter");
   await page.getByRole("button", { name: "下一个音频瞬态" }).click();
   expect(Math.abs(Number(await clock.inputValue()) - 0.25)).toBeLessThan(0.04);
   await expect(page.getByRole("button", { name: "上一个音频瞬态" })).toBeDisabled();
 
   const tapButton = timingTools.getByRole("button", { name: "Tap Tempo", exact: true });
+  const currentBpmInput = page.getByLabel("当前 BPM");
+  const initialBpm = await currentBpmInput.inputValue();
+  await currentBpmInput.fill("135");
+  await currentBpmInput.press("Escape");
+  await expect(currentBpmInput).toHaveValue(initialBpm);
   await tapButton.click();
   await page.waitForTimeout(500);
   await tapButton.click();

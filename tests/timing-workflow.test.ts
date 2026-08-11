@@ -40,6 +40,30 @@ describe("timing workflow store commands", () => {
     });
   });
 
+  it("rejects unsafe fixed-point BPM and Beat 0 values without touching history", () => {
+    const state = useEditorStore.getState();
+    expect(state.setCurrentBpm(Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(state.nudgeBeatZero(Number.MAX_SAFE_INTEGER + 1)).toBe(false);
+    expect(useEditorStore.getState()).toMatchObject({ dirty: false, past: [] });
+    expect(useEditorStore.getState().bundle?.charts.minimal?.baseTiming).toMatchObject({
+      bpmMicro: 120_000_000,
+      offsetUs: 0,
+    });
+
+    setPlaybackPositionUs(250_000);
+    const id = state.insertTempoEventAtCurrentTime(Number.MAX_SAFE_INTEGER);
+    expect(useEditorStore.getState().bundle?.charts.minimal?.events.find((event) => event.id === id)).toMatchObject({
+      type: "tempo",
+      bpmMicro: 120_000_000,
+    });
+
+    const edge = createEmptyProject("minimal", "", "Safe Integer Edge");
+    edge.charts.minimal!.baseTiming.offsetUs = Number.MAX_SAFE_INTEGER;
+    state.loadProject(edge);
+    expect(useEditorStore.getState().nudgeBeatZero(1)).toBe(false);
+    expect(useEditorStore.getState()).toMatchObject({ dirty: false, past: [] });
+  });
+
   it("applies every BPM and millisecond nudge step with undo/redo", () => {
     for (const delta of [-0.1, -0.01, 0.01, 0.1]) {
       expect(useEditorStore.getState().nudgeCurrentBpm(delta)).toBe(true);

@@ -47,10 +47,9 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     if (timelineView === undefined) {
       return state.timelineView === undefined ? state : { timelineView: undefined };
     }
-    if (!Number.isFinite(timelineView.startUs) || !Number.isFinite(timelineView.endUs)
-      || timelineView.endUs <= timelineView.startUs) return state;
     const startUs = Math.round(timelineView.startUs);
     const endUs = Math.round(timelineView.endUs);
+    if (!Number.isSafeInteger(startUs) || !Number.isSafeInteger(endUs) || endUs <= startUs) return state;
     if (state.timelineView?.startUs === startUs && state.timelineView.endUs === endUs) return state;
     return {
       timelineView: {
@@ -62,12 +61,15 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   setTimelineCollapsed: (timelineCollapsed) => set({ timelineCollapsed }),
   setLoopRange: (loopRange) => set((state) => {
     if (loopRange === undefined) return { loopRange: undefined, loopEnabled: false };
-    if (!Number.isFinite(loopRange.startUs) || !Number.isFinite(loopRange.endUs)
-      || loopRange.endUs - loopRange.startUs < 10_000) return state;
+    const startUs = Math.round(loopRange.startUs);
+    const endUs = Math.round(loopRange.endUs);
+    const durationUs = endUs - startUs;
+    if (!Number.isSafeInteger(startUs) || !Number.isSafeInteger(endUs)
+      || !Number.isSafeInteger(durationUs) || durationUs < 10_000) return state;
     return {
       loopRange: {
-        startUs: Math.round(loopRange.startUs),
-        endUs: Math.round(loopRange.endUs),
+        startUs,
+        endUs,
       },
     };
   }),
@@ -80,12 +82,12 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart) return false;
     const offsetUs = Math.round(playbackPositionUs());
+    if (!Number.isSafeInteger(offsetUs)) return false;
     if (chart.baseTiming.offsetUs === offsetUs) return false;
-    state.execute("将第 1 拍对齐当前时间", (draft) => {
+    return state.execute("将第 1 拍对齐当前时间", (draft) => {
       const target = draft.charts[state.activeDifficulty!];
       if (target) target.baseTiming.offsetUs = offsetUs;
     });
-    return true;
   },
   navigateTimelineObject: (direction) => {
     const state = get();
@@ -137,9 +139,10 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart) return false;
     const bpmMicro = Math.round(bpm * 1_000_000);
+    if (!Number.isSafeInteger(bpmMicro) || bpmMicro < 1) return false;
     const source = tempoSourceAt(chart, playbackPositionUs());
     if (source.bpmMicro === bpmMicro) return false;
-    state.execute("修改当前 BPM", (draft) => {
+    return state.execute("修改当前 BPM", (draft) => {
       const target = draft.charts[state.activeDifficulty!];
       if (!target) return;
       if (source.kind === "base") target.baseTiming.bpmMicro = bpmMicro;
@@ -148,7 +151,6 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
         if (event?.type === "tempo") event.bpmMicro = bpmMicro;
       }
     });
-    return true;
   },
   nudgeCurrentBpm: (deltaBpm) => {
     const state = get();
@@ -163,12 +165,13 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     if (!state.bundle || !state.activeDifficulty || !Number.isFinite(deltaUs)) return false;
     const chart = state.bundle.charts[state.activeDifficulty];
     const roundedDeltaUs = Math.round(deltaUs);
-    if (!chart || roundedDeltaUs === 0) return false;
-    state.execute("微调第 1 拍", (draft) => {
+    if (!chart || !Number.isSafeInteger(roundedDeltaUs) || roundedDeltaUs === 0) return false;
+    const nextOffsetUs = chart.baseTiming.offsetUs + roundedDeltaUs;
+    if (!Number.isSafeInteger(nextOffsetUs)) return false;
+    return state.execute("微调第 1 拍", (draft) => {
       const target = draft.charts[state.activeDifficulty!];
       if (target) target.baseTiming.offsetUs += roundedDeltaUs;
     });
-    return true;
   },
   nudgeBeatZeroSubdivision: (direction) => {
     const state = get();
@@ -187,25 +190,32 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     const timing = new TimingMap(chart);
     const cursorUs = Math.round(playbackPositionUs());
     const timeUs = state.snapEnabled ? timing.snapTimeUs(cursorUs, state.snapSubdivision) : cursorUs;
+    if (!Number.isSafeInteger(timeUs)) return undefined;
     const existing = chart.events.filter((event) => event.type === "tempo" && event.timeUs === timeUs).at(-1);
     if (existing) {
       set({ selectedIds: [existing.id], activeSkyAreaSegmentId: undefined, controlEventFocus: "tempo" });
       return existing.id;
     }
     const source = tempoSourceAt(chart, timeUs);
-    const bpm = Number.isFinite(preferredBpm) && preferredBpm! >= 1
-      ? preferredBpm!
-      : source.bpmMicro / 1_000_000;
+    const preferredBpmMicro = Number.isFinite(preferredBpm) && preferredBpm! >= 1
+      ? Math.round(preferredBpm! * 1_000_000)
+      : undefined;
+    const bpmMicro = preferredBpmMicro !== undefined
+      && Number.isSafeInteger(preferredBpmMicro)
+      && preferredBpmMicro >= 1
+      ? preferredBpmMicro
+      : source.bpmMicro;
     const id = createId();
-    state.execute("插入 BPM 变化", (draft) => {
+    const inserted = state.execute("插入 BPM 变化", (draft) => {
       draft.charts[state.activeDifficulty!]?.events.push({
         id,
         type: "tempo",
         timeUs,
-        bpmMicro: Math.round(bpm * 1_000_000),
+        bpmMicro,
         beats: { ...timing.barBeatsAt(timeUs) },
       });
     });
+    if (!inserted) return undefined;
     set({ selectedIds: [id], activeSkyAreaSegmentId: undefined, controlEventFocus: "tempo" });
     return id;
   },

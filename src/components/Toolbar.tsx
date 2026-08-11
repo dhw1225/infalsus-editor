@@ -94,13 +94,56 @@ function PlaybackRateControl() {
 
 function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
   const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
+  const [draft, setDraft] = useState((currentTimeUs / 1_000_000).toFixed(3));
+  const [editing, setEditing] = useState(false);
+  const cancelNextBlurRef = useRef(false);
+
+  useEffect(() => {
+    if (!editing) setDraft((currentTimeUs / 1_000_000).toFixed(3));
+  }, [currentTimeUs, editing]);
+
+  const cancel = () => {
+    setDraft((currentTimeUs / 1_000_000).toFixed(3));
+    setEditing(false);
+  };
+
+  const commit = () => {
+    if (cancelNextBlurRef.current) {
+      cancelNextBlurRef.current = false;
+      return;
+    }
+    if (!editing) return;
+    const seconds = Number(draft);
+    const timeUs = Math.round(seconds * 1_000_000);
+    setEditing(false);
+    if (!Number.isFinite(seconds) || !Number.isSafeInteger(timeUs)) {
+      setDraft((currentTimeUs / 1_000_000).toFixed(3));
+      setStatusMessage("当前时间必须是可表示的有限数值");
+      return;
+    }
+    onSeek(timeUs);
+  };
+
   return (
     <label className="time-field">
       <input
+        aria-label="当前时间"
         type="number"
         step="0.001"
-        value={(currentTimeUs / 1_000_000).toFixed(3)}
-        onChange={(event) => onSeek(Number(event.target.value) * 1_000_000)}
+        value={draft}
+        onFocus={() => setEditing(true)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            event.preventDefault();
+            cancelNextBlurRef.current = true;
+            cancel();
+            event.currentTarget.blur();
+          }
+        }}
       />
       <span>s</span>
     </label>

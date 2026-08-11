@@ -9,6 +9,7 @@ import {
   objectIdsInTimeRange,
   rationalFromFloat,
   rationalToNumber,
+  projectBundleSchema,
   resizeSkyPoint,
   selectionHorizontalMode,
   TimingMap,
@@ -68,7 +69,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     };
   }),
   setTimeRangeStart: (timeUs) => set((state) => {
-    if (!Number.isFinite(timeUs)) return state;
+    if (!Number.isSafeInteger(Math.round(timeUs))) return state;
     return {
       timeRangeStartUs: Math.round(timeUs),
       timeRangeEndUs: undefined,
@@ -79,7 +80,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
   applyTimeRangeSelection: (startUs, endUs) => {
     const state = get();
     if (!state.bundle || !state.activeDifficulty
-      || !Number.isFinite(startUs) || !Number.isFinite(endUs)) return false;
+      || !Number.isSafeInteger(Math.round(startUs)) || !Number.isSafeInteger(Math.round(endUs))) return false;
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart) return false;
     const lower = Math.round(Math.min(startUs, endUs));
@@ -105,7 +106,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
   }),
   applySelectionInspectorUpdate: (update) => {
     const state = get();
-    if (!state.bundle || !state.activeDifficulty || state.noteEditGesture) return false;
+    if (!state.bundle || !state.activeDifficulty || state.playing || state.noteEditGesture) return false;
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart || state.selectedIds.length === 0) return false;
 
@@ -123,7 +124,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         set({ statusMessage: "批量修改会导致地面按键重叠，已拒绝" });
         return false;
       }
-      state.execute(label, (draft) => {
+      return state.execute(label, (draft) => {
         const targetChart = draft.charts[state.activeDifficulty!];
         if (!targetChart) return;
         const notesById = new Map(nextNotes.map((note) => [note.id, note]));
@@ -143,7 +144,6 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
           }
         }
       });
-      return true;
     };
 
     if (update.kind === "time-offset") {
@@ -308,7 +308,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         return undefined;
       }
     }
-    state.execute(`放置 ${tool}`, (draft) => {
+    const committed = state.execute(`放置 ${tool}`, (draft) => {
       const chart = chartOf(draft as ProjectBundleV1, activeDifficulty) as Draft<ChartV1>;
       switch (tool) {
         case "tap":
@@ -356,8 +356,9 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
           return;
       }
     });
-    if (tool !== "select") set({ selectedIds: [id] });
-    return tool === "select" ? undefined : id;
+    if (!committed || tool === "select") return undefined;
+    set({ selectedIds: [id] });
+    return id;
   },
 
   updateNote: (id, updater) => {
@@ -389,7 +390,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     if (!last) return undefined;
     const durationUs = new TimingMap(chart).durationUsForBeats(last.endUs, 1);
     const segmentId = createId();
-    state.execute("追加 SkyArea 分段", (draft) => {
+    const committed = state.execute("追加 SkyArea 分段", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (!target || !isSkyAreaNote(target)) return;
       const previous = target.segments.at(-1);
@@ -410,6 +411,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         rightEasing: "linear",
       });
     });
+    if (!committed) return undefined;
     set({ activeSkyAreaSegmentId: segmentId });
     return segmentId;
   },
@@ -434,7 +436,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
 
   moveSkyAreaStart: (noteId, startUs) => {
     const state = get();
-    if (!state.activeDifficulty) return;
+    if (!state.activeDifficulty || !Number.isSafeInteger(Math.round(startUs))) return;
     state.execute("修改 SkyArea 起点", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (!target || !isSkyAreaNote(target) || !target.segments[0]) return;
@@ -448,7 +450,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
 
   setSkyAreaSegmentDuration: (noteId, segmentId, durationUs) => {
     const state = get();
-    if (!state.activeDifficulty) return;
+    if (!state.activeDifficulty || !Number.isSafeInteger(Math.round(durationUs))) return;
     state.execute("修改 SkyArea 分段时长", (draft) => {
       const target = draft.charts[state.activeDifficulty!]?.notes.find((item) => item.id === noteId);
       if (!target || !isSkyAreaNote(target)) return;
@@ -467,7 +469,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
 
   beginNoteEdit: (label) => {
     const state = get();
-    if (!state.bundle || !state.activeDifficulty || state.noteEditGesture) return false;
+    if (!state.bundle || !state.activeDifficulty || state.playing || state.noteEditGesture) return false;
     set({
       noteEditGesture: {
         label,
@@ -483,7 +485,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
 
   previewSelectionMove: (deltaTimeUs, horizontalDelta) => set((state) => {
     const gesture = state.noteEditGesture;
-    if (!gesture) return state;
+    if (!gesture || !Number.isSafeInteger(Math.round(deltaTimeUs))) return state;
     const sourceChart = gesture.before.charts[gesture.activeDifficulty];
     if (!sourceChart) return state;
     const selected = new Set(gesture.selectedIds);
@@ -556,7 +558,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
 
   previewSkyAreaSegmentEnd: (noteId, segmentId, requestedEndUs) => set((state) => {
     const gesture = state.noteEditGesture;
-    if (!gesture || !Number.isFinite(requestedEndUs)) return state;
+    if (!gesture || !Number.isSafeInteger(Math.round(requestedEndUs))) return state;
     const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
     if (!source || !isSkyAreaNote(source)) return state;
     const sourceIndex = source.segments.findIndex((segment) => segment.id === segmentId);
@@ -586,6 +588,13 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     if (!gesture || !state.bundle) return state;
     if (gesture.patches.length === 0) {
       return { bundle: gesture.before, noteEditGesture: undefined };
+    }
+    if (!projectBundleSchema.safeParse(state.bundle).success) {
+      return {
+        bundle: gesture.before,
+        noteEditGesture: undefined,
+        statusMessage: "编辑结果超出安全持久化范围，已取消",
+      };
     }
     const [bundle, metadataPatches, metadataInversePatches] = produceWithPatches(state.bundle, (draft) => {
       draft.manifest.metadata.updatedAt = new Date().toISOString();
@@ -630,12 +639,13 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const clipboard = cloneClipboardSelection(chart, state.selectedIds);
     if (!clipboard) return false;
     const selected = new Set(state.selectedIds);
-    state.execute(`剪切 ${selected.size} 个对象`, (draft) => {
+    const committed = state.execute(`剪切 ${selected.size} 个对象`, (draft) => {
       const target = draft.charts[state.activeDifficulty!];
       if (!target) return;
       target.notes = target.notes.filter((note) => !selected.has(note.id));
       target.events = target.events.filter((event) => !selected.has(event.id));
     });
+    if (!committed) return false;
     set({ clipboard, selectedIds: [], activeSkyAreaSegmentId: undefined });
     return true;
   },
@@ -665,12 +675,13 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       set({ statusMessage: "粘贴会导致地面按键重叠，已拒绝" });
       return false;
     }
-    state.execute(`粘贴 ${notes.length + events.length} 个对象`, (draft) => {
+    const committed = state.execute(`粘贴 ${notes.length + events.length} 个对象`, (draft) => {
       const target = draft.charts[state.activeDifficulty!];
       if (!target) return;
       target.notes.push(...notes as Draft<NoteV1>[]);
       target.events.push(...events as Draft<ControlEvent>[]);
     });
+    if (!committed) return false;
     set({
       selectedIds: [...notes.map((note) => note.id), ...events.map((event) => event.id)],
       activeSkyAreaSegmentId: undefined,
@@ -697,11 +708,12 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       set({ statusMessage: "镜像会导致地面按键重叠，已拒绝" });
       return false;
     }
-    state.execute(`镜像 ${selectedNotes.length} 个按键`, (draft) => {
+    const committed = state.execute(`镜像 ${selectedNotes.length} 个按键`, (draft) => {
       const target = draft.charts[state.activeDifficulty!];
       if (!target) return;
       target.notes = nextNotes as Draft<NoteV1>[];
     });
+    if (!committed) return false;
     if (normalizedUnknownCode) {
       state.showAlert(
         "Flick 方向码已规范化",
@@ -712,15 +724,15 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
   },
 
   deleteSelected: () => {
-    const { activeDifficulty, selectedIds, execute } = get();
-    if (!activeDifficulty || selectedIds.length === 0) return;
+    const { activeDifficulty, selectedIds, execute, noteEditGesture, playing } = get();
+    if (playing || noteEditGesture || !activeDifficulty || selectedIds.length === 0) return;
     const selected = new Set(selectedIds);
-    execute(`删除 ${selectedIds.length} 个对象`, (draft) => {
+    const deleted = execute(`删除 ${selectedIds.length} 个对象`, (draft) => {
       const chart = draft.charts[activeDifficulty];
       if (!chart) return;
       chart.notes = chart.notes.filter((note) => !selected.has(note.id));
       chart.events = chart.events.filter((event) => !selected.has(event.id));
     });
-    set({ selectedIds: [], activeSkyAreaSegmentId: undefined });
+    if (deleted) set({ selectedIds: [], activeSkyAreaSegmentId: undefined });
   },
 });

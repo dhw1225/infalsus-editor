@@ -8,6 +8,8 @@ import {
 } from "../core";
 
 const AUTOSAVE_KEY = "infalsus-editor.autosave.v2";
+export const MAX_NATIVE_CHART_BYTES = 16 * 1024 * 1024;
+export const MAX_PORTABLE_PROJECT_BYTES = 64 * 1024 * 1024;
 
 interface DesktopSavePayload {
   projectDir: string;
@@ -300,12 +302,18 @@ export async function parsePortableProject(file: File): Promise<ProjectBundleV1>
 }
 
 export async function parsePortableProjectWithWarnings(file: File) {
+  if (file.size > MAX_PORTABLE_PROJECT_BYTES) {
+    throw new Error("便携工程文件超过 64 MiB 限制");
+  }
   return parsePortableProjectSource(JSON.parse(await file.text()));
 }
 
 export async function readNativeChartFile(file: File): Promise<NativeChartSource> {
   if (!/\.(?:spc|txt)$/i.test(file.name)) {
     throw new Error("Only .spc/.txt native chart text is supported; hashed sam containers are unsupported");
+  }
+  if (file.size > MAX_NATIVE_CHART_BYTES) {
+    throw new Error("原生谱面文件超过 16 MiB 限制");
   }
   try {
     const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -333,7 +341,11 @@ export function readAutosave(): ProjectBundleV1 | undefined {
 }
 
 export function clearAutosave(): void {
-  localStorage.removeItem(AUTOSAVE_KEY);
+  try {
+    localStorage.removeItem(AUTOSAVE_KEY);
+  } catch {
+    // A completed disk save must not be reported as failed just because storage is unavailable.
+  }
 }
 
 function safeFileName(value: string): string {
