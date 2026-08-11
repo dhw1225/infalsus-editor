@@ -16,7 +16,7 @@ export class TimeBucketIndex<T extends TimedRange> {
     private readonly startOf: (item: T) => number,
     private readonly endOf: (item: T) => number,
     private readonly bucketUs = 5_000_000,
-    private readonly maxBucketsPerItem = 512,
+    maxBucketsPerItem = 512,
   ) {
     if (!Number.isSafeInteger(bucketUs) || bucketUs <= 0) throw new Error("bucketUs must be positive");
     for (const item of items) {

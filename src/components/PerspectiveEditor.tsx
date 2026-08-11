@@ -229,8 +229,6 @@ export function PerspectiveEditor({
       return false;
     };
 
-    const acquire = nodePool.acquire.bind(nodePool);
-
     const bindNoteInteraction = (
       node: VisualNode,
       note: NoteV1,
@@ -289,12 +287,6 @@ export function PerspectiveEditor({
       node.interaction.on("pointerover", () => setHoveredId(note.id));
       node.interaction.on("pointerout", () => setHoveredId((value) => value === note.id ? undefined : value));
     };
-
-    const decorateSelection = (
-      node: ReturnType<typeof acquire>,
-      points: PerspectivePoint[],
-      closed = true,
-    ) => nodePool.decorateSelection(node, points, selected, hoveredId, closed);
 
     const renderWidthHandle = (
       key: string,

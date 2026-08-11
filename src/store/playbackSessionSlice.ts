@@ -17,7 +17,6 @@ import {
   DEFAULT_METRONOME_VOLUME,
   normalizeMetronomeVolume,
 } from "../audio/metronomePreferences";
-import { chartOf } from "./editorStoreHelpers";
 import type { EditorSlice, PlaybackSessionSlice } from "./editorState";
 import { playbackPositionUs } from "./playbackPositionStore";
 

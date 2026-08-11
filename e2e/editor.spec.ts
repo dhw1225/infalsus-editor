@@ -1344,6 +1344,57 @@ test("imports a jacket filename without embedding image bytes in portable projec
   await expect(page.getByRole("alertdialog")).toContainText("PNG、JPEG 或 WebP");
 });
 
+test("replaces same-name audio and commits a jacket import after pausing playback", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Resource Transaction Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const audioInput = page.locator('input[type="file"][accept*="audio"]');
+  const loadedStatus = "音频已载入；便携工程不会嵌入资源文件";
+  await audioInput.setInputFiles({
+    name: "replace.wav",
+    mimeType: "audio/wav",
+    buffer: silentWav(1),
+  });
+  await expect(page.locator(".statusbar")).toContainText(loadedStatus);
+
+  await audioInput.setInputFiles({
+    name: "replace.wav",
+    mimeType: "audio/wav",
+    buffer: silentWav(3),
+  });
+  await expect.poll(() => page.locator(".statusbar").textContent()).toContain(loadedStatus);
+  await expect(page.locator(".statusbar")).not.toContainText("正在解码音频…");
+
+  await page.getByRole("button", { name: "播放", exact: true }).click();
+  await expect(page.getByRole("button", { name: "暂停", exact: true })).toBeVisible();
+  const jacketInput = page.locator('input[type="file"][accept*="image/png"]');
+  await jacketInput.setInputFiles({
+    name: "during-playback.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await expect(page.getByRole("button", { name: "播放", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /during-playback\.png/ })).toBeVisible();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: /^保存/ }).click();
+  const download = await downloadPromise;
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+  const text = await readFile(projectPath!, "utf8");
+  const portable = JSON.parse(text);
+  expect(portable.manifest.assets).toEqual({
+    audio: "replace.wav",
+    jacket: "during-playback.png",
+  });
+  expect(text).not.toContain("iVBORw0KGgo");
+});
+
 test("highlights selected surfaces and keeps adjacent ground edges visible", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();

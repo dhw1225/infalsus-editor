@@ -190,8 +190,8 @@ export default function App() {
     playbackStartPendingRef.current = false;
     const pausedAt = audioTransport.pause();
     setPlaybackPositionUs(pausedAt);
-    if (store.playing) store.setPlaying(false);
-  }, [store]);
+    useEditorStore.getState().setPlaying(false);
+  }, []);
 
   const loadAudio = useCallback(async (
     file: File,
@@ -361,6 +361,10 @@ export default function App() {
   ) => {
     const state = useEditorStore.getState();
     if (!state.bundle) return;
+    if (state.noteEditGesture) {
+      state.setStatusMessage("请先完成或取消当前编辑手势，再导入工程资源");
+      return;
+    }
     const epoch = projectSessionEpochRef.current;
     const generation = ++assetLoadGenerationRef.current[kind];
     const importIsCurrent = () => (
@@ -393,22 +397,42 @@ export default function App() {
         }
       }
 
+      pauseForTimelineScrub();
+      let decodedAudio: Awaited<ReturnType<typeof audioTransport.load>> | undefined;
       if (kind === "audio") {
         state.setStatusMessage("正在解码音频…");
-        state.setPlaying(false);
-        const decoded = await audioTransport.load(file);
+        decodedAudio = await audioTransport.load(file);
         if (!importIsCurrent()) return;
-        updateAudio({ ...decoded, sourcePath, allowOverwrite });
-        setPlaybackPositionUs(0);
-      } else {
-        if (!importIsCurrent()) return;
-        updateJacket({ name: relativePath, sourcePath, allowOverwrite });
       }
       if (!importIsCurrent()) return;
-      const committed = state.execute(kind === "audio" ? "设置工程音频" : "设置工程曲绘", (draft) => {
-        draft.manifest.assets[kind] = relativePath;
-      });
-      if (!committed) return;
+
+      const stateBeforeCommit = useEditorStore.getState();
+      if (!stateBeforeCommit.bundle || stateBeforeCommit.noteEditGesture) {
+        throw new Error("工程状态已变化，请完成当前编辑后重试");
+      }
+      const currentCandidate = structuredClone(stateBeforeCommit.bundle);
+      currentCandidate.manifest.assets[kind] = relativePath;
+      const currentCandidateResult = projectBundleSchema.safeParse(currentCandidate);
+      if (!currentCandidateResult.success) {
+        throw new Error(currentCandidateResult.error.issues[0]?.message ?? "资源文件名与工程文件冲突");
+      }
+      const referenceChanged = stateBeforeCommit.bundle.manifest.assets[kind] !== relativePath;
+      if (referenceChanged) {
+        const committed = stateBeforeCommit.execute(
+          kind === "audio" ? "设置工程音频" : "设置工程曲绘",
+          (draft) => {
+            draft.manifest.assets[kind] = relativePath;
+          },
+        );
+        if (!committed) throw new Error("工程资源引用未能提交，请重试");
+      }
+
+      if (kind === "audio" && decodedAudio) {
+        updateAudio({ ...decodedAudio, sourcePath, allowOverwrite });
+        setPlaybackPositionUs(0);
+      } else {
+        updateJacket({ name: relativePath, sourcePath, allowOverwrite });
+      }
 
       const latest = useEditorStore.getState();
       if (isTauriRuntime() && latest.bundle && latest.projectPath && sourcePath) {
@@ -454,7 +478,7 @@ export default function App() {
       useEditorStore.getState().setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}导入失败：${message}`);
       useEditorStore.getState().showAlert("资源导入失败", message);
     }
-  }, [clearRecoveryData, updateAudio, updateJacket]);
+  }, [clearRecoveryData, pauseForTimelineScrub, updateAudio, updateJacket]);
 
   const pickDesktopAudio = useCallback(async () => {
     const epoch = projectSessionEpochRef.current;

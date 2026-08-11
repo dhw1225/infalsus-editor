@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  clearAutosave,
   isSupportedJacketFileName,
   isValidWindowsProjectFolderName,
   MAX_NATIVE_CHART_BYTES,
@@ -9,8 +8,6 @@ import {
   readNativeChartFile,
   suggestProjectFolderName,
 } from "../src/persistence/projectPersistence";
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe("desktop project folder names", () => {
   it("preserves valid Unicode names and suggests a separate safe folder name", () => {
@@ -53,12 +50,5 @@ describe("browser persistence safety limits", () => {
     } as unknown as File)).rejects.toThrow(/16 MiB/);
     expect(portableText).not.toHaveBeenCalled();
     expect(nativeBytes).not.toHaveBeenCalled();
-  });
-
-  it("does not turn an autosave cleanup storage error into a save error", () => {
-    vi.stubGlobal("localStorage", {
-      removeItem: () => { throw new Error("storage unavailable"); },
-    });
-    expect(() => clearAutosave()).not.toThrow();
   });
 });

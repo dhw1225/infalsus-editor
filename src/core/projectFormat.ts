@@ -1,4 +1,4 @@
-import { createEmptyProject, createId, DIFFICULTIES, titleFromNativeFileName } from "./defaults";
+import { createEmptyProject, createId, DIFFICULTIES } from "./defaults";
 import { parseProjectManifest, portableProjectSchema, projectBundleSchema } from "./schema";
 import { exportNativeChart, parseNativeChart } from "./spc";
 import type {

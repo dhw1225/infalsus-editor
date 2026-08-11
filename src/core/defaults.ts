@@ -22,11 +22,16 @@ export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   forbidden: "FORBIDDEN",
 };
 
+let idSequence = 0;
+
+function randomIdPart(): string {
+  return Math.floor(Math.random() * 0x1_0000_0000).toString(36).padStart(7, "0");
+}
+
 export function createId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const sequence = idSequence;
+  idSequence = idSequence >= Number.MAX_SAFE_INTEGER ? 0 : idSequence + 1;
+  return `id-${Date.now().toString(36)}-${sequence.toString(36)}-${randomIdPart()}${randomIdPart()}`;
 }
 
 export function createSkyAreaNote(

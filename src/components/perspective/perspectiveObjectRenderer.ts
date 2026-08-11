@@ -1,4 +1,4 @@
-import { FederatedPointerEvent, Graphics, Rectangle } from "pixi.js";
+import { Graphics, Rectangle } from "pixi.js";
 import {
   createFlickVisualShape,
   groundBoundaryPoint,

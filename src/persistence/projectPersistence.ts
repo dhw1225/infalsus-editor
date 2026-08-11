@@ -3,11 +3,9 @@ import {
   parsePortableProject as parsePortableProjectSource,
   serializeNativeProject,
   serializePortableProject,
-  type Difficulty,
   type ProjectBundleV1,
 } from "../core";
 
-const AUTOSAVE_KEY = "infalsus-editor.autosave.v2";
 export const MAX_NATIVE_CHART_BYTES = 16 * 1024 * 1024;
 export const MAX_PORTABLE_PROJECT_BYTES = 64 * 1024 * 1024;
 
@@ -320,31 +318,6 @@ export async function readNativeChartFile(file: File): Promise<NativeChartSource
     return { text: decoder.decode(await file.arrayBuffer()), fileName: file.name };
   } catch {
     throw new Error("Native chart must be UTF-8 text; hashed sam containers are unsupported");
-  }
-}
-
-export function writeAutosave(bundle: ProjectBundleV1): void {
-  try {
-    localStorage.setItem(AUTOSAVE_KEY, serializePortableProject(bundle).text);
-  } catch {
-    // Storage can be unavailable in privacy modes; explicit saving still works.
-  }
-}
-
-export function readAutosave(): ProjectBundleV1 | undefined {
-  try {
-    const raw = localStorage.getItem(AUTOSAVE_KEY);
-    return raw ? parsePortableProjectSource(JSON.parse(raw)).bundle : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function clearAutosave(): void {
-  try {
-    localStorage.removeItem(AUTOSAVE_KEY);
-  } catch {
-    // A completed disk save must not be reported as failed just because storage is unavailable.
   }
 }
 
