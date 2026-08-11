@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { clampTimelineTimeUs } from "../src/components/TimelineScrubber";
 import {
+  TIMELINE_COLORS,
+  timelineFlickColor,
+  timelineFlickMarkerShape,
   timelineMarkerAt,
   timelineObjectBandBounds,
 } from "../src/components/timeline/timelineGeometry";
@@ -51,7 +54,11 @@ describe("timeline model", () => {
     ]);
     expect(objects.find((object) => object.id === "lane")).toMatchObject({ laneStart: 2, laneSpan: 1 });
     expect(objects.find((object) => object.id === "tap")).toMatchObject({ laneStart: 2, laneSpan: 1 });
-    expect(objects.find((object) => object.id === "flick")).toMatchObject({ skyCenter: 0.5, skyWidth: 0.25 });
+    expect(objects.find((object) => object.id === "flick")).toMatchObject({
+      skyCenter: 0.5,
+      skyWidth: 0.25,
+      direction: "right",
+    });
     expect(objects.find((object) => object.id === "field")?.skySegments).toEqual([expect.objectContaining({
       startUs: 1_000_000,
       endUs: 2_000_000,
@@ -127,5 +134,28 @@ describe("timeline model", () => {
       view,
       surfaceWidth: 1_000,
     })).toBeUndefined();
+  });
+
+  it("maps left/right Flicks to mirrored up/down sweeps within the marker hit radius", () => {
+    const left = timelineFlickMarkerShape(100, 50, 7, "left");
+    const right = timelineFlickMarkerShape(100, 50, 7, "right");
+
+    expect(left.terminalCenter).toEqual({ x: 100, y: 43 });
+    expect(right.terminalCenter).toEqual({ x: 100, y: 57 });
+    expect(left.tail).toEqual({ x: 100, y: 57 });
+    expect(right.tail).toEqual({ x: 100, y: 43 });
+    expect(left.body).toHaveLength(right.body.length);
+    for (let index = 0; index < left.body.length; index += 1) {
+      expect(left.body[index].x).toBeCloseTo(right.body[index].x);
+      expect(left.body[index].y).toBeCloseTo(100 - right.body[index].y);
+    }
+    for (const point of [...left.body, ...right.body, ...left.core, ...right.core, ...left.terminal, ...right.terminal]) {
+      expect(point.x).toBeGreaterThanOrEqual(93);
+      expect(point.x).toBeLessThanOrEqual(107);
+      expect(point.y).toBeGreaterThanOrEqual(43);
+      expect(point.y).toBeLessThanOrEqual(57);
+    }
+    expect(timelineFlickColor("left")).toBe(TIMELINE_COLORS.flickLeft);
+    expect(timelineFlickColor("right")).toBe(TIMELINE_COLORS.flickRight);
   });
 });

@@ -882,7 +882,29 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 2.5 / 6, 0.25) });
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "2");
+  const timelineCanvas = timeline.locator("canvas");
+  const hasDirectionalFlickPixel = (direction: "left" | "right") => timelineCanvas.evaluate((element, expectedDirection) => {
+    const canvas = element as HTMLCanvasElement;
+    const context = canvas.getContext("2d");
+    if (!context) return false;
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const red = pixels[index];
+      const green = pixels[index + 1];
+      const blue = pixels[index + 2];
+      if (expectedDirection === "left" && red > 210 && green > 150 && blue < 150) return true;
+      if (expectedDirection === "right" && green > 190 && green > blue + 20 && red > 65 && red < 190) return true;
+    }
+    return false;
+  }, direction);
+  await expect.poll(() => hasDirectionalFlickPixel("right")).toBe(true);
   await page.screenshot({ path: "test-results/timeline-ground-sky-overlap-1440x900.png", fullPage: true });
+  const flickDirection = page.getByText("方向", { exact: true }).locator("..").locator("select");
+  await expect(flickDirection).toHaveValue("right");
+  await flickDirection.selectOption("left");
+  await expect(flickDirection).toHaveValue("left");
+  await expect.poll(() => hasDirectionalFlickPixel("left")).toBe(true);
+  await page.screenshot({ path: "test-results/timeline-ground-left-flick-overlap-1440x900.png", fullPage: true });
   await timeline.getByRole("button", { name: "上一个对象" }).click();
   await expect(timeline).toHaveAttribute("data-selected-ids", tapTimelineId ?? "");
   await page.screenshot({ path: "test-results/timeline-ground-sky-overlap-sky-transparent-1440x900.png", fullPage: true });

@@ -2,7 +2,14 @@ import { rationalToNumber } from "./rational";
 import { applyEasing } from "./skyArea";
 import { TimingMap } from "./timing";
 import { isSkyAreaNote, noteEndUs, noteStartUs } from "./types";
-import type { ChartV1, ControlEvent, Easing, NoteV1, SkyAreaNote } from "./types";
+import type {
+  ChartV1,
+  ControlEvent,
+  Easing,
+  FlickDirection,
+  NoteV1,
+  SkyAreaNote,
+} from "./types";
 
 export const TIMELINE_MIN_TIME_US = -5_000_000;
 export const TIMELINE_MIN_VIEW_SPAN_US = 250_000;
@@ -46,6 +53,8 @@ export interface TimelineObject {
   /** Rendering-boundary projection of SKY centre/width into the shared six-lane preview plane. */
   skyCenter?: number;
   skyWidth?: number;
+  /** Present for Flick notes so timeline renderers can preserve the authored direction. */
+  direction?: FlickDirection;
   skySegments?: TimelineSkySegmentPreview[];
 }
 
@@ -117,6 +126,7 @@ export function timelineObjects(chart: ChartV1): TimelineObject[] {
         laneSpan: note.type === "tap" || note.type === "hold" ? note.laneSpan : undefined,
         skyCenter: skyBounds?.center,
         skyWidth: skyBounds?.width,
+        direction: note.type === "flick" ? note.direction : undefined,
         skySegments,
       };
     }),

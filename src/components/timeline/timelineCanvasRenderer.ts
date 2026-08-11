@@ -12,7 +12,7 @@ import {
 } from "../../core";
 import type { WaveformData } from "../../audio/waveform";
 import {
-  drawDiamond,
+  drawTimelineMarkerPath,
   EVENT_STRIP_HEIGHT,
   formatTimelineClock,
   GROUND_LANE_HEIGHT,
@@ -25,6 +25,8 @@ import {
   skyCoordinateY,
   SURFACE_HEIGHT,
   TIMELINE_COLORS,
+  timelineFlickColor,
+  timelineFlickMarkerShape,
   timelineObjectBandBounds,
   timelineObjectColor,
   WAVEFORM_HEIGHT,
@@ -211,16 +213,23 @@ function drawDensityMarkers(
 ): void {
   const binCount = Math.max(1, Math.floor(surfaceWidth));
   const eventBins = new Uint16Array(binCount);
-  const skyBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
+  const skyAreaBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
+  const flickLeftBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
+  const flickRightBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
   const groundBins = Array.from({ length: 6 }, () => new Uint16Array(binCount));
   for (const object of visibleObjects) {
     const x = Math.max(0, Math.min(binCount - 1, Math.floor(timelineXAtTime(object.startUs, view, surfaceWidth))));
     if (object.kind === "tempo" || object.kind === "scroll-speed") eventBins[x] += 1;
     if (isSkyTimelineObject(object)) {
+      const targetBins = object.kind === "sky-area"
+        ? skyAreaBins
+        : object.direction === "left"
+          ? flickLeftBins
+          : flickRightBins;
       const vertical = timelineObjectBandBounds(object);
       const laneStart = Math.max(0, Math.min(5, Math.floor((vertical.top - GROUND_TOP) / GROUND_LANE_HEIGHT)));
       const laneEnd = Math.max(laneStart + 1, Math.min(6, Math.ceil((vertical.bottom - GROUND_TOP) / GROUND_LANE_HEIGHT)));
-      for (let lane = laneStart; lane < laneEnd; lane += 1) skyBins[lane][x] += 1;
+      for (let lane = laneStart; lane < laneEnd; lane += 1) targetBins[lane][x] += 1;
     }
     if (isGroundTimelineObject(object)) {
       const laneStart = Math.max(0, Math.min(5, Math.round(object.laneStart ?? 0)));
@@ -232,7 +241,13 @@ function drawDensityMarkers(
   for (let x = 0; x < binCount; x += 1) {
     maximum = Math.max(maximum, eventBins[x]);
     for (let lane = 0; lane < 6; lane += 1) {
-      maximum = Math.max(maximum, groundBins[lane][x], skyBins[lane][x]);
+      maximum = Math.max(
+        maximum,
+        groundBins[lane][x],
+        skyAreaBins[lane][x],
+        flickLeftBins[lane][x],
+        flickRightBins[lane][x],
+      );
     }
   }
   for (let x = 0; x < binCount; x += 1) {
@@ -248,10 +263,21 @@ function drawDensityMarkers(
       context.fillRect(x, GROUND_TOP + lane * GROUND_LANE_HEIGHT + 0.5, 1, Math.max(1, GROUND_LANE_HEIGHT - 1));
     }
     for (let lane = 0; lane < 6; lane += 1) {
-      if (skyBins[lane][x] === 0) continue;
+      if (skyAreaBins[lane][x] === 0) continue;
       context.fillStyle = TIMELINE_COLORS.sky;
-      context.globalAlpha = 0.1 + skyBins[lane][x] / maximum * 0.28;
+      context.globalAlpha = 0.1 + skyAreaBins[lane][x] / maximum * 0.28;
       context.fillRect(x, GROUND_TOP + lane * GROUND_LANE_HEIGHT + 0.5, 1, Math.max(1, GROUND_LANE_HEIGHT - 1));
+    }
+    for (const [bins, color] of [
+      [flickLeftBins, TIMELINE_COLORS.flickLeft],
+      [flickRightBins, TIMELINE_COLORS.flickRight],
+    ] as const) {
+      for (let lane = 0; lane < 6; lane += 1) {
+        if (bins[lane][x] === 0) continue;
+        context.fillStyle = color;
+        context.globalAlpha = 0.24 + bins[lane][x] / maximum * 0.52;
+        context.fillRect(x, GROUND_TOP + lane * GROUND_LANE_HEIGHT + 0.5, 1, Math.max(1, GROUND_LANE_HEIGHT - 1));
+      }
     }
   }
   context.globalAlpha = 1;
@@ -273,7 +299,8 @@ function drawDetailedMarkers(
 ): void {
   const drawingOrder = [
     ...visibleObjects.filter((object) => !isSkyTimelineObject(object)),
-    ...visibleObjects.filter(isSkyTimelineObject),
+    ...visibleObjects.filter((object) => object.kind === "sky-area"),
+    ...visibleObjects.filter((object) => object.kind === "flick"),
   ];
   for (const object of drawingOrder) {
     const startX = timelineXAtTime(object.startUs, view, surfaceWidth);
@@ -294,8 +321,32 @@ function drawDetailedMarkers(
       drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, startX, endX, vertical, objectHeight);
     } else if (object.kind === "flick") {
       const radius = Math.max(4, Math.min(7, objectHeight / 2 + (selected.has(object.id) ? 1 : 0)));
-      drawDiamond(context, startX, (vertical.top + vertical.bottom) / 2, radius);
-      context.globalAlpha = selected.has(object.id) ? 1 : 0.68;
+      const color = timelineFlickColor(object.direction ?? "right");
+      context.fillStyle = color;
+      context.strokeStyle = selected.has(object.id) ? TIMELINE_COLORS.selected : color;
+      const shape = timelineFlickMarkerShape(
+        startX,
+        (vertical.top + vertical.bottom) / 2,
+        radius,
+        object.direction ?? "right",
+      );
+      drawTimelineMarkerPath(context, shape.body);
+      context.globalAlpha = selected.has(object.id) ? 0.88 : 0.78;
+      context.fill();
+      context.globalAlpha = 1;
+      context.stroke();
+      context.strokeStyle = "#f4ffff";
+      context.lineWidth = 1;
+      context.globalAlpha = 0.9;
+      context.beginPath();
+      context.moveTo(shape.core[0].x, shape.core[0].y);
+      context.lineTo(shape.core[1].x, shape.core[1].y);
+      context.stroke();
+      context.lineWidth = selected.has(object.id) ? 1.7 : 1.35;
+      context.globalAlpha = 1;
+      context.beginPath();
+      context.moveTo(shape.terminal[0].x, shape.terminal[0].y);
+      context.lineTo(shape.terminal[1].x, shape.terminal[1].y);
       context.stroke();
     } else {
       context.fillRect(startX - 1, vertical.top, 3, objectHeight);

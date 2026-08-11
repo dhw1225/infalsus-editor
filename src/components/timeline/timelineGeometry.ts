@@ -1,5 +1,6 @@
 import {
   timelineXAtTime,
+  type FlickDirection,
   type TimelineObject,
   type TimelineView,
 } from "../../core";
@@ -26,6 +27,8 @@ export const TIMELINE_COLORS = {
   beatZero: "#b58aff",
   ground: "#56c7ee",
   sky: "#b58aff",
+  flickLeft: "#ffd257",
+  flickRight: "#73efb4",
   tempo: "#ff668e",
   scroll: "#ffa55e",
   lane: "#84e0ff",
@@ -49,6 +52,10 @@ export function timelineObjectColor(kind: TimelineObject["kind"]): string {
   if (kind === "lane-visibility") return TIMELINE_COLORS.lane;
   if (kind === "tap" || kind === "hold") return TIMELINE_COLORS.ground;
   return TIMELINE_COLORS.sky;
+}
+
+export function timelineFlickColor(direction: FlickDirection): string {
+  return direction === "left" ? TIMELINE_COLORS.flickLeft : TIMELINE_COLORS.flickRight;
 }
 
 export function isGroundTimelineObject(object: TimelineObject): boolean {
@@ -122,17 +129,59 @@ export function timelineMarkerAt({
   return best?.object;
 }
 
-export function drawDiamond(
-  context: CanvasRenderingContext2D,
+export interface TimelineMarkerPoint {
+  x: number;
+  y: number;
+}
+
+export interface TimelineFlickMarkerShape {
+  body: TimelineMarkerPoint[];
+  core: [TimelineMarkerPoint, TimelineMarkerPoint];
+  terminal: [TimelineMarkerPoint, TimelineMarkerPoint];
+  tail: TimelineMarkerPoint;
+  terminalCenter: TimelineMarkerPoint;
+}
+
+export function timelineFlickMarkerShape(
   x: number,
   y: number,
   radius: number,
+  direction: FlickDirection,
+): TimelineFlickMarkerShape {
+  const size = Math.max(1, radius);
+  const sign = direction === "left" ? -1 : 1;
+  const tail = { x, y: y - sign * size };
+  const terminalCenter = { x, y: y + sign * size };
+  const shoulderY = y + sign * size * 0.58;
+  const body: TimelineMarkerPoint[] = [
+    { x: x - size * 0.1, y: tail.y },
+    { x: x - size * 0.5, y: shoulderY },
+    { x: x - size * 0.58, y: terminalCenter.y },
+    { x: x + size * 0.58, y: terminalCenter.y },
+    { x: x + size * 0.5, y: shoulderY },
+    { x: x + size * 0.1, y: tail.y },
+  ];
+  return {
+    body,
+    core: [
+      { x, y: y - sign * size * 0.72 },
+      { x, y: y + sign * size * 0.72 },
+    ],
+    terminal: [
+      { x: x - size * 0.68, y: terminalCenter.y },
+      { x: x + size * 0.68, y: terminalCenter.y },
+    ],
+    tail,
+    terminalCenter,
+  };
+}
+
+export function drawTimelineMarkerPath(
+  context: CanvasRenderingContext2D,
+  points: readonly TimelineMarkerPoint[],
 ): void {
   context.beginPath();
-  context.moveTo(x, y - radius);
-  context.lineTo(x + radius, y);
-  context.lineTo(x, y + radius);
-  context.lineTo(x - radius, y);
+  context.moveTo(points[0].x, points[0].y);
+  for (const point of points.slice(1)) context.lineTo(point.x, point.y);
   context.closePath();
-  context.fill();
 }
