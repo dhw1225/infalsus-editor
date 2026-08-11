@@ -10,12 +10,12 @@ import {
   timelineObjects,
 } from "../core";
 import {
-  loadHitSoundVolume,
-  saveHitSoundVolume,
+  DEFAULT_HIT_SOUND_VOLUME,
+  normalizeHitSoundVolume,
 } from "../audio/hitSoundPreferences";
 import {
-  loadMetronomeVolume,
-  saveMetronomeVolume,
+  DEFAULT_METRONOME_VOLUME,
+  normalizeMetronomeVolume,
 } from "../audio/metronomePreferences";
 import { chartOf } from "./editorStoreHelpers";
 import type { EditorSlice, PlaybackSessionSlice } from "./editorState";
@@ -32,10 +32,10 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   loopEnabled: false,
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
-  hitSoundVolume: loadHitSoundVolume(),
+  hitSoundVolume: DEFAULT_HIT_SOUND_VOLUME,
   timingToolsExpanded: true,
   metronomeEnabled: false,
-  metronomeVolume: loadMetronomeVolume(),
+  metronomeVolume: DEFAULT_METRONOME_VOLUME,
   waveformGain: 1,
   controlEventFocus: "all",
   playing: false,
@@ -122,12 +122,12 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   }),
   setTrackSpeed: (trackSpeed) => set({ trackSpeed: normalizeTrackSpeed(trackSpeed) }),
   setHitSoundVolume: (hitSoundVolume) => set({
-    hitSoundVolume: saveHitSoundVolume(hitSoundVolume),
+    hitSoundVolume: normalizeHitSoundVolume(hitSoundVolume),
   }),
   setTimingToolsExpanded: (timingToolsExpanded) => set({ timingToolsExpanded }),
   setMetronomeEnabled: (metronomeEnabled) => set({ metronomeEnabled }),
   setMetronomeVolume: (metronomeVolume) => set({
-    metronomeVolume: saveMetronomeVolume(metronomeVolume),
+    metronomeVolume: normalizeMetronomeVolume(metronomeVolume),
   }),
   setWaveformGain: (waveformGain) => set((state) => (
     [1, 2, 4, 8, 16].includes(waveformGain) ? { waveformGain } : state

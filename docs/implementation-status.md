@@ -34,12 +34,15 @@
 - CSP-safe candidate-bundle validation before history or gesture commit, safe-integer overflow rejection for timing mutations/native rows, normalized seek results, and playback/gesture history guards;
 - Windows direct-child/case-insensitive project target validation, exact manifest/chart payload matching, canonical symlink containment and 16 MiB/64 MiB/1 GiB input limits across TypeScript and Rust;
 - native text-editing shortcuts, explicit current-time draft commit/cancel, async dialog duplicate-submit protection, and complete Perspective pointer-cancel cleanup;
+- async browser/desktop `AppDataRepository`, schema-versioned volume preferences, fixed-kind atomic Rust IPC, verified one-time localStorage migration and StrictMode-safe recovery initialization;
+- x64 current-user NSIS-only release checks, Cargo-sourced desktop versioning, SHA-256 generation and Info-level 2 MiB standard-directory logs without project content;
+- a tokenized built-in dark visual system with embedded Inter Variable, Lucide common actions, original chart-tool SVGs, reusable UI primitives, two-row professional toolbar, View/Sound popovers, About dialog and typed CSS-to-Pixi `CanvasPalette`;
 
 ## Current verification
 
 - The Inspector/store regression suite covers draft submission semantics, fraction/decimal Rational input, no-op history suppression, full SkyArea/control-event time offsets, active-segment tail preview and suffix translation, horizontal boundary reuse, supported same-type properties, selection persistence, undo/redo, cancel, and atomic conflict rejection.
-- `pnpm test`: 174 deterministic TypeScript tests passed across 21 files, including FIFO ordering/failure recovery, audio load/play/pause generation races, safe-integer and file-limit rejection, exact portable chart sets, Windows path conflicts, autosave storage failures, playback/gesture history guards, plus the existing timing, geometry, audio and 1k/10k/30k pressure coverage;
+- `pnpm test`: 182 deterministic TypeScript tests passed across 23 files, adding preference schema/adapters, FIFO desktop writes, verified legacy migration, damaged-target preservation and CSS-to-Pixi palette resolution to the existing timing, geometry, audio and 1k/10k/30k pressure coverage;
 - `pnpm build`: production frontend build passed;
-- `pnpm test:e2e -- --workers=1`: 25 Playwright Chromium flows passed, including native Ctrl+Z, current-time draft semantics, playback mutation guards and dirty portable-import cancel/confirm preservation in addition to synthetic audio, timing workflow, fraction-aware editing, loop and visual overlap checks;
+- `pnpm test:e2e -- --workers=1`: 28 Playwright Chromium flows passed, including native Ctrl+Z, current-time draft semantics, playback mutation guards, dirty portable-import preservation, 1024 keyboard/popover access, About content, browser recovery and nine forced-Canvas visual baselines;
 - `pnpm test:perf`: the development-only React Profiler regression confirmed zero per-frame Inspector, static-toolbar and project-operation commits during ordinary and continuous-follow playback. Ordinary playback did not redraw the timeline Canvas; continuous-follow Canvas P95 stayed below 8 ms and cumulative work below 250 ms/s, so no offscreen cache or follow-rate cap was introduced;
-- `cargo test --manifest-path src-tauri/Cargo.toml`: 11 Rust tests passed, including case-insensitive target collisions, manifest/payload mismatch, canonical containment and size limits.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust tests passed, adding fixed application-data kinds, kind-specific limits and concurrent atomic write coverage to project path and payload validation.

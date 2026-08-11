@@ -4,6 +4,8 @@ import {
   isValidWindowsProjectFolderName,
   suggestProjectFolderName,
 } from "../persistence/projectPersistence";
+import { BrandMark } from "../ui/BrandMark";
+import { Button } from "../ui/Button";
 
 interface WelcomeScreenProps {
   desktopRuntime: boolean;
@@ -27,15 +29,15 @@ export function WelcomeScreen({
   return (
     <main className="welcome-screen">
       <section className="welcome-card">
-        <div className="welcome-brand"><span>IF</span></div>
+        <div className="welcome-brand"><BrandMark compact /></div>
         <p className="panel-kicker">IN FALSUS CHART STUDIO</p>
         <h1>开始创作</h1>
         <p>创建一张难度谱面，或从原生 SPC 文本导入一个全新的工程。</p>
         <div className="welcome-actions">
-          <button type="button" className="primary" onClick={onNew}>新建工程</button>
-          {desktopRuntime && <button type="button" onClick={onOpen}>打开工程 JSON</button>}
-          <button type="button" onClick={() => desktopRuntime ? onDesktopNativeChart() : nativeChartInput.current?.click()}>导入原生谱面</button>
-          <button type="button" onClick={() => projectInput.current?.click()}>导入便携工程</button>
+          <Button className="primary" variant="primary" icon="new" onClick={onNew}>新建工程</Button>
+          {desktopRuntime && <Button icon="import" onClick={onOpen}>打开工程 JSON</Button>}
+          <Button icon="import" onClick={() => desktopRuntime ? onDesktopNativeChart() : nativeChartInput.current?.click()}>导入原生谱面</Button>
+          <Button icon="import" onClick={() => projectInput.current?.click()}>导入便携工程</Button>
           <input
             hidden
             ref={nativeChartInput}

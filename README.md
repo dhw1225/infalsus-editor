@@ -31,6 +31,14 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
+Windows 正式发布只生成当前用户范围的 x64 NSIS 安装包，不生成 MSI。版本以 `src-tauri/Cargo.toml` 为源，发布检查、NSIS 构建与 SHA-256 生成可一次执行：
+
+```powershell
+pnpm release:windows
+```
+
+安装目录保持为 Tauri 主程序与卸载器；前端、SVG、Inter 字体和编辑器音效均嵌入应用版本。用户偏好位于 `%APPDATA%\studio.infalsus.chart`，恢复快照与 Info 级诊断日志位于 `%LOCALAPPDATA%\studio.infalsus.chart`。覆盖安装和默认卸载不会删除这些数据，也不会触碰用户自行选择的工程目录。安装包不捆绑 WebView2，目标 Windows 系统需已有 WebView2 Runtime。
+
 ## 项目格式
 
 工程目录结构：

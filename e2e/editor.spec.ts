@@ -986,6 +986,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("Playback Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await page.getByRole("button", { name: "声音" }).click();
   const volume = page.getByLabel("按键音量");
   await expect(volume).toHaveValue("0.7");
   const timeline = page.getByTestId("timeline-scrubber");
@@ -1095,6 +1096,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await timelineSurface.click({ position: { x: markerX, y: 74 } });
   await expect(timeline).toHaveAttribute("data-selected-ids", selectedBeforeMarkerClick ?? "");
   expect(Math.abs(Number(await clock.inputValue()) * 1_000_000 - selectedTimeUs)).toBeLessThan(1_000);
+  await page.getByRole("button", { name: "声音" }).click();
   await volume.fill("1");
   await expect(volume).toHaveValue("1");
   await clock.fill("0");
@@ -1191,18 +1193,20 @@ test("persists the device hit-sound volume and supports immediate mute", async (
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("Volume Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await page.getByRole("button", { name: "声音" }).click();
   const volume = page.getByLabel("按键音量");
   await expect(volume).toHaveValue("0.7");
   await expect(volume.locator("..")).toContainText("70%");
 
   await volume.fill("0.23");
   await expect(volume.locator("..")).toContainText("23%");
-  expect(await page.evaluate(() => localStorage.getItem("infalsus-editor.hit-sound-volume"))).toBe("0.23");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("infalsus-editor.hit-sound-volume"))).toBe("0.23");
 
   await page.reload();
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("Volume Reload Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await page.getByRole("button", { name: "声音" }).click();
   await expect(page.getByLabel("按键音量")).toHaveValue("0.23");
   await page.getByLabel("按键音量").fill("0");
   await expect(page.getByLabel("按键音量").locator("..")).toContainText("0%");
@@ -1284,7 +1288,7 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
   await timingTools.getByRole("button", { name: "节拍器", exact: true }).click();
   await expect(timingTools.getByRole("button", { name: "节拍器", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByLabel("节拍器音量").fill("0.23");
-  expect(await page.evaluate(() => localStorage.getItem("infalsus-editor.metronome-volume"))).toBe("0.23");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("infalsus-editor.metronome-volume"))).toBe("0.23");
 
   await page.getByRole("button", { name: "＋ 添加难度" }).click();
   const difficultyDialog = page.getByRole("dialog");
@@ -1348,6 +1352,7 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByRole("button", { name: "视图" }).click();
   const groundGridToggle = page.getByRole("button", { name: "GROUND 网格" });
   const skyGridToggle = page.getByRole("button", { name: "SKY 网格" });
   await skyGridToggle.click();
@@ -1374,6 +1379,7 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
   await viewport.click({ position: skyNote });
   await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
 
+  await page.getByRole("button", { name: "视图" }).click();
   await skyGridToggle.click();
   await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
   await groundGridToggle.click();
@@ -1404,6 +1410,7 @@ test("controls the GROUND and SKY subdivision grids independently", async ({ pag
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByRole("button", { name: "视图" }).click();
   const groundGridToggle = page.getByRole("button", { name: "GROUND 网格" });
   const skyGridToggle = page.getByRole("button", { name: "SKY 网格" });
   await expect(groundGridToggle).toHaveAttribute("aria-pressed", "true");

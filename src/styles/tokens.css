@@ -1,0 +1,48 @@
+:root {
+  font-family: Inter, "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+  color: #e5ebf6;
+  background: #080a0f;
+  font-synthesis: none;
+  color-scheme: dark;
+
+  --bg: #080a0f;
+  --surface-0: #0b0e15;
+  --surface-1: #111620;
+  --surface-2: #171d29;
+  --surface-3: #202838;
+  --panel: var(--surface-1);
+  --panel-2: var(--surface-2);
+  --line: #293244;
+  --line-strong: #3b485f;
+  --text: #e5ebf6;
+  --text-secondary: #aeb9cb;
+  --muted: #7e899f;
+  --cyan: #73dff2;
+  --cyan-strong: #9cecf8;
+  --purple: #a88be8;
+  --danger: #ee6d8e;
+  --warning: #e6bd6c;
+  --success: #71d29a;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --control-sm: 30px;
+  --control-md: 32px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --focus-ring: 0 0 0 2px #73dff24d;
+  --shadow-panel: 0 16px 48px #0009;
+  --shadow-toolbar: 0 8px 28px #0008;
+
+  --canvas-background: #050912;
+  --canvas-floor-near: #0b2536;
+  --canvas-floor-far: #07111e;
+  --canvas-lane: #56c7ee;
+  --canvas-lane-dim: #28627d;
+  --canvas-selected: #ffffff;
+  --canvas-hovered: #91efff;
+  --canvas-danger: #ff668e;
+}

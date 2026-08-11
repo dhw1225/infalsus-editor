@@ -31,9 +31,10 @@ import {
   type EditorLayers,
   type VisualNode,
 } from "./pixiScene";
-import { PERSPECTIVE_THEME as THEME } from "./perspectiveTheme";
+import { PERSPECTIVE_THEME, type CanvasPalette } from "./perspectiveTheme";
 
 interface PerspectiveObjectRendererOptions {
+  palette?: CanvasPalette;
   chart: ChartV1;
   controlEventFocus: ControlEventFocus;
   layers: EditorLayers;
@@ -97,6 +98,7 @@ export function renderPerspectiveObjects(
     selected,
     visibleEndUs,
   } = options;
+  const THEME = options.palette ?? PERSPECTIVE_THEME;
   const acquire = nodePool.acquire.bind(nodePool);
   const decorateSelection = (
     node: VisualNode,

@@ -1,18 +1,19 @@
 import type { Tool } from "../core";
 import { zhCN } from "../i18n/zh-CN";
 import { useEditorStore } from "../store/editorStore";
+import { Icon, type IconName } from "../ui/Icon";
 
-const TOOLS: Array<{ tool: Tool; glyph: string; shortcut: string }> = [
-  { tool: "select", glyph: "⌁", shortcut: "V" },
-  { tool: "time-range", glyph: "⇥", shortcut: "R" },
-  { tool: "tap", glyph: "◆", shortcut: "1" },
-  { tool: "hold", glyph: "▮", shortcut: "2" },
-  { tool: "flick-left", glyph: "←", shortcut: "3" },
-  { tool: "flick-right", glyph: "→", shortcut: "4" },
-  { tool: "sky-area", glyph: "〰", shortcut: "5" },
-  { tool: "tempo", glyph: "♩", shortcut: "6" },
-  { tool: "scroll", glyph: "⇅", shortcut: "7" },
-  { tool: "lane", glyph: "⊘", shortcut: "8" },
+const TOOLS: Array<{ tool: Tool; icon: IconName; shortcut: string }> = [
+  { tool: "select", icon: "select", shortcut: "V" },
+  { tool: "time-range", icon: "time-range", shortcut: "R" },
+  { tool: "tap", icon: "tap", shortcut: "1" },
+  { tool: "hold", icon: "hold", shortcut: "2" },
+  { tool: "flick-left", icon: "flick-left", shortcut: "3" },
+  { tool: "flick-right", icon: "flick-right", shortcut: "4" },
+  { tool: "sky-area", icon: "sky-area", shortcut: "5" },
+  { tool: "tempo", icon: "tempo", shortcut: "6" },
+  { tool: "scroll", icon: "scroll", shortcut: "7" },
+  { tool: "lane", icon: "lane", shortcut: "8" },
 ];
 
 export function ToolPalette() {
@@ -29,7 +30,7 @@ export function ToolPalette() {
           title={`${zhCN.tools[item.tool]} (${item.shortcut})`}
           type="button"
         >
-          <span className="tool-glyph">{item.glyph}</span>
+          <span className="tool-glyph"><Icon name={item.icon} /></span>
           <span>{zhCN.tools[item.tool]}</span>
           <kbd>{item.shortcut}</kbd>
         </button>

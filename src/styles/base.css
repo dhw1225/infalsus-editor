@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { color: var(--text); background: var(--bg); font-size: 12px; text-rendering: optimizeLegibility; }
+button, input, select, textarea { font: inherit; }
+button { color: inherit; }
+input, output, code, .time-field, .timing-value { font-variant-numeric: tabular-nums; }
+button, input, select, [tabindex] { outline: none; }
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+::selection { color: #081016; background: var(--cyan); }
+* { scrollbar-width: thin; scrollbar-color: #39465c var(--surface-0); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

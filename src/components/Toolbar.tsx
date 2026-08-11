@@ -9,6 +9,10 @@ import {
 import { useEditorStore } from "../store/editorStore";
 import { usePlaybackPositionStore } from "../store/playbackPositionStore";
 import { ProfileBoundary } from "../performance/performanceProbe";
+import { BrandMark } from "../ui/BrandMark";
+import { Button } from "../ui/Button";
+import { Field } from "../ui/Field";
+import { Popover } from "../ui/Popover";
 
 const COMMON_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const SNAP_SUBDIVISIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64] as const;
@@ -30,6 +34,7 @@ interface ToolbarProps {
   onSave: () => void;
   onTogglePlayback: () => void;
   onSeek: (timeUs: number) => void;
+  onAbout: () => void;
 }
 
 function PlaybackRateControl() {
@@ -150,7 +155,7 @@ function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
   );
 }
 
-export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek }: ToolbarProps) {
+export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek, onAbout }: ToolbarProps) {
   const toolbarRef = useRef<HTMLElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const jacketInput = useRef<HTMLInputElement>(null);
@@ -162,9 +167,11 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
     canUndo: editor.past.length > 0,
     dirty: editor.dirty,
     hitSoundVolume: editor.hitSoundVolume,
+    metronomeVolume: editor.metronomeVolume,
     playing: editor.playing,
     setActiveDifficulty: editor.setActiveDifficulty,
     setHitSoundVolume: editor.setHitSoundVolume,
+    setMetronomeVolume: editor.setMetronomeVolume,
     setShowGroundGrid: editor.setShowGroundGrid,
     setShowSkyGrid: editor.setShowSkyGrid,
     setSnapEnabled: editor.setSnapEnabled,
@@ -192,43 +199,39 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
     <header ref={toolbarRef} className="topbar" tabIndex={-1}>
       <div className="topbar-main">
         <ProfileBoundary id="toolbar-static">
-          <div className="brand-block"><span className="brand-mark">IF</span><div><strong>CHART STUDIO</strong><small>UNOFFICIAL / LOCAL</small></div></div>
+          <BrandMark />
         </ProfileBoundary>
-        <ProfileBoundary id="toolbar-static">
-          <ProfileBoundary id="project-operations">
-            <div className="toolbar-group">
-              <button type="button" onClick={onNew}>新建</button>
-              <button type="button" className={dirty ? "dirty" : ""} onClick={onSave}>保存{dirty ? " •" : ""}</button>
-              <button type="button" onClick={() => projectInput.current?.click()} title="浏览器模式便携工程">导入 JSON</button>
-              <input hidden ref={projectInput} type="file" accept=".json,.ifproj.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) onPortableProject(file); event.currentTarget.value = ""; }} />
-            </div>
-          </ProfileBoundary>
+        <ProfileBoundary id="project-operations">
+          <div className="toolbar-group project-operations">
+            <Button compact icon="new" onClick={onNew} title="新建工程">新建</Button>
+            <Button compact icon="save" className={dirty ? "dirty" : ""} onClick={onSave} title="保存工程 (Ctrl+S)">保存{dirty ? " •" : ""}</Button>
+            <Button compact icon="import" onClick={() => projectInput.current?.click()} title="导入便携工程">导入</Button>
+            <input hidden ref={projectInput} type="file" accept=".json,.ifproj.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) onPortableProject(file); event.currentTarget.value = ""; }} />
+          </div>
         </ProfileBoundary>
         <div className="toolbar-group transport-controls">
           <ProfileBoundary id="toolbar-static">
             <>
-              <button type="button" disabled={!state.canUndo} onClick={state.undo} title="Ctrl+Z">↶</button>
-              <button type="button" disabled={!state.canRedo} onClick={state.redo} title="Ctrl+Y">↷</button>
-              <button type="button" className="play-button" onClick={onTogglePlayback}>{playing ? "Ⅱ" : "▶"}</button>
+              <Button compact variant="quiet" icon="undo" aria-label="撤销" disabled={!state.canUndo} onClick={state.undo} title="撤销 (Ctrl+Z)" />
+              <Button compact variant="quiet" icon="redo" aria-label="重做" disabled={!state.canRedo} onClick={state.redo} title="重做 (Ctrl+Y)" />
+              <Button compact variant="primary" icon={playing ? "pause" : "play"} aria-label={playing ? "暂停" : "播放"} className="play-button" onClick={onTogglePlayback}><span className="legacy-glyph">{playing ? "Ⅱ" : "▶"}</span></Button>
             </>
           </ProfileBoundary>
           <ProfileBoundary id="time-readout">
             <CurrentTimeField onSeek={onSeek} />
           </ProfileBoundary>
           <ProfileBoundary id="toolbar-static">
-            <>
-              <PlaybackRateControl />
-              <button type="button" onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : `♫ ${audioName}` : "导入音频"}</button>
-              <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
-              <button type="button" onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : `▣ ${jacketName}` : "导入曲绘"}</button>
-              <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
-            </>
+            <PlaybackRateControl />
           </ProfileBoundary>
         </div>
         <ProfileBoundary id="toolbar-static">
           <>
             <div className="toolbar-spacer" />
-            <div className="project-title" title={bundle.manifest.metadata.title}>{bundle.manifest.metadata.title || "未命名工程"}</div>
+            <div className="project-identity">
+              <span className={`project-state-dot ${dirty ? "dirty" : "saved"}`} aria-hidden="true" />
+              <div className="project-title" title={bundle.manifest.metadata.title}>{bundle.manifest.metadata.title || "未命名工程"}</div>
+            </div>
+            <Button compact variant="quiet" icon="info" aria-label="关于" title="关于 In Falsus Chart Studio" onClick={onAbout} />
           </>
         </ProfileBoundary>
       </div>
@@ -242,43 +245,37 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
         </ProfileBoundary>
         <ProfileBoundary id="toolbar-static">
           <div className="secondary-controls">
-          <label className="hit-sound-control">
-            按键音
-            <input
-              className="range"
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={state.hitSoundVolume}
-              aria-label="按键音量"
-              onChange={(event) => state.setHitSoundVolume(Number(event.target.value))}
-            />
-            <span>{Math.round(state.hitSoundVolume * 100)}%</span>
-          </label>
-          <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}>{SNAP_SUBDIVISIONS.map((subdivision) => <option key={subdivision} value={subdivision}>{snapSubdivisionLabel(subdivision)}</option>)}</select></label>
-          <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
-          <label>谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
-          <div className="grid-toggle-group" role="group" aria-label="平面网格">
-            <button
-              type="button"
-              className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`}
-              aria-pressed={state.showGroundGrid}
-              title={state.showGroundGrid ? "隐藏 GROUND 分音网格" : "显示 GROUND 分音网格"}
-              onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}
-            >
-              GROUND 网格
-            </button>
-            <button
-              type="button"
-              className={`grid-toggle sky ${state.showSkyGrid ? "active" : ""}`}
-              aria-pressed={state.showSkyGrid}
-              title={state.showSkyGrid ? "隐藏 SKY 分音网格" : "显示 SKY 分音网格"}
-              onClick={() => state.setShowSkyGrid(!state.showSkyGrid)}
-            >
-              SKY 网格
-            </button>
-          </div>
+            <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}>{SNAP_SUBDIVISIONS.map((subdivision) => <option key={subdivision} value={subdivision}>{snapSubdivisionLabel(subdivision)}</option>)}</select></label>
+            <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
+            <label className="track-speed-control">谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
+            <div className="resource-controls" role="group" aria-label="工程资源">
+              <Button compact variant="quiet" icon="music" className={audioMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()} title={audioName ?? "导入音频"}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : audioName : "导入音频"}</Button>
+              <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
+              <Button compact variant="quiet" icon="image" className={jacketMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()} title={jacketName ?? "导入曲绘"}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : jacketName : "导入曲绘"}</Button>
+              <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
+            </div>
+            <Popover label="视图" icon="view">
+              <div className="popover-stack">
+                <p className="panel-kicker">CANVAS VIEW</p>
+                <div className="grid-toggle-group" role="group" aria-label="平面网格">
+                  <Button compact className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`} aria-pressed={state.showGroundGrid} onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}>GROUND 网格</Button>
+                  <Button compact className={`grid-toggle sky ${state.showSkyGrid ? "active" : ""}`} aria-pressed={state.showSkyGrid} onClick={() => state.setShowSkyGrid(!state.showSkyGrid)}>SKY 网格</Button>
+                </div>
+              </div>
+            </Popover>
+            <Popover label="声音" icon="sound">
+              <div className="popover-stack sound-settings">
+                <p className="panel-kicker">EDITOR SOUND</p>
+                <Field label="按键音" className="range-field">
+                  <input className="range" type="range" min={0} max={1} step={0.01} value={state.hitSoundVolume} aria-label="按键音量" onChange={(event) => state.setHitSoundVolume(Number(event.target.value))} />
+                  <output>{Math.round(state.hitSoundVolume * 100)}%</output>
+                </Field>
+                <Field label="节拍器" className="range-field">
+                  <input className="range" type="range" min={0} max={1} step={0.01} value={state.metronomeVolume} aria-label="节拍器音量" onChange={(event) => state.setMetronomeVolume(Number(event.target.value))} />
+                  <output>{Math.round(state.metronomeVolume * 100)}%</output>
+                </Field>
+              </div>
+            </Popover>
           </div>
         </ProfileBoundary>
       </div>

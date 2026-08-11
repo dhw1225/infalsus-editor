@@ -67,6 +67,7 @@ export function PerspectiveEditor({
     gradientsRef,
     hostRef,
     layersRef,
+    paletteRef,
     rendererError,
     rendererKind,
     rendererReady,
@@ -114,7 +115,7 @@ export function PerspectiveEditor({
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
-    gradientsRef.current = renderStaticTrack(app, layers, gradientsRef.current);
+    gradientsRef.current = renderStaticTrack(app, layers, gradientsRef.current, paletteRef.current);
   }, [rendererReady, sizeVersion]);
 
   useEffect(() => {
@@ -387,6 +388,7 @@ export function PerspectiveEditor({
     );
 
     const { visibleNoteHeads, visibleSkyAreaSegments } = renderPerspectiveObjects({
+      palette: paletteRef.current,
       chart: renderedChart,
       controlEventFocus,
       layers,

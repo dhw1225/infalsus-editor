@@ -8,7 +8,11 @@ import {
   type EditorLayers,
   type VisualNode,
 } from "./pixiScene";
-import { PERSPECTIVE_THEME } from "./perspectiveTheme";
+import {
+  PERSPECTIVE_THEME,
+  resolveCanvasPalette,
+  type CanvasPalette,
+} from "./perspectiveTheme";
 
 export function usePerspectivePixi() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -16,6 +20,7 @@ export function usePerspectivePixi() {
   const layersRef = useRef<EditorLayers | null>(null);
   const visualsRef = useRef(new Map<string, VisualNode>());
   const gradientsRef = useRef<FillGradient[]>([]);
+  const paletteRef = useRef<CanvasPalette>(PERSPECTIVE_THEME);
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererKind, setRendererKind] = useState<"webgl" | "canvas">();
   const [rendererError, setRendererError] = useState<string>();
@@ -24,6 +29,9 @@ export function usePerspectivePixi() {
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const palette = resolveCanvasPalette(host);
+    paletteRef.current = palette;
+    Object.assign(PERSPECTIVE_THEME, palette);
     let disposed = false;
     let activeApp: Application | null = null;
     const observer = new ResizeObserver(() => {
@@ -53,7 +61,7 @@ export function usePerspectivePixi() {
             resizeTo: host,
             preference: [preference],
             antialias: true,
-            backgroundColor: PERSPECTIVE_THEME.background,
+            backgroundColor: palette.background,
             resolution: window.devicePixelRatio,
             autoDensity: true,
           });
@@ -104,6 +112,7 @@ export function usePerspectivePixi() {
     gradientsRef,
     hostRef,
     layersRef,
+    paletteRef,
     rendererError,
     rendererKind,
     rendererReady,

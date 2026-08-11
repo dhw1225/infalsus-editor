@@ -21,13 +21,15 @@ import {
   makeGradient,
   type EditorLayers,
 } from "./pixiScene";
-import { PERSPECTIVE_THEME as THEME } from "./perspectiveTheme";
+import { PERSPECTIVE_THEME as THEME, type CanvasPalette } from "./perspectiveTheme";
 
 export function renderStaticTrack(
   app: Application,
   layers: EditorLayers,
   gradients: FillGradient[],
+  palette: CanvasPalette = THEME,
 ): FillGradient[] {
+  Object.assign(THEME, palette);
   clearLayer(layers.track);
   gradients.forEach((gradient) => gradient.destroy());
   const layout = createPerspectiveLayout(app.screen.width, app.screen.height);

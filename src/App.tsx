@@ -16,13 +16,13 @@ import {
 import { AudioLoadSupersededError, audioTransport } from "./audio/AudioTransport";
 import { EMPTY_WAVEFORM, type WaveformData } from "./audio/waveform";
 import { Inspector } from "./components/Inspector";
+import { AboutDialog } from "./components/AboutDialog";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
 import { TimelineScrubber } from "./components/TimelineScrubber";
 import { Toolbar } from "./components/Toolbar";
 import { ToolPalette } from "./components/ToolPalette";
 import {
-  clearAutosave,
   createDesktopProject,
   desktopProjectAssetPath,
   inspectDesktopProjectAsset,
@@ -35,15 +35,18 @@ import {
   readNativeChartFile,
   readDesktopProjectAudio,
   readDesktopProjectAsset,
-  readAutosave,
   saveProject,
   suggestProjectFolderName,
   type NativeChartSource,
   type ProjectAssetKind,
   type ProjectAssetSaveSources,
   validateJacketFile,
-  writeAutosave,
 } from "./persistence/projectPersistence";
+import {
+  getAppDataRepository,
+  migrateLegacyLocalStorage,
+  PREFERENCES_SCHEMA_VERSION,
+} from "./persistence/appDataRepository";
 import { SerialTaskQueue } from "./persistence/serialTaskQueue";
 import { activeChart, useEditorStore } from "./store/editorStore";
 import {
@@ -130,7 +133,9 @@ export default function App() {
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
   const [requireFolderName, setRequireFolderName] = useState(false);
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
-  const restoredRef = useRef(false);
+  const [appDataReady, setAppDataReady] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const appDataInitializationRef = useRef(0);
   const audioRef = useRef(audio);
   const jacketRef = useRef(jacket);
   const assetLoadGenerationRef = useRef<Record<ProjectAssetKind, number>>({ audio: 0, jacket: 0 });
@@ -142,6 +147,12 @@ export default function App() {
   const playbackToggleGenerationRef = useRef(0);
   const playbackStartPendingRef = useRef(false);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
+
+  const clearRecoveryData = useCallback(() => {
+    void getAppDataRepository()
+      .then((repository) => repository.clearAutosave())
+      .catch((error) => console.warn("Unable to clear autosave after a successful project save", error));
+  }, []);
 
   const updateAudio = useCallback((next: AudioUiState | ((current: AudioUiState) => AudioUiState)) => {
     const resolved = typeof next === "function" ? next(audioRef.current) : next;
@@ -279,7 +290,7 @@ export default function App() {
             }));
           }
         }
-        if (savedSnapshotIsCurrent) clearAutosave();
+        if (savedSnapshotIsCurrent) clearRecoveryData();
         if (result.warnings.length > 0) {
           current.setStatusMessage(`${savedSnapshotIsCurrent ? "工程已保存" : "已保存快照，仍有后续修改未保存"}；${result.warnings.join("；")}`);
         }
@@ -289,7 +300,7 @@ export default function App() {
         }
       }
     });
-  }, [updateAudio, updateJacket]);
+  }, [clearRecoveryData, updateAudio, updateJacket]);
 
   const doOpen = useCallback(async () => {
     const requestGeneration = ++projectLoadGenerationRef.current;
@@ -429,7 +440,7 @@ export default function App() {
         const current = useEditorStore.getState();
         const savedSnapshotIsCurrent = current.bundle === bundleToArchive;
         current.markSaved(result.path, bundleToArchive);
-        if (savedSnapshotIsCurrent) clearAutosave();
+        if (savedSnapshotIsCurrent) clearRecoveryData();
         current.setStatusMessage(result.warnings.length > 0
           ? `资源已归档并保存；${result.warnings.join("；")}${savedSnapshotIsCurrent ? "" : "；仍有后续修改未保存"}`
           : `${kind === "audio" ? "音频" : "曲绘"}已归档到工程目录并保存${savedSnapshotIsCurrent ? "" : "；仍有后续修改未保存"}`);
@@ -443,7 +454,7 @@ export default function App() {
       useEditorStore.getState().setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}导入失败：${message}`);
       useEditorStore.getState().showAlert("资源导入失败", message);
     }
-  }, [updateAudio, updateJacket]);
+  }, [clearRecoveryData, updateAudio, updateJacket]);
 
   const pickDesktopAudio = useCallback(async () => {
     const epoch = projectSessionEpochRef.current;
@@ -612,21 +623,65 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!store.dirty || !store.bundle || store.noteEditGesture) return;
+    if (!appDataReady || !store.dirty || !store.bundle || store.noteEditGesture) return;
     const bundle = store.bundle;
-    const timer = window.setTimeout(() => writeAutosave(bundle), 1_000);
+    const timer = window.setTimeout(() => {
+      void getAppDataRepository()
+        .then((repository) => repository.writeAutosave(bundle))
+        .catch((error) => console.warn("Unable to write autosave", error));
+    }, 1_000);
     return () => window.clearTimeout(timer);
-  }, [store.bundle, store.dirty, store.noteEditGesture]);
+  }, [appDataReady, store.bundle, store.dirty, store.noteEditGesture]);
 
   useEffect(() => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
-    const autosave = readAutosave();
-    if (autosave && window.confirm("检测到上次未正式保存的恢复数据，是否载入？")) {
-      beginProjectSession();
-      store.restoreAutosave(autosave);
-    }
-  }, [beginProjectSession, store]);
+    const generation = ++appDataInitializationRef.current;
+    const isCurrent = () => appDataInitializationRef.current === generation;
+    void (async () => {
+      try {
+        const repository = await getAppDataRepository();
+        const migration = await migrateLegacyLocalStorage(repository);
+        const preferences = await repository.readPreferences();
+        if (!isCurrent()) return;
+        if (preferences) {
+          const state = useEditorStore.getState();
+          state.setHitSoundVolume(preferences.hitSoundVolume);
+          state.setMetronomeVolume(preferences.metronomeVolume);
+        }
+        const autosave = await repository.readAutosave();
+        if (!isCurrent()) return;
+        if (migration.warning) {
+          useEditorStore.getState().setStatusMessage(`旧设置迁移失败，原数据已保留：${migration.warning}`);
+        }
+        if (autosave && window.confirm("检测到上次未正式保存的恢复数据，是否载入？")) {
+          beginProjectSession();
+          useEditorStore.getState().restoreAutosave(autosave);
+        }
+      } catch (error) {
+        console.warn("Unable to initialize application data", error);
+      } finally {
+        if (isCurrent()) setAppDataReady(true);
+      }
+    })();
+    return () => {
+      if (appDataInitializationRef.current === generation) {
+        ++appDataInitializationRef.current;
+      }
+    };
+  }, [beginProjectSession]);
+
+  useEffect(() => {
+    if (!appDataReady) return;
+    const timer = window.setTimeout(() => {
+      void getAppDataRepository()
+        .then((repository) => repository.writePreferences({
+          schemaVersion: PREFERENCES_SCHEMA_VERSION,
+          hitSoundVolume: store.hitSoundVolume,
+          metronomeVolume: store.metronomeVolume,
+        }))
+        .catch((error) => console.warn("Unable to save application preferences", error));
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [appDataReady, store.hitSoundVolume, store.metronomeVolume]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -777,6 +832,7 @@ export default function App() {
           />
         )}
         {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
+        <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       </>
     );
   }
@@ -801,6 +857,7 @@ export default function App() {
           onSave={doSave}
           onTogglePlayback={togglePlayback}
           onSeek={seekTo}
+          onAbout={() => setAboutOpen(true)}
         />
         <main className="workspace">
           <ToolPalette />
@@ -845,6 +902,7 @@ export default function App() {
         />
       )}
       {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
   );
 }

@@ -7,6 +7,8 @@
 - Playwright 使用仓库内合成 `.spc`、带已知脉冲的 WAV 和原创最小图片覆盖既有完整编辑流程，并额外验证文本输入 Ctrl+Z 不触发全局历史、当前时间 Enter/blur 提交与 Escape 取消、播放中 Delete/Undo 不修改选区或谱面、脏工程便携导入的取消/确认，以及解析失败不破坏已载入音频和播放能力。
 - `pnpm test:perf` 在 Vite 开发构建中启用 React Profiler 和 Canvas 计时探针。普通播放必须只提交 Perspective、DOM 播放头和时间读数，Inspector、工具栏静态区、工程操作区及时间轴 Canvas 保持零提交；连续跟随要求 Canvas 重画 P95 小于 8 ms、每秒累计占用小于 250 ms。探针默认关闭，不进入生产运行路径。
 - Cargo 测试验证全新工程目录创建、按 manifest 加载、`.spc` 明文原子保存、音频/曲绘资源冲突与覆盖、路径遍历防护、Windows 保留名/大小写冲突、manifest/payload 集合一致、canonical 越界和文本大小限制。
+- AppData 测试覆盖版本化偏好 schema、浏览器/桌面 adapter、固定 IPC kind、写入失败后的 FIFO 恢复、一次性 localStorage 迁移、复读校验、损坏目标不覆盖、1/64 MiB 限制和并发原子写入；日志只允许固定事件描述，不包含谱面正文或资源内容。
+- 视觉回归强制 Canvas renderer 并关闭动画，保存欢迎页、工程对话框、空编辑器、完整编辑器、选中 SkyArea、视图弹层、About、错误态和 1024×768 紧凑工作区九个 Windows Chromium 基线；允许不超过 1000 个抗锯齿像素差，避免字体/SVG 栅格化抖动掩盖结构变化。
 
 当前 TypeScript 回归还覆盖重构后的职责边界：四个 Zustand slice 共用唯一历史入口且会话 slice 不改变 bundle/dirty/history；播放时钟、音乐源、按键音调度和解码/波形回退可独立测试；时间轴命中几何与 Canvas 渲染解耦；Perspective 框选注册表支持同一对象的多个屏幕多边形，动态对象渲染器不直接依赖 Zustand。完整 Playwright 继续作为 Pixi 图层顺序、pointer capture、自动跟随、Tooltip、Escape 取消和“一次手势一条历史”的跨模块验收。
 
@@ -19,7 +21,9 @@ pnpm test
 pnpm build
 pnpm test:e2e
 pnpm test:perf
+pnpm release:check
+pnpm release:smoke
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-当前环境最近一次验证为 21 个 Vitest 文件、174 项 TypeScript 测试、单 worker 下 25 项 Playwright Chromium 流程和 11 项 Rust 测试；Inspector 批量编辑与人工定时命令均保持“无变化无历史”，会话偏好不改变 bundle/dirty/history。GPU 性能基准仍是后续工作。
+当前环境最近一次验证为 23 个 Vitest 文件、182 项 TypeScript 测试、单 worker 下 28 项 Playwright Chromium 流程和 14 项 Rust 测试；Inspector 批量编辑与人工定时命令均保持“无变化无历史”，全局偏好不进入 bundle/dirty/history。GPU 性能基准仍是后续工作。

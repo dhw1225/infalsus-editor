@@ -1,5 +1,7 @@
 # 项目与谱面格式 v2
 
+应用偏好、恢复数据和日志不属于工程格式。`settings.v1.json` 与 `autosave-v2.json` 位于平台应用数据目录，不会给 v2 manifest、原生 SPC 或便携 envelope 增加字段。
+
 ## 目录布局
 
 ```text

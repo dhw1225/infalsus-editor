@@ -9,11 +9,127 @@ use std::{
     sync::Mutex,
 };
 use tauri::ipc::Response;
+use tauri::Manager;
 
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_NATIVE_CHART_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CREATOR_ASSET_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_PREFERENCES_BYTES: u64 = 1024 * 1024;
+const MAX_AUTOSAVE_BYTES: u64 = 64 * 1024 * 1024;
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
+static APP_DATA_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AppDataKind {
+    Preferences,
+    Autosave,
+}
+
+impl AppDataKind {
+    fn limit(self) -> u64 {
+        match self {
+            Self::Preferences => MAX_PREFERENCES_BYTES,
+            Self::Autosave => MAX_AUTOSAVE_BYTES,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Preferences => "preferences",
+            Self::Autosave => "autosave",
+        }
+    }
+
+    fn relative_path(self) -> PathBuf {
+        match self {
+            Self::Preferences => PathBuf::from("settings.v1.json"),
+            Self::Autosave => PathBuf::from("recovery").join("autosave-v2.json"),
+        }
+    }
+}
+
+fn app_data_path(app: &tauri::AppHandle, kind: AppDataKind) -> Result<PathBuf, String> {
+    match kind {
+        AppDataKind::Preferences => app
+            .path()
+            .app_config_dir()
+            .map(|root| root.join(kind.relative_path())),
+        AppDataKind::Autosave => app
+            .path()
+            .app_local_data_dir()
+            .map(|root| root.join(kind.relative_path())),
+    }
+    .map_err(|error| error.to_string())
+}
+
+fn read_app_data_path(path: &Path, kind: AppDataKind) -> Result<Option<String>, String> {
+    let _guard = APP_DATA_LOCK
+        .lock()
+        .map_err(|_| "Application data lock is poisoned".to_string())?;
+    let metadata = match path.metadata() {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    if !metadata.is_file() {
+        return Err(format!("{} data is not a regular file", kind.label()));
+    }
+    if metadata.len() > kind.limit() {
+        return Err(format!("{} data exceeds its size limit", kind.label()));
+    }
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(kind.limit() + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > kind.limit() {
+        return Err(format!("{} data exceeds its size limit", kind.label()));
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|error| format!("{} data must be UTF-8: {error}", kind.label()))
+}
+
+fn write_app_data_path(path: &Path, kind: AppDataKind, contents: &str) -> Result<(), String> {
+    if contents.len() as u64 > kind.limit() {
+        return Err(format!("{} data exceeds its size limit", kind.label()));
+    }
+    let _guard = APP_DATA_LOCK
+        .lock()
+        .map_err(|_| "Application data lock is poisoned".to_string())?;
+    write_atomic(path, contents.as_bytes())
+}
+
+#[tauri::command]
+fn read_app_data(app: tauri::AppHandle, kind: AppDataKind) -> Result<Option<String>, String> {
+    read_app_data_path(&app_data_path(&app, kind)?, kind)
+}
+
+#[tauri::command]
+fn write_app_data(
+    app: tauri::AppHandle,
+    kind: AppDataKind,
+    contents: String,
+) -> Result<(), String> {
+    write_app_data_path(&app_data_path(&app, kind)?, kind, &contents)?;
+    log::info!("Updated {} application data", kind.label());
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_app_data(app: tauri::AppHandle, kind: AppDataKind) -> Result<(), String> {
+    let path = app_data_path(&app, kind)?;
+    let _guard = APP_DATA_LOCK
+        .lock()
+        .map_err(|_| "Application data lock is poisoned".to_string())?;
+    match fs::remove_file(path) {
+        Ok(()) => log::info!("Removed {} application data", kind.label()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    Ok(())
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -653,7 +769,21 @@ fn read_native_chart(path: String) -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .clear_targets()
+                .target(tauri_plugin_log::Target::new(
+                    tauri_plugin_log::TargetKind::LogDir { file_name: None },
+                ))
+                .level(log::LevelFilter::Info)
+                .max_file_size(2 * 1024 * 1024)
+                .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
+            read_app_data,
+            write_app_data,
+            remove_app_data,
             create_project,
             save_project,
             load_project,
@@ -670,6 +800,68 @@ pub fn run() {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn app_data_kinds_are_fixed_and_use_standard_relative_files() {
+        let preferences: AppDataKind = serde_json::from_str(r#""preferences""#).unwrap();
+        let autosave: AppDataKind = serde_json::from_str(r#""autosave""#).unwrap();
+        assert_eq!(
+            preferences.relative_path(),
+            PathBuf::from("settings.v1.json")
+        );
+        assert_eq!(
+            autosave.relative_path(),
+            PathBuf::from("recovery").join("autosave-v2.json")
+        );
+        assert!(serde_json::from_str::<AppDataKind>(r#""../project.spc""#).is_err());
+    }
+
+    #[test]
+    fn app_data_enforces_kind_specific_size_limits() {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("infalsus-editor-app-data-{suffix}"));
+        let preferences = root.join("settings.v1.json");
+        assert!(write_app_data_path(
+            &preferences,
+            AppDataKind::Preferences,
+            &"x".repeat(MAX_PREFERENCES_BYTES as usize + 1),
+        )
+        .is_err());
+        write_app_data_path(&preferences, AppDataKind::Preferences, "{}\n").unwrap();
+        assert_eq!(
+            read_app_data_path(&preferences, AppDataKind::Preferences)
+                .unwrap()
+                .as_deref(),
+            Some("{}\n")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn concurrent_app_data_writes_never_interleave() {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("infalsus-editor-app-data-fifo-{suffix}"));
+        let path = root.join("recovery").join("autosave-v2.json");
+        let first_path = path.clone();
+        let second_path = path.clone();
+        let first = std::thread::spawn(move || {
+            write_app_data_path(&first_path, AppDataKind::Autosave, &"a".repeat(8192))
+        });
+        let second = std::thread::spawn(move || {
+            write_app_data_path(&second_path, AppDataKind::Autosave, &"b".repeat(8192))
+        });
+        first.join().unwrap().unwrap();
+        second.join().unwrap().unwrap();
+        let contents = fs::read_to_string(&path).unwrap();
+        assert!(contents == "a".repeat(8192) || contents == "b".repeat(8192));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn rejects_traversal_in_chart_paths() {

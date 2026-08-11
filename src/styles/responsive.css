@@ -1,0 +1,25 @@
+@media (max-width: 1180px) {
+  .brand-block { min-width: 38px; }
+  .brand-block > div { display: none; }
+  .project-operations .ui-button span { display: none; }
+  .project-title { max-width: 150px; }
+  .track-speed-control { display: none !important; }
+  .resource-controls .ui-button { max-width: 86px; }
+}
+
+@media (max-width: 1024px) {
+  .workspace { grid-template-columns: 124px minmax(430px, 1fr) 236px; }
+  .topbar-main, .topbar-secondary { padding-inline: 8px; gap: 6px; }
+  .toolbar-group { padding-left: 5px; }
+  .time-field input { width: 68px; }
+  .playback-rate-field select { display: none; }
+  .difficulty-tabs .difficulty-add { font-size: 0; }
+  .difficulty-tabs .difficulty-add::after { content: "+"; font-size: 12px; }
+  .resource-controls { display: none; }
+}
+
+@media (max-width: 980px) {
+  .workspace { grid-template-columns: 118px minmax(414px, 1fr) 228px; }
+  .project-identity { display: none; }
+  .secondary-controls { margin-left: auto; }
+}
