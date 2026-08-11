@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioTransport } from "../src/audio/AudioTransport";
-import type { HitSoundEvent } from "../src/core";
+import { createEmptyChart, type HitSoundEvent } from "../src/core";
 
 class FakeAudioParam {
   constructor(public value = 0) {}
@@ -188,6 +188,98 @@ describe("AudioTransport hit-sound scheduling", () => {
     expect(context.sources.every((source) => source.stopped)).toBe(true);
     vi.advanceTimersByTime(100);
     expect(scheduled).toHaveLength(3);
+  });
+
+  it("schedules accented metronome beats from the timing map and repeats loop starts", async () => {
+    const transport = createTransport();
+    const chart = createEmptyChart("minimal", 120, "");
+    const scheduled: Array<{ timeUs: number; major: boolean; iteration: number }> = [];
+    transport.setMetronomeChart(chart);
+    transport.setMetronomeVolume(0.23);
+    transport.setMetronomeEnabled(true);
+    transport.setLoopRange({ startUs: 0, endUs: 500_000 });
+    transport.onMetronomeScheduled((beat) => scheduled.push(beat));
+
+    await transport.play(-50_000);
+    expect(scheduled).toEqual([{ timeUs: 0, beat: 0, major: true, iteration: 0 }]);
+    const context = FakeAudioContext.instances[0];
+    context.currentTime = 0.45;
+    vi.advanceTimersByTime(25);
+    expect(scheduled.some((beat) => beat.timeUs === 0 && beat.iteration === 1)).toBe(true);
+    expect(context.gains.some((gain) => gain.gain.value === 0.23)).toBe(true);
+
+    transport.pause();
+    const count = scheduled.length;
+    vi.advanceTimersByTime(100);
+    expect(scheduled).toHaveLength(count);
+  });
+
+  it("uses normal and accented clicks across BPM/meter changes at playback rate", async () => {
+    const transport = createTransport();
+    const chart = createEmptyChart("minimal", 120, "");
+    chart.events.push({
+      id: "fast-duple",
+      type: "tempo",
+      timeUs: 500_000,
+      bpmMicro: 240_000_000,
+      beats: { numerator: 2, denominator: 1 },
+    });
+    const scheduled: Array<{ timeUs: number; major: boolean }> = [];
+    transport.setMetronomeChart(chart);
+    transport.setMetronomeEnabled(true);
+    transport.setPlaybackRate(2);
+    transport.onMetronomeScheduled((beat) => scheduled.push(beat));
+
+    await transport.play(-100_000);
+    const context = FakeAudioContext.instances[0];
+    expect(scheduled).toEqual([{ timeUs: 0, beat: 0, major: true, iteration: 0 }]);
+    expect(context.sources[0].buffer?.length).toBe(1_920);
+    expect(context.sources[0].starts[0].when).toBeCloseTo(0.05);
+
+    context.currentTime = 0.2;
+    vi.advanceTimersByTime(25);
+    expect(scheduled.at(-1)).toMatchObject({ timeUs: 500_000, major: false });
+    expect(context.sources[1].buffer?.length).toBe(1_440);
+    expect(context.sources[1].starts[0].when).toBeCloseTo(0.3);
+
+    context.currentTime = 0.32;
+    vi.advanceTimersByTime(25);
+    expect(scheduled.at(-1)).toMatchObject({ timeUs: 750_000, major: true });
+    expect(context.sources[2].buffer?.length).toBe(1_920);
+    expect(context.sources[2].starts[0].when).toBeCloseTo(0.425);
+  });
+
+  it("starts on the next beat after dynamic enable, seek, and timing rebuild", async () => {
+    const transport = createTransport();
+    const scheduled: number[] = [];
+    transport.setMetronomeChart(createEmptyChart("minimal", 120, ""));
+    transport.onMetronomeScheduled((beat) => scheduled.push(beat.timeUs));
+    await transport.play(100_000);
+    const context = FakeAudioContext.instances[0];
+    expect(scheduled).toEqual([]);
+
+    context.currentTime = 0.35;
+    transport.setMetronomeEnabled(true);
+    expect(scheduled).toEqual([500_000]);
+    const firstClick = context.sources[0];
+    transport.setMetronomeEnabled(false);
+    expect(firstClick.stopped).toBe(true);
+
+    transport.pause();
+    transport.seek(750_000);
+    transport.setMetronomeEnabled(true);
+    await transport.play();
+    expect(scheduled).toEqual([500_000]);
+    context.currentTime = 0.5;
+    vi.advanceTimersByTime(25);
+    expect(scheduled).toEqual([500_000, 1_000_000]);
+    const preRebuildClick = context.sources.at(-1)!;
+
+    const rebuilt = createEmptyChart("minimal", 120, "");
+    rebuilt.baseTiming.offsetUs = 950_000;
+    transport.setMetronomeChart(rebuilt);
+    expect(preRebuildClick.stopped).toBe(true);
+    expect(scheduled).toEqual([500_000, 1_000_000, 950_000]);
   });
 
   it("does not backfill before a seek and rebuilds the horizon for playback rate", async () => {

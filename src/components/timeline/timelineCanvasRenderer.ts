@@ -5,6 +5,7 @@ import {
   timelineSkySegmentBoundsAt,
   timelineXAtTime,
   type ChartV1,
+  type ControlEventFocus,
   type LoopRange,
   type TimelineObject,
   type TimelineView,
@@ -45,11 +46,17 @@ export interface TimelineCanvasModel {
   detailedMarkers: boolean;
   loopRange?: LoopRange;
   loopEnabled: boolean;
+  waveformGain: number;
+  transientTimesUs: ArrayLike<number>;
+  activeTransientUs?: number;
+  controlEventFocus: ControlEventFocus;
 }
 
 export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineCanvasModel): void {
   const {
     chart,
+    activeTransientUs,
+    controlEventFocus,
     detailedMarkers,
     devicePixelRatio,
     loopEnabled,
@@ -61,6 +68,8 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     view,
     visibleObjects,
     waveform,
+    waveformGain,
+    transientTimesUs,
   } = model;
   const ratio = Math.max(1, devicePixelRatio || 1);
   canvas.width = Math.max(1, Math.round(surfaceWidth * ratio));
@@ -138,13 +147,13 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     for (let index = firstIndex; index <= lastIndex; index += 1) {
       const timeUs = index * level.blockFrames / waveform.sampleRate * 1_000_000;
       const x = timelineXAtTime(timeUs, view, surfaceWidth);
-      const peak = Math.min(1, level.peaks[index] ?? 0);
+      const peak = Math.min(1, (level.peaks[index] ?? 0) * waveformGain);
       context.lineTo(x, waveformCenter - peak * (WAVEFORM_HEIGHT / 2 - 2));
     }
     for (let index = lastIndex; index >= firstIndex; index -= 1) {
       const timeUs = index * level.blockFrames / waveform.sampleRate * 1_000_000;
       const x = timelineXAtTime(timeUs, view, surfaceWidth);
-      const peak = Math.min(1, level.peaks[index] ?? 0);
+      const peak = Math.min(1, (level.peaks[index] ?? 0) * waveformGain);
       context.lineTo(x, waveformCenter + peak * (WAVEFORM_HEIGHT / 2 - 2));
     }
     context.closePath();
@@ -156,6 +165,27 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     context.globalAlpha = 0.82;
     context.fill();
     context.globalAlpha = 1;
+  }
+
+  context.beginPath();
+  context.strokeStyle = "rgba(255, 199, 107, .48)";
+  context.lineWidth = 0.7;
+  for (let index = 0; index < transientTimesUs.length; index += 1) {
+    const timeUs = transientTimesUs[index] ?? 0;
+    if (timeUs < view.startUs || timeUs > view.endUs || timeUs === activeTransientUs) continue;
+    const x = Math.round(timelineXAtTime(timeUs, view, surfaceWidth)) + 0.5;
+    context.moveTo(x, waveformTop + 1);
+    context.lineTo(x, waveformTop + WAVEFORM_HEIGHT - 1);
+  }
+  context.stroke();
+  if (activeTransientUs !== undefined && activeTransientUs >= view.startUs && activeTransientUs <= view.endUs) {
+    const x = Math.round(timelineXAtTime(activeTransientUs, view, surfaceWidth)) + 0.5;
+    context.strokeStyle = "#ffd17a";
+    context.lineWidth = 1.6;
+    context.beginPath();
+    context.moveTo(x, waveformTop);
+    context.lineTo(x, waveformTop + WAVEFORM_HEIGHT);
+    context.stroke();
   }
 
   context.fillStyle = "rgba(4, 7, 13, .42)";
@@ -188,9 +218,9 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
 
   const selected = new Set(selectedIds);
   if (!detailedMarkers) {
-    drawDensityMarkers(context, visibleObjects, selected, view, surfaceWidth);
+    drawDensityMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus);
   } else {
-    drawDetailedMarkers(context, visibleObjects, selected, view, surfaceWidth);
+    drawDetailedMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus);
   }
 
   if (loopRange) {
@@ -210,6 +240,7 @@ function drawDensityMarkers(
   selected: ReadonlySet<string>,
   view: TimelineView,
   surfaceWidth: number,
+  controlEventFocus: ControlEventFocus,
 ): void {
   const binCount = Math.max(1, Math.floor(surfaceWidth));
   const eventBins = new Uint16Array(binCount);
@@ -253,7 +284,7 @@ function drawDensityMarkers(
   for (let x = 0; x < binCount; x += 1) {
     if (eventBins[x] > 0) {
       context.fillStyle = TIMELINE_COLORS.scroll;
-      context.globalAlpha = 0.24 + eventBins[x] / maximum * 0.5;
+      context.globalAlpha = (controlEventFocus === "all" ? 0.24 : 0.42) + eventBins[x] / maximum * 0.5;
       context.fillRect(x, MARKER_TOP + 1, 1, EVENT_STRIP_HEIGHT - 2);
     }
     for (let lane = 0; lane < 6; lane += 1) {
@@ -296,6 +327,7 @@ function drawDetailedMarkers(
   selected: ReadonlySet<string>,
   view: TimelineView,
   surfaceWidth: number,
+  controlEventFocus: ControlEventFocus,
 ): void {
   const drawingOrder = [
     ...visibleObjects.filter((object) => !isSkyTimelineObject(object)),
@@ -308,10 +340,12 @@ function drawDetailedMarkers(
     const vertical = timelineObjectBandBounds(object);
     const objectHeight = Math.max(2, vertical.bottom - vertical.top);
     const skyObject = isSkyTimelineObject(object);
+    const focusedEvent = (object.kind === "tempo" || object.kind === "scroll-speed")
+      && controlEventFocus === object.kind;
     context.fillStyle = timelineObjectColor(object.kind);
     context.strokeStyle = selected.has(object.id) ? TIMELINE_COLORS.selected : timelineObjectColor(object.kind);
-    context.lineWidth = selected.has(object.id) ? 1.5 : 1;
-    context.globalAlpha = skyObject ? 0.3 : 0.82;
+    context.lineWidth = selected.has(object.id) ? 1.5 : focusedEvent ? 1.8 : 1;
+    context.globalAlpha = skyObject ? 0.3 : focusedEvent ? 1 : 0.82;
     if (object.kind === "hold") {
       context.globalAlpha = selected.has(object.id) ? 0.58 : 0.44;
       context.fillRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);

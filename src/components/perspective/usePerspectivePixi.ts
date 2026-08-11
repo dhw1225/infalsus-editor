@@ -26,7 +26,16 @@ export function usePerspectivePixi() {
     if (!host) return;
     let disposed = false;
     let activeApp: Application | null = null;
-    const observer = new ResizeObserver(() => setSizeVersion((value) => value + 1));
+    const observer = new ResizeObserver(() => {
+      if (activeApp) {
+        const width = Math.max(1, host.clientWidth);
+        const height = Math.max(1, host.clientHeight);
+        if (activeApp.screen.width !== width || activeApp.screen.height !== height) {
+          activeApp.renderer.resize(width, height);
+        }
+      }
+      setSizeVersion((value) => value + 1);
+    });
     observer.observe(host);
     const destroyApp = (app: Application) => {
       try {

@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   disabledLaneIntervals,
+  controlEventEmphasized,
+  controlEventVisible,
+  createEmptyChart,
   laneVisibleAt,
   normalizePlaybackRate,
   objectIdsInTimeRange,
   parsePlaybackRateInput,
   selectionHorizontalMode,
   snapSubdivisionLabel,
+  TapTempoEstimator,
+  tempoSourceAt,
   type ControlEvent,
   type NoteV1,
 } from "../src/core";
@@ -99,6 +104,35 @@ describe("editor control normalization", () => {
       "tempo",
       "scroll",
     ]);
+  });
+});
+
+describe("manual timing workflow helpers", () => {
+  it("estimates Tap Tempo from a rolling median and resets after inactivity", () => {
+    const tap = new TapTempoEstimator();
+    expect(tap.tap(0)).toBeUndefined();
+    expect(tap.tap(500)).toBe(120);
+    expect(tap.tap(1_000)).toBe(120);
+    expect(tap.tap(1_700)).toBe(120);
+    for (const time of [2_200, 2_700, 3_200, 3_700, 4_200, 4_700, 5_200]) tap.tap(time);
+    expect(tap.intervalCount()).toBe(8);
+    expect(tap.estimate()).toBe(120);
+    expect(tap.tap(7_500)).toBeUndefined();
+    expect(tap.intervalCount()).toBe(0);
+  });
+
+  it("resolves the last effective tempo source and applies event focus", () => {
+    const chart = createEmptyChart("minimal", 120, "");
+    chart.events.push(
+      { id: "tempo-a", type: "tempo", timeUs: 100, bpmMicro: 140_000_000, beats: { numerator: 4, denominator: 1 } },
+      { id: "tempo-b", type: "tempo", timeUs: 100, bpmMicro: 150_000_000, beats: { numerator: 3, denominator: 1 } },
+    );
+    expect(tempoSourceAt(chart, 99).kind).toBe("base");
+    expect(tempoSourceAt(chart, 100).event?.id).toBe("tempo-b");
+    expect(controlEventVisible(chart.events[0], "tempo")).toBe(true);
+    expect(controlEventVisible({ id: "s", type: "scroll-speed", timeUs: 0, multiplierMicro: 1_000_000 }, "tempo")).toBe(false);
+    expect(controlEventVisible({ id: "l", type: "lane-visibility", timeUs: 0, lane: 0, enabled: true }, "hidden")).toBe(true);
+    expect(controlEventEmphasized(chart.events[0], "tempo")).toBe(true);
   });
 });
 

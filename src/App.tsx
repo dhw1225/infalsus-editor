@@ -55,6 +55,7 @@ interface AudioUiState {
   name?: string;
   durationUs: number;
   waveform: WaveformData;
+  transientTimesUs: Float64Array;
   sourcePath?: string;
   allowOverwrite?: boolean;
   missing?: boolean;
@@ -91,6 +92,8 @@ export default function App() {
     dirty: state.dirty,
     dismissAlert: state.dismissAlert,
     hitSoundVolume: state.hitSoundVolume,
+    metronomeEnabled: state.metronomeEnabled,
+    metronomeVolume: state.metronomeVolume,
     loadProject: state.loadProject,
     loopEnabled: state.loopEnabled,
     loopRange: state.loopRange,
@@ -109,10 +112,11 @@ export default function App() {
     setTool: state.setTool,
     showAlert: state.showAlert,
     timelineCollapsed: state.timelineCollapsed,
+    timingToolsExpanded: state.timingToolsExpanded,
     undo: state.undo,
   })));
   const chart = activeChart(store);
-  const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: EMPTY_WAVEFORM });
+  const [audio, setAudio] = useState<AudioUiState>({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
   const [jacket, setJacket] = useState<JacketUiState>({});
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
   const [requireFolderName, setRequireFolderName] = useState(false);
@@ -215,7 +219,7 @@ export default function App() {
       const result = await openDesktopProject();
       if (result) {
         audioTransport.unload();
-        setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM });
+        setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
         setJacket({});
         store.loadProject(result.bundle, result.path);
         const messages = [...result.warnings];
@@ -225,7 +229,7 @@ export default function App() {
             const asset = await readDesktopProjectAudio(result.path, audioPath);
             if (asset) await loadAudio(asset.file, asset.sourcePath);
           } catch {
-            setAudio({ name: audioPath, durationUs: 0, waveform: EMPTY_WAVEFORM, missing: true });
+            setAudio({ name: audioPath, durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array(), missing: true });
             messages.push(`找不到或无法读取音频 ${audioPath}，请重新选择`);
           }
         }
@@ -389,7 +393,7 @@ export default function App() {
       const parsed = await parsePortableProjectWithWarnings(file);
       const portableAudio = parsed.bundle.manifest.assets.audio;
       const portableJacket = parsed.bundle.manifest.assets.jacket;
-      setAudio({ name: portableAudio, durationUs: 0, waveform: EMPTY_WAVEFORM, missing: Boolean(portableAudio) });
+      setAudio({ name: portableAudio, durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array(), missing: Boolean(portableAudio) });
       setJacket({ name: portableJacket, missing: Boolean(portableJacket) });
       store.loadProject(parsed.bundle);
       const missing = [portableAudio && "音频", portableJacket && "曲绘"].filter(Boolean);
@@ -408,7 +412,7 @@ export default function App() {
   useEffect(() => {
     if (store.bundle?.manifest.assets.audio) return;
     audioTransport.unload();
-    setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM });
+    setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
   }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio]);
 
   useEffect(() => {
@@ -425,7 +429,16 @@ export default function App() {
   }, [store.hitSoundVolume]);
 
   useEffect(() => {
+    audioTransport.setMetronomeVolume(store.metronomeVolume);
+  }, [store.metronomeVolume]);
+
+  useEffect(() => {
+    audioTransport.setMetronomeEnabled(store.metronomeEnabled);
+  }, [store.metronomeEnabled]);
+
+  useEffect(() => {
     audioTransport.setHitSoundEvents(chart ? chartHitSoundEvents(chart) : []);
+    audioTransport.setMetronomeChart(chart);
   }, [chart]);
 
   useEffect(() => {
@@ -564,7 +577,7 @@ export default function App() {
         store.createProject(difficulty, level, projectName);
       }
       audioTransport.unload();
-      setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM });
+      setAudio({ durationUs: 0, waveform: EMPTY_WAVEFORM, transientTimesUs: new Float64Array() });
       setJacket({});
       setNativeImport(undefined);
       setRequireFolderName(false);
@@ -634,10 +647,11 @@ export default function App() {
         />
         <main className="workspace">
           <ToolPalette />
-          <section className={`editor-center with-timeline ${store.timelineCollapsed ? "timeline-collapsed" : "timeline-expanded"}`}>
+          <section className={`editor-center with-timeline ${store.timelineCollapsed ? "timeline-collapsed" : "timeline-expanded"} ${store.timingToolsExpanded ? "timing-open" : "timing-closed"}`}>
             <TimelineScrubber
               chart={chart}
               waveform={audio.waveform}
+              transientTimesUs={audio.transientTimesUs}
               durationUs={audio.durationUs}
               onScrubStart={pauseForTimelineScrub}
               onSeek={seekTo}

@@ -1,4 +1,11 @@
-import { isSkyAreaNote, noteStartUs, type ControlEvent, type NoteV1 } from "./types";
+import {
+  isSkyAreaNote,
+  noteStartUs,
+  type ChartV1,
+  type ControlEvent,
+  type NoteV1,
+  type TempoEvent,
+} from "./types";
 
 export const PLAYBACK_RATE_MIN = 0.01;
 export const PLAYBACK_RATE_MAX = 9.99;
@@ -39,6 +46,77 @@ export function snapSubdivisionLabel(subdivision: number): string {
 }
 
 export type SelectionHorizontalMode = "ground" | "sky" | "none";
+export type ControlEventFocus = "all" | "tempo" | "scroll-speed" | "hidden";
+
+export interface TempoSource {
+  kind: "base" | "event";
+  bpmMicro: number;
+  event?: TempoEvent;
+}
+
+export function tempoSourceAt(chart: ChartV1, timeUs: number): TempoSource {
+  let result: TempoSource = { kind: "base", bpmMicro: chart.baseTiming.bpmMicro };
+  for (const event of chart.events) {
+    if (event.type !== "tempo" || event.timeUs > timeUs) continue;
+    if (!result.event || event.timeUs >= result.event.timeUs) {
+      result = { kind: "event", bpmMicro: event.bpmMicro, event };
+    }
+  }
+  return result;
+}
+
+export function controlEventVisible(event: ControlEvent, focus: ControlEventFocus): boolean {
+  if (event.type === "lane-visibility") return true;
+  if (focus === "all") return true;
+  if (focus === "hidden") return false;
+  return event.type === focus;
+}
+
+export function controlEventEmphasized(event: ControlEvent, focus: ControlEventFocus): boolean {
+  return event.type !== "lane-visibility" && event.type === focus;
+}
+
+export class TapTempoEstimator {
+  private lastTapMs?: number;
+  private readonly intervalsMs: number[] = [];
+
+  tap(nowMs: number): number | undefined {
+    if (!Number.isFinite(nowMs)) return this.estimate();
+    if (this.lastTapMs === undefined) {
+      this.lastTapMs = nowMs;
+      return undefined;
+    }
+    const intervalMs = nowMs - this.lastTapMs;
+    this.lastTapMs = nowMs;
+    if (intervalMs > 2_000) {
+      this.intervalsMs.length = 0;
+      return undefined;
+    }
+    if (intervalMs < 150 || intervalMs > 2_000) return this.estimate();
+    this.intervalsMs.push(intervalMs);
+    if (this.intervalsMs.length > 8) this.intervalsMs.shift();
+    return this.estimate();
+  }
+
+  reset(): void {
+    this.lastTapMs = undefined;
+    this.intervalsMs.length = 0;
+  }
+
+  estimate(): number | undefined {
+    if (this.intervalsMs.length === 0) return undefined;
+    const sorted = [...this.intervalsMs].sort((left, right) => left - right);
+    const middle = Math.floor(sorted.length / 2);
+    const intervalMs = sorted.length % 2 === 0
+      ? ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+      : (sorted[middle] ?? 0);
+    return Math.round(60_000 / intervalMs * 100) / 100;
+  }
+
+  intervalCount(): number {
+    return this.intervalsMs.length;
+  }
+}
 
 /**
  * Returns all chart object IDs whose authoring start time is inside the

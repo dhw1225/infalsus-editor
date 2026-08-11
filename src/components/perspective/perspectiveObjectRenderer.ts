@@ -13,6 +13,7 @@ import {
   skyAreaJoinSpans,
   skyPoint,
   type ChartV1,
+  type ControlEventFocus,
   type ControlEvent,
   type FlickNote,
   type NoteV1,
@@ -34,6 +35,7 @@ import { PERSPECTIVE_THEME as THEME } from "./perspectiveTheme";
 
 interface PerspectiveObjectRendererOptions {
   chart: ChartV1;
+  controlEventFocus: ControlEventFocus;
   layers: EditorLayers;
   nodePool: PerspectiveNodePool;
   layout: ReturnType<typeof import("../../core").createPerspectiveLayout>;
@@ -81,6 +83,7 @@ export function renderPerspectiveObjects(
     bindEventInteraction,
     bindNoteInteraction,
     chart,
+    controlEventFocus,
     currentTimeUs,
     depthFor,
     hoveredId,
@@ -357,6 +360,8 @@ export function renderPerspectiveObjects(
     ]);
     const marker = new Graphics().poly([x, y - 6, x + 6, y, x, y + 6, x - 6, y])
       .fill({ color, alpha: 0.98 });
+    const focused = event.type !== "lane-visibility" && controlEventFocus === event.type;
+    if (focused) marker.stroke({ color, width: 2.2, alpha: 0.9 });
     if (selected.has(event.id)) marker.stroke({ color: THEME.selected, width: 2 });
     marker.eventMode = "static";
     marker.cursor = "pointer";

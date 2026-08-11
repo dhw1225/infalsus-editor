@@ -7,13 +7,14 @@ interface TimelineControlsProps {
   playing: boolean;
   loopEnabled: boolean;
   hasLoopRange: boolean;
+  timingToolsExpanded: boolean;
   onToggleCollapsed: () => void;
   onNavigate: (direction: -1 | 1) => void;
   onCenter: () => void;
   onFit: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
-  onAlignBeatZero: () => void;
+  onToggleTimingTools: () => void;
   onToggleLoop: () => void;
   onClearLoop: () => void;
 }
@@ -32,13 +33,14 @@ export function TimelineControls({
   playing,
   loopEnabled,
   hasLoopRange,
+  timingToolsExpanded,
   onToggleCollapsed,
   onNavigate,
   onCenter,
   onFit,
   onZoomIn,
   onZoomOut,
-  onAlignBeatZero,
+  onToggleTimingTools,
   onToggleLoop,
   onClearLoop,
 }: TimelineControlsProps) {
@@ -65,13 +67,13 @@ export function TimelineControls({
       <span className="timeline-control-separator" />
       <button
         type="button"
-        className="timeline-beat-zero"
-        aria-label="将当前时间设为第 1 拍"
-        title="将当前时间设为第 1 拍（可撤销）"
-        disabled={playing}
-        onClick={onAlignBeatZero}
+        className={timingToolsExpanded ? "active" : ""}
+        aria-pressed={timingToolsExpanded}
+        aria-label="定时工具"
+        title={timingToolsExpanded ? "收起定时工具" : "展开定时工具"}
+        onClick={onToggleTimingTools}
       >
-        Ⅰ<span>设为第 1 拍</span>
+        ♩<span>定时</span>
       </button>
       <button
         type="button"

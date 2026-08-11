@@ -2,6 +2,7 @@ import type { Draft, Patch } from "immer";
 import type { StateCreator } from "zustand";
 import type {
   ControlEvent,
+  ControlEventFocus,
   Difficulty,
   FlickDirection,
   LoopRange,
@@ -139,6 +140,11 @@ export interface PlaybackSessionSlice {
   playbackRate: number;
   trackSpeed: number;
   hitSoundVolume: number;
+  timingToolsExpanded: boolean;
+  metronomeEnabled: boolean;
+  metronomeVolume: number;
+  waveformGain: number;
+  controlEventFocus: ControlEventFocus;
   playing: boolean;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
@@ -153,6 +159,16 @@ export interface PlaybackSessionSlice {
   setPlaybackRate: (rate: number) => void;
   setTrackSpeed: (speed: number) => void;
   setHitSoundVolume: (volume: number) => void;
+  setTimingToolsExpanded: (expanded: boolean) => void;
+  setMetronomeEnabled: (enabled: boolean) => void;
+  setMetronomeVolume: (volume: number) => void;
+  setWaveformGain: (gain: number) => void;
+  setControlEventFocus: (focus: ControlEventFocus) => void;
+  setCurrentBpm: (bpm: number) => boolean;
+  nudgeCurrentBpm: (deltaBpm: number) => boolean;
+  nudgeBeatZero: (deltaUs: number) => boolean;
+  nudgeBeatZeroSubdivision: (direction: -1 | 1) => boolean;
+  insertTempoEventAtCurrentTime: (preferredBpm?: number) => string | undefined;
   setPlaying: (playing: boolean) => void;
 }
 

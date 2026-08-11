@@ -309,7 +309,8 @@ export class TimingMap {
     const last = Math.floor(this.beatAt(endUs) * subdivisionsPerBeat);
     const lines: GridLine[] = [];
     for (let tick = first; tick <= last; tick += 1) {
-      const beat = tick / subdivisionsPerBeat;
+      const rawBeat = tick / subdivisionsPerBeat;
+      const beat = Object.is(rawBeat, -0) ? 0 : rawBeat;
       const timeUs = this.timeAtBeat(beat);
       const barBeats = rationalToNumber(this.barBeatsAt(timeUs));
       const barPosition = beat / barBeats;

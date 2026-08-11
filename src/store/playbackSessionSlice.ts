@@ -1,8 +1,11 @@
 import {
   DEFAULT_TRACK_SPEED,
   adjacentTimelineObject,
+  createId,
   normalizePlaybackRate,
   normalizeTrackSpeed,
+  tempoSourceAt,
+  TimingMap,
   timelineObjectLabel,
   timelineObjects,
 } from "../core";
@@ -10,6 +13,10 @@ import {
   loadHitSoundVolume,
   saveHitSoundVolume,
 } from "../audio/hitSoundPreferences";
+import {
+  loadMetronomeVolume,
+  saveMetronomeVolume,
+} from "../audio/metronomePreferences";
 import { chartOf } from "./editorStoreHelpers";
 import type { EditorSlice, PlaybackSessionSlice } from "./editorState";
 import { playbackPositionUs } from "./playbackPositionStore";
@@ -26,6 +33,11 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
   hitSoundVolume: loadHitSoundVolume(),
+  timingToolsExpanded: true,
+  metronomeEnabled: false,
+  metronomeVolume: loadMetronomeVolume(),
+  waveformGain: 1,
+  controlEventFocus: "all",
   playing: false,
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
@@ -80,8 +92,14 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     if (!state.bundle || !state.activeDifficulty) return undefined;
     const chart = state.bundle.charts[state.activeDifficulty];
     if (!chart) return undefined;
+    const objects = timelineObjects(chart).filter((object) => {
+      if (object.kind === "tempo" || object.kind === "scroll-speed") {
+        return state.controlEventFocus === "all" || state.controlEventFocus === object.kind;
+      }
+      return true;
+    });
     const target = adjacentTimelineObject(
-      timelineObjects(chart),
+      objects,
       playbackPositionUs(),
       state.selectedIds,
       direction,
@@ -104,5 +122,92 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   setHitSoundVolume: (hitSoundVolume) => set({
     hitSoundVolume: saveHitSoundVolume(hitSoundVolume),
   }),
+  setTimingToolsExpanded: (timingToolsExpanded) => set({ timingToolsExpanded }),
+  setMetronomeEnabled: (metronomeEnabled) => set({ metronomeEnabled }),
+  setMetronomeVolume: (metronomeVolume) => set({
+    metronomeVolume: saveMetronomeVolume(metronomeVolume),
+  }),
+  setWaveformGain: (waveformGain) => set((state) => (
+    [1, 2, 4, 8, 16].includes(waveformGain) ? { waveformGain } : state
+  )),
+  setControlEventFocus: (controlEventFocus) => set({ controlEventFocus }),
+  setCurrentBpm: (bpm) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || !Number.isFinite(bpm) || bpm < 1) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const bpmMicro = Math.round(bpm * 1_000_000);
+    const source = tempoSourceAt(chart, playbackPositionUs());
+    if (source.bpmMicro === bpmMicro) return false;
+    state.execute("修改当前 BPM", (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (!target) return;
+      if (source.kind === "base") target.baseTiming.bpmMicro = bpmMicro;
+      else {
+        const event = target.events.find((candidate) => candidate.id === source.event?.id);
+        if (event?.type === "tempo") event.bpmMicro = bpmMicro;
+      }
+    });
+    return true;
+  },
+  nudgeCurrentBpm: (deltaBpm) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || !Number.isFinite(deltaBpm)) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const source = tempoSourceAt(chart, playbackPositionUs());
+    return state.setCurrentBpm(source.bpmMicro / 1_000_000 + deltaBpm);
+  },
+  nudgeBeatZero: (deltaUs) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty || !Number.isFinite(deltaUs)) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    const roundedDeltaUs = Math.round(deltaUs);
+    if (!chart || roundedDeltaUs === 0) return false;
+    state.execute("微调第 1 拍", (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (target) target.baseTiming.offsetUs += roundedDeltaUs;
+    });
+    return true;
+  },
+  nudgeBeatZeroSubdivision: (direction) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const timing = new TimingMap(chart);
+    const targetUs = timing.adjacentGridTimeUs(chart.baseTiming.offsetUs, state.snapSubdivision, direction);
+    return state.nudgeBeatZero(targetUs - chart.baseTiming.offsetUs);
+  },
+  insertTempoEventAtCurrentTime: (preferredBpm) => {
+    const state = get();
+    if (!state.bundle || !state.activeDifficulty) return undefined;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return undefined;
+    const timing = new TimingMap(chart);
+    const cursorUs = Math.round(playbackPositionUs());
+    const timeUs = state.snapEnabled ? timing.snapTimeUs(cursorUs, state.snapSubdivision) : cursorUs;
+    const existing = chart.events.filter((event) => event.type === "tempo" && event.timeUs === timeUs).at(-1);
+    if (existing) {
+      set({ selectedIds: [existing.id], activeSkyAreaSegmentId: undefined, controlEventFocus: "tempo" });
+      return existing.id;
+    }
+    const source = tempoSourceAt(chart, timeUs);
+    const bpm = Number.isFinite(preferredBpm) && preferredBpm! >= 1
+      ? preferredBpm!
+      : source.bpmMicro / 1_000_000;
+    const id = createId();
+    state.execute("插入 BPM 变化", (draft) => {
+      draft.charts[state.activeDifficulty!]?.events.push({
+        id,
+        type: "tempo",
+        timeUs,
+        bpmMicro: Math.round(bpm * 1_000_000),
+        beats: { ...timing.barBeatsAt(timeUs) },
+      });
+    });
+    set({ selectedIds: [id], activeSkyAreaSegmentId: undefined, controlEventFocus: "tempo" });
+    return id;
+  },
   setPlaying: (playing) => set({ playing }),
 });

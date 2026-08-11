@@ -1,6 +1,7 @@
 import { normalizePlaybackRate } from "../core/editorControls";
 import type { HitSoundEvent } from "../core/hitSounds";
 import type { LoopRange } from "../core/timeline";
+import type { ChartV1 } from "../core/types";
 import { decodeAudioFile } from "./audioDecoder";
 import {
   HitSoundScheduler,
@@ -15,12 +16,14 @@ import {
   PlaybackClock,
 } from "./PlaybackClock";
 import { WebAudioMusicSource } from "./WebAudioMusicSource";
+import { MetronomeScheduler, type ScheduledMetronomeBeat } from "./MetronomeScheduler";
 import type { WaveformData } from "./waveform";
 
 export interface AudioLoadResult {
   name: string;
   durationUs: number;
   waveform: WaveformData;
+  transientTimesUs: Float64Array;
 }
 
 type EndListener = () => void;
@@ -35,6 +38,7 @@ export class AudioTransport {
   private readonly musicSource = new WebAudioMusicSource();
   private readonly clock = new PlaybackClock();
   private readonly hitSoundScheduler: HitSoundScheduler;
+  private readonly metronomeScheduler: MetronomeScheduler;
   private operationGeneration = 0;
   private endListeners = new Set<EndListener>();
 
@@ -43,6 +47,10 @@ export class AudioTransport {
       () => this.musicSource.getContext(),
       () => this.hitSoundPlaybackState(),
       options.hitSoundBufferLoader,
+    );
+    this.metronomeScheduler = new MetronomeScheduler(
+      () => this.musicSource.getContext(),
+      () => this.hitSoundPlaybackState(),
     );
   }
 
@@ -55,6 +63,7 @@ export class AudioTransport {
       name: decoded.name,
       durationUs: decoded.durationUs,
       waveform: decoded.waveform,
+      transientTimesUs: decoded.transientTimesUs,
     };
   }
 
@@ -96,6 +105,7 @@ export class AudioTransport {
 
     this.musicSource.stop();
     this.hitSoundScheduler.stop();
+    this.metronomeScheduler.stop();
     const startUs = normalizePlaybackStart(
       this.clampPosition(fromUs),
       this.clock.currentLoopRange(),
@@ -117,6 +127,7 @@ export class AudioTransport {
     }
 
     this.hitSoundScheduler.start(startUs);
+    this.metronomeScheduler.start();
   }
 
   pause(): number {
@@ -124,6 +135,7 @@ export class AudioTransport {
       ++this.operationGeneration;
       this.musicSource.stop();
       this.hitSoundScheduler.stop();
+      this.metronomeScheduler.stop();
       return this.clock.snapshot().pausedAtUs;
     }
     const positionUs = this.currentTimeUs();
@@ -185,6 +197,18 @@ export class AudioTransport {
     });
   }
 
+  setMetronomeChart(chart?: ChartV1): void {
+    this.metronomeScheduler.replaceChart(chart);
+  }
+
+  setMetronomeEnabled(enabled: boolean): void {
+    this.metronomeScheduler.setEnabled(enabled);
+  }
+
+  setMetronomeVolume(volume: number): void {
+    this.metronomeScheduler.setVolume(volume);
+  }
+
   cancelHitSounds(): void {
     this.hitSoundScheduler.cancel();
   }
@@ -196,6 +220,10 @@ export class AudioTransport {
 
   onHitSoundScheduled(listener: HitSoundListener): () => void {
     return this.hitSoundScheduler.onScheduled(listener);
+  }
+
+  onMetronomeScheduled(listener: (beat: ScheduledMetronomeBeat) => void): () => void {
+    return this.metronomeScheduler.onScheduled(listener);
   }
 
   private clampPosition(timeUs: number): number {
@@ -227,6 +255,7 @@ export class AudioTransport {
     if (!this.clock.isPlaying()) return;
     this.clock.pauseAt(this.durationUs());
     this.hitSoundScheduler.stop();
+    this.metronomeScheduler.stop();
     for (const listener of this.endListeners) listener();
   }
 
@@ -236,6 +265,7 @@ export class AudioTransport {
     this.clock.pauseAt(pausedAtUs);
     this.musicSource.stop();
     this.hitSoundScheduler.stop();
+    this.metronomeScheduler.stop();
     if (resetCursor) this.hitSoundScheduler.resetCursor(pausedAtUs);
   }
 }

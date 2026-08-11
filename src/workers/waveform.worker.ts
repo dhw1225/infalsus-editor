@@ -1,4 +1,4 @@
-import { buildWaveformData } from "../audio/waveform";
+import { buildAudioAnalysisData } from "../audio/waveform";
 
 interface WaveformRequest {
   channels: Float32Array[];
@@ -6,9 +6,12 @@ interface WaveformRequest {
 }
 
 self.onmessage = (event: MessageEvent<WaveformRequest>) => {
-  const waveform = buildWaveformData(event.data.channels, event.data.sampleRate);
-  self.postMessage(waveform, {
-    transfer: waveform.levels.map((level) => level.peaks.buffer),
+  const analysis = buildAudioAnalysisData(event.data.channels, event.data.sampleRate);
+  self.postMessage(analysis, {
+    transfer: [
+      ...analysis.waveform.levels.map((level) => level.peaks.buffer),
+      analysis.transientTimesUs.buffer,
+    ],
   });
 };
 

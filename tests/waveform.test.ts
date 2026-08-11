@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildWaveformData } from "../src/audio/waveform";
+import {
+  adjacentTransientIndex,
+  buildWaveformData,
+  detectTransientTimesUs,
+} from "../src/audio/waveform";
 
 describe("waveform pyramid", () => {
   it("builds a 256-frame peak base and pairwise maximum levels", () => {
@@ -18,5 +22,38 @@ describe("waveform pyramid", () => {
 
   it("returns an empty value for missing audio samples", () => {
     expect(buildWaveformData([], 48_000).levels).toEqual([]);
+  });
+
+  it("detects fixed-threshold pulse anchors without flooding steady audio", () => {
+    const channel = new Float32Array(24_000);
+    channel[4_800] = 0.05;
+    channel[14_400] = -0.08;
+    expect(Array.from(detectTransientTimesUs([channel], 48_000))).toEqual([100_000, 300_000]);
+
+    const steady = Float32Array.from({ length: 24_000 }, (_, index) => (
+      Math.sin(2 * Math.PI * 440 * index / 48_000) * 0.2
+    ));
+    expect(detectTransientTimesUs([steady], 48_000).length).toBeLessThanOrEqual(1);
+    expect(detectTransientTimesUs([new Float32Array(4_800)], 48_000)).toHaveLength(0);
+  });
+
+  it("keeps a weak onset above the fixed -60 dB energy floor", () => {
+    const channel = new Float32Array(12_000);
+    channel.fill(0.0025, 4_800, 5_056);
+    expect(Array.from(detectTransientTimesUs([channel], 48_000))).toEqual([100_000]);
+  });
+
+  it("suppresses nearby candidates and navigates strict boundaries", () => {
+    const channel = new Float32Array(12_000);
+    channel[4_800] = 0.08;
+    channel[6_720] = 0.2;
+    expect(detectTransientTimesUs([channel], 48_000)).toHaveLength(1);
+
+    const anchors = Float64Array.from([100_000, 200_000, 300_000]);
+    expect(adjacentTransientIndex(anchors, 0, 1)).toBe(0);
+    expect(adjacentTransientIndex(anchors, 100_000, -1)).toBeUndefined();
+    expect(adjacentTransientIndex(anchors, 100_000, 1)).toBe(1);
+    expect(adjacentTransientIndex(anchors, 250_000, -1)).toBe(1);
+    expect(adjacentTransientIndex(anchors, 300_000, 1)).toBeUndefined();
   });
 });

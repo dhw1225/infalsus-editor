@@ -402,6 +402,8 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.getByRole("dialog").getByLabel("工程名").fill("Move Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   await page.getByText("基础 BPM", { exact: true }).locator("..").locator("input").fill("120");
+  await page.getByRole("button", { name: "定时工具" }).click();
+  await expect(page.locator(".timeline-timing-tools")).toBeHidden();
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
@@ -410,6 +412,8 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   const width = box?.width ?? 800;
   const height = box?.height ?? 500;
   const layout = createPerspectiveLayout(width, height);
+  await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
+    .toBeCloseTo(layout.farGroundY, 3);
 
   const tapPoint = groundLaneCoordinatePoint(layout, 2.5, 0.35);
   await page.getByText("Tap", { exact: true }).click();
@@ -1017,7 +1021,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
       - Number(await timeline.getAttribute("data-view-start-us"))
   )).toBeLessThan(initialSpan);
   await timeline.getByRole("button", { name: "当前时间居中" }).click();
-  await timeline.getByRole("button", { name: "将当前时间设为第 1 拍" }).click();
+  await timeline.getByRole("button", { name: "设为第 1 拍", exact: true }).click();
   await expect.poll(async () => Math.abs(
     Number(await timeline.getAttribute("data-beat-zero-us")) - scrubbedTime * 1_000_000,
   )).toBeLessThan(1_000);
@@ -1062,6 +1066,81 @@ test("persists the device hit-sound volume and supports immediate mute", async (
   await expect(page.getByLabel("按键音量")).toHaveValue("0.23");
   await page.getByLabel("按键音量").fill("0");
   await expect(page.getByLabel("按键音量").locator("..")).toContainText("0%");
+});
+
+test("supports the complete manual audio-to-grid timing toolbar", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Timing Workflow Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const timeline = page.getByTestId("timeline-scrubber");
+  const timingTools = timeline.locator(".timeline-timing-tools");
+  await expect(timingTools).toBeVisible();
+  expect(await timingTools.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await expect(timingTools).toBeVisible();
+  await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
+    name: "timing-pulses.wav",
+    mimeType: "audio/wav",
+    buffer: pulsedWav(),
+  });
+  await expect.poll(async () => Number(await timeline.getAttribute("data-transient-count"))).toBeGreaterThanOrEqual(2);
+
+  await page.getByLabel("波形显示增益").selectOption("8");
+  await expect(timeline).toHaveAttribute("data-waveform-gain", "8");
+  const clock = page.locator(".time-field input");
+  await clock.fill("0");
+  await page.getByRole("button", { name: "下一个音频瞬态" }).click();
+  expect(Math.abs(Number(await clock.inputValue()) - 0.25)).toBeLessThan(0.04);
+  await expect(page.getByRole("button", { name: "上一个音频瞬态" })).toBeDisabled();
+
+  const tapButton = timingTools.getByRole("button", { name: "Tap Tempo", exact: true });
+  await tapButton.click();
+  await page.waitForTimeout(500);
+  await tapButton.click();
+  const estimateText = await page.getByLabel("Tap Tempo 估算").textContent();
+  expect(estimateText).toMatch(/\d+\.\d{2} BPM/);
+  const estimatedBpm = Number(estimateText?.split(" ")[0]);
+  await timingTools.getByRole("button", { name: "应用", exact: true }).click();
+  await expect(page.getByLabel("当前 BPM")).toHaveValue(estimatedBpm.toFixed(2));
+  await timingTools.getByRole("button", { name: "+0.01", exact: true }).click();
+  await expect(page.getByLabel("当前 BPM")).toHaveValue((estimatedBpm + 0.01).toFixed(2));
+  await page.keyboard.press("Control+Z");
+  await expect(page.getByLabel("当前 BPM")).toHaveValue(estimatedBpm.toFixed(2));
+
+  await timingTools.getByRole("button", { name: "设为第 1 拍", exact: true }).click();
+  const alignedBeatZero = Number(await timeline.getAttribute("data-beat-zero-us"));
+  await timingTools.getByRole("button", { name: "+1 ms", exact: true }).click();
+  await expect(timeline).toHaveAttribute("data-beat-zero-us", String(alignedBeatZero + 1_000));
+  await timingTools.getByRole("button", { name: "插入变化", exact: true }).click();
+  await expect(page.locator(".note-chip.event")).toHaveText("TEMPO");
+
+  const eventFocus = page.getByRole("group", { name: "BPM 和流速事件聚焦" });
+  await eventFocus.getByRole("button", { name: "仅流速", exact: true }).click();
+  await expect(timeline).toHaveAttribute("data-control-event-focus", "scroll-speed");
+  await expect(page.getByTestId("perspective-editor")).toHaveAttribute("data-control-event-focus", "scroll-speed");
+  await expect(page.getByTestId("perspective-editor")).toHaveAttribute("data-visible-control-events", "0");
+  await eventFocus.getByRole("button", { name: "全部事件", exact: true }).click();
+
+  await timingTools.getByRole("button", { name: "节拍器", exact: true }).click();
+  await expect(timingTools.getByRole("button", { name: "节拍器", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("节拍器音量").fill("0.23");
+  expect(await page.evaluate(() => localStorage.getItem("infalsus-editor.metronome-volume"))).toBe("0.23");
+
+  await page.getByRole("button", { name: "＋ 添加难度" }).click();
+  const difficultyDialog = page.getByRole("dialog");
+  await difficultyDialog.getByRole("combobox").selectOption("ultimate");
+  await difficultyDialog.getByRole("button", { name: "添加难度", exact: true }).click();
+  await expect(page.getByLabel("Tap Tempo 估算")).toHaveText("— BPM");
+  await expect(timingTools.getByRole("button", { name: "节拍器", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("波形显示增益")).toHaveValue("8");
+  await expect(page.getByLabel("节拍器音量")).toHaveValue("0.23");
+
+  await timeline.getByRole("button", { name: "定时工具" }).click();
+  await expect(timingTools).toBeHidden();
+  await expect(page.locator(".editor-center")).toHaveClass(/timing-closed/);
 });
 
 test("imports a jacket filename without embedding image bytes in portable projects", async ({ page }) => {

@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  createAudioAnalysisData,
+  createAudioAnalysisDataSync,
   createWaveformData,
   createWaveformDataSync,
   decodeAudioFile,
 } from "../src/audio/audioDecoder";
+import { buildAudioAnalysisData } from "../src/audio/waveform";
 
 function fakeBuffer(channels: number[][], sampleRate = 4): AudioBuffer {
   return {
@@ -22,6 +25,33 @@ describe("audio decoding and waveform generation", () => {
     await expect(createWaveformData(buffer)).resolves.toEqual(synchronous);
     expect(synchronous.sampleCount).toBe(4);
     expect([...synchronous.levels[0].peaks]).toEqual([1]);
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps Worker and synchronous waveform/transient analysis byte-for-byte consistent", async () => {
+    const channel = new Array<number>(48_000).fill(0);
+    channel[4_800] = 0.5;
+    channel[24_000] = -0.8;
+    const buffer = fakeBuffer([channel], 48_000);
+    const synchronous = createAudioAnalysisDataSync(buffer);
+
+    class AnalysisWorker {
+      onmessage?: (event: MessageEvent<ReturnType<typeof buildAudioAnalysisData>>) => void;
+      onerror?: () => void;
+
+      postMessage(message: { channels: Float32Array[]; sampleRate: number }): void {
+        queueMicrotask(() => this.onmessage?.({
+          data: buildAudioAnalysisData(message.channels, message.sampleRate),
+        } as MessageEvent<ReturnType<typeof buildAudioAnalysisData>>));
+      }
+
+      terminate(): void {}
+    }
+
+    vi.stubGlobal("Worker", AnalysisWorker);
+    const worker = await createAudioAnalysisData(buffer);
+    expect(worker.waveform).toEqual(synchronous.waveform);
+    expect(worker.transientTimesUs).toEqual(synchronous.transientTimesUs);
     vi.unstubAllGlobals();
   });
 

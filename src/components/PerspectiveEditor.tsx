@@ -5,6 +5,7 @@ import {
 } from "pixi.js";
 import {
   createPerspectiveLayout,
+  controlEventVisible,
   disabledLaneIntervals,
   groundPositionAtScreen,
   groundTimePoint,
@@ -90,8 +91,13 @@ export function PerspectiveEditor({
   const showGroundGrid = useEditorStore((state) => state.showGroundGrid);
   const showSkyGrid = useEditorStore((state) => state.showSkyGrid);
   const playing = useEditorStore((state) => state.playing);
+  const controlEventFocus = useEditorStore((state) => state.controlEventFocus);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
+  const renderedChart = useMemo<ChartV1>(() => ({
+    ...chart,
+    events: chart.events.filter((event) => controlEventVisible(event, controlEventFocus)),
+  }), [chart, controlEventFocus]);
 
   usePerspectiveKeyboardInteractions({
     hostRef,
@@ -381,7 +387,8 @@ export function PerspectiveEditor({
     );
 
     const { visibleNoteHeads, visibleSkyAreaSegments } = renderPerspectiveObjects({
-      chart,
+      chart: renderedChart,
+      controlEventFocus,
       layers,
       nodePool,
       layout,
@@ -489,6 +496,8 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
     hostRef.current?.setAttribute("data-ground-grid-visible", String(showGroundGrid));
     hostRef.current?.setAttribute("data-sky-grid-visible", String(showSkyGrid));
+    hostRef.current?.setAttribute("data-control-event-focus", controlEventFocus);
+    hostRef.current?.setAttribute("data-visible-control-events", String(renderedChart.events.length));
     hostRef.current?.setAttribute(
       "data-highlighted-layers",
       [highlightedGround ? "ground" : "", highlightedSky ? "sky" : ""].filter(Boolean).join(","),
@@ -496,11 +505,13 @@ export function PerspectiveEditor({
   }, [
     activeSkyAreaSegmentId,
     chart,
+    controlEventFocus,
     currentTimeUs,
     hoveredId,
     onSelectionIntent,
     playing,
     rendererReady,
+    renderedChart,
     showGroundGrid,
     showSkyGrid,
     selectedIds,
