@@ -62,9 +62,11 @@ import { currentPerspectiveVisualTestConfig } from "./perspective/visualTestConf
 export function PerspectiveEditor({
   chart,
   onSelectionIntent,
+  onSeek,
 }: {
   chart: ChartV1;
   onSelectionIntent: () => void;
+  onSeek: (timeUs: number) => void;
 }) {
   const {
     appRef,
@@ -113,6 +115,7 @@ export function PerspectiveEditor({
     marqueeGraphicRef,
     rendererReady,
     timing,
+    onSeek,
   });
 
   // The calibrated track is static while playing and is rebuilt only after a resize.
@@ -480,6 +483,7 @@ export function PerspectiveEditor({
       handleRangePointer,
       placeAtPointer,
       onSelectionIntent,
+      onSeek,
     });
     addJudgementScrubHandles(layers, layout, interactionController.beginScrub);
     const marqueeGraphic = createMarqueeGraphic(layers);
@@ -578,6 +582,7 @@ export function PerspectiveEditor({
     tool,
     trackSpeed,
     notesById,
+    onSeek,
     visibilityIndex,
     visualTiming,
     visualTestConfig,

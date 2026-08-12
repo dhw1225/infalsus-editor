@@ -17,7 +17,6 @@ import {
 import { useEditorStore } from "../../store/editorStore";
 import {
   playbackPositionUs,
-  setPlaybackPositionUs,
 } from "../../store/playbackPositionStore";
 import type {
   MarqueeSelection,
@@ -45,6 +44,7 @@ interface PerspectiveInteractionControllerOptions {
   handleRangePointer: (event: FederatedPointerEvent, fallbackTimeUs?: number) => boolean;
   placeAtPointer: (event: FederatedPointerEvent) => boolean;
   onSelectionIntent: () => void;
+  onSeek: (timeUs: number) => void;
 }
 
 export class PerspectiveInteractionController {
@@ -73,6 +73,7 @@ export class PerspectiveInteractionController {
       marqueeGraphicRef,
       marqueeRef,
       onSelectionIntent,
+      onSeek,
       placeAtPointer,
       pointerEditRef,
       scrubRef,
@@ -89,7 +90,7 @@ export class PerspectiveInteractionController {
       scrubRef.current = null;
       const state = useEditorStore.getState();
       if (state.snapEnabled) {
-        setPlaybackPositionUs(timing.snapTimeUs(playbackPositionUs(), state.snapSubdivision));
+        onSeek(timing.snapTimeUs(playbackPositionUs(), state.snapSubdivision));
       }
       state.setStatusMessage("已定位编辑时间");
     };
@@ -136,7 +137,7 @@ export class PerspectiveInteractionController {
       if (scrub) {
         const depth = -(event.global.y - scrub.startY)
           / Math.max(1, layout.groundJudgeY - layout.farGroundY);
-        setPlaybackPositionUs(
+        onSeek(
           visualTiming.timeAtDepth(scrub.startTimeUs, depth, trackSpeed),
         );
         return;

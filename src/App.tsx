@@ -193,12 +193,15 @@ export default function App() {
 
   const seekTo = useCallback((timeUs: number) => {
     setPlaybackPositionUs(audioTransport.seek(timeUs));
+    if (!audioTransport.isPlaying()) useEditorStore.getState().setPlaying(false);
   }, []);
 
-  const pauseForTimelineScrub = useCallback(() => {
+  const pauseForEditorInteraction = useCallback(() => {
     ++playbackToggleGenerationRef.current;
     playbackStartPendingRef.current = false;
-    const pausedAt = audioTransport.pause();
+    const pausedAt = audioTransport.isPlaying()
+      ? audioTransport.pause()
+      : audioTransport.seek(playbackPositionUs());
     setPlaybackPositionUs(pausedAt);
     useEditorStore.getState().setPlaying(false);
   }, []);
@@ -407,7 +410,7 @@ export default function App() {
         }
       }
 
-      pauseForTimelineScrub();
+      pauseForEditorInteraction();
       let decodedAudio: Awaited<ReturnType<typeof audioTransport.load>> | undefined;
       if (kind === "audio") {
         state.setStatusMessage("正在解码音频…");
@@ -488,7 +491,7 @@ export default function App() {
       useEditorStore.getState().setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}导入失败：${message}`);
       useEditorStore.getState().showAlert("资源导入失败", message);
     }
-  }, [clearRecoveryData, pauseForTimelineScrub, updateAudio, updateJacket]);
+  }, [clearRecoveryData, pauseForEditorInteraction, updateAudio, updateJacket]);
 
   const pickDesktopAudio = useCallback(async () => {
     const epoch = projectSessionEpochRef.current;
@@ -1005,11 +1008,15 @@ export default function App() {
               waveform={audio.waveform}
               transientTimesUs={audio.transientTimesUs}
               durationUs={audio.durationUs}
-              onScrubStart={pauseForTimelineScrub}
+              onScrubStart={pauseForEditorInteraction}
               onSeek={seekTo}
             />
             <ProfileBoundary id="perspective-editor">
-              <PerspectiveEditor chart={chart} onSelectionIntent={pauseForTimelineScrub} />
+              <PerspectiveEditor
+                chart={chart}
+                onSelectionIntent={pauseForEditorInteraction}
+                onSeek={seekTo}
+              />
             </ProfileBoundary>
             <footer className="statusbar">
               <span className="status-dot" />

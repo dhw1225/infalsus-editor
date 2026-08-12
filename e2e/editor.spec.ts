@@ -11,6 +11,7 @@ import {
   skyPoint,
 } from "../src/core/perspective";
 import { parseRationalInput, rationalToNumber } from "../src/core/rational";
+import { DEFAULT_TRACK_SPEED, TRACK_VISUAL_LENGTH_US } from "../src/core/visualTiming";
 
 function rationalInputNumber(value: string): number {
   return rationalToNumber(parseRationalInput(value));
@@ -426,6 +427,106 @@ test("validates transport controls and previews visual lane events", async ({ pa
   const expectedTimeY = groundTimePoint(layout, sameTimeDepth).y;
   expect(expectedTimeY).toBeGreaterThan(layout.farGroundY);
   await page.screenshot({ path: "test-results/control-event-alignment-smoke.png", fullPage: true });
+});
+
+test("keeps the transport cursor synchronized across perspective navigation and selection", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Perspective Cursor Sync Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  const clock = page.locator(".time-field input");
+  const timeline = page.getByTestId("timeline-scrubber");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await page.getByLabel("吸附").uncheck();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const laneCoordinate = 2.5;
+
+  await page.getByText("Tap", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, laneCoordinate, 0.55) });
+  const noteTimeUs = Number(await page.getByLabel("时间 (ms)").inputValue()) * 1_000;
+  expect(noteTimeUs).toBeGreaterThan(0);
+  await page.keyboard.press("v");
+  await clock.fill("0");
+  await clock.press("Enter");
+
+  await viewport.hover();
+  await page.mouse.wheel(0, -100);
+  await expect.poll(async () => Number(await clock.inputValue())).toBeGreaterThan(0);
+  const wheelTimeUs = Number(await clock.inputValue()) * 1_000_000;
+
+  const rateInput = page.getByRole("textbox", { name: "播放倍率" });
+  await rateInput.fill("1.25");
+  await rateInput.press("Enter");
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+  await page.getByRole("button", { name: "+0.01", exact: true }).click();
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+  await page.locator('input[type="file"][accept*="image/png"]').setInputFiles({
+    name: "cursor-sync.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  });
+  await expect(page.getByRole("button", { name: /cursor-sync\.png/ })).toBeVisible();
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+
+  await timeline.getByRole("button", { name: "循环播放" }).click();
+  await expect(timeline).toHaveAttribute("data-loop-enabled", "true");
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+
+  const notePointAt = (currentTimeUs: number) => groundLaneCoordinatePoint(
+    layout,
+    laneCoordinate,
+    (noteTimeUs - currentTimeUs) * DEFAULT_TRACK_SPEED / TRACK_VISUAL_LENGTH_US,
+  );
+  await viewport.click({ position: notePointAt(wheelTimeUs) });
+  await expect(page.locator(".inspector-title").getByText("TAP", { exact: true })).toBeVisible();
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+
+  await page.keyboard.down("Control");
+  await viewport.click({ position: notePointAt(wheelTimeUs) });
+  await page.keyboard.up("Control");
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+
+  const notePoint = notePointAt(wheelTimeUs);
+  await page.mouse.move(box!.x + notePoint.x - 28, box!.y + notePoint.y - 20);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + notePoint.x + 28, box!.y + notePoint.y + 20, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator(".inspector-title").getByText("TAP", { exact: true })).toBeVisible();
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
+    .toBeLessThan(2_000);
+
+  await timeline.getByRole("button", { name: "循环播放" }).click();
+  await expect(timeline).toHaveAttribute("data-loop-enabled", "false");
+  const scrubHandleX = box!.x + Math.max(6, layout.leftBottom - 30) + 12;
+  const scrubHandleY = box!.y + layout.groundJudgeY;
+  await page.mouse.move(scrubHandleX, scrubHandleY);
+  await page.mouse.down();
+  await page.mouse.move(scrubHandleX, scrubHandleY - 24, { steps: 5 });
+  await page.mouse.up();
+  const scrubbedTimeUs = Number(await clock.inputValue()) * 1_000_000;
+  expect(scrubbedTimeUs).toBeGreaterThan(wheelTimeUs);
+
+  await viewport.click({ position: notePointAt(scrubbedTimeUs) });
+  await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - scrubbedTimeUs))
+    .toBeLessThan(2_000);
+  await page.locator(".play-button").click();
+  await expect(page.locator(".play-button")).toHaveText("Ⅱ");
+  await expect.poll(async () => Number(await clock.inputValue()) * 1_000_000)
+    .toBeGreaterThan(scrubbedTimeUs + 20_000);
+  await page.locator(".play-button").click();
 });
 
 test("keeps native text undo and commits the current-time draft explicitly", async ({ page }) => {
@@ -1084,6 +1185,14 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await expect(timeline).toBeVisible();
   await expect.poll(async () => Number(await timeline.getAttribute("data-waveform-levels"))).toBeGreaterThan(1);
   await expect(timeline).toHaveAttribute("data-marker-mode", "detail");
+  await clock.fill("0");
+  await clock.press("Enter");
+  await page.locator(".play-button").click();
+  await expect(page.locator(".play-button")).toHaveText("Ⅱ");
+  await clock.fill("1");
+  await clock.press("Enter");
+  await expect(page.locator(".play-button")).toHaveText("▶");
+  await expect(clock).toHaveValue("1.000");
   const timelineSurface = timeline.locator(".timeline-surface");
   const markerSurfaceBox = await timelineSurface.boundingBox();
   expect(markerSurfaceBox).not.toBeNull();

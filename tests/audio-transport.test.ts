@@ -126,6 +126,10 @@ function createTransport(): AudioTransport {
   });
 }
 
+async function flushPlaybackRestarts(): Promise<void> {
+  for (let index = 0; index < 8; index += 1) await Promise.resolve();
+}
+
 function instrumentedLoopEvents(
   count: number,
   counter: { reads: number },
@@ -301,6 +305,25 @@ describe("AudioTransport hit-sound scheduling", () => {
 
     expect(transport.isPlaying()).toBe(false);
     expect(FakeAudioContext.instances[0].sources).toHaveLength(0);
+  });
+
+  it("keeps the latest playback restart alive across rapid seek, rate, and loop updates", async () => {
+    const transport = createTransport();
+    await transport.play(0);
+    const context = FakeAudioContext.instances[0];
+
+    transport.seek(100_000);
+    transport.seek(200_000);
+    transport.setPlaybackRate(1.25);
+    transport.setPlaybackRate(1.5);
+    transport.setLoopRange({ startUs: 100_000, endUs: 500_000 });
+    transport.setLoopRange({ startUs: 100_000, endUs: 600_000 });
+    await flushPlaybackRestarts();
+
+    expect(transport.isPlaying()).toBe(true);
+    expect(transport.currentTimeUs()).toBe(200_000);
+    context.currentTime = 0.1;
+    expect(transport.currentTimeUs()).toBe(350_000);
   });
 
   it("schedules accented metronome beats from the timing map and repeats loop starts", async () => {
@@ -520,6 +543,22 @@ describe("AudioTransport hit-sound scheduling", () => {
     await transport.play(0);
     const music = FakeAudioContext.instances[0].sources[0];
     music.onended?.();
+    expect(transport.isPlaying()).toBe(false);
+    expect(transport.currentTimeUs()).toBe(1_000_000);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+
+  it("stops synchronously when a playing transport seeks to the decoded tail", async () => {
+    const transport = createTransport();
+    const ended = vi.fn();
+    transport.onEnded(ended);
+    await transport.load({
+      name: "tail-seek.wav",
+      arrayBuffer: async () => new ArrayBuffer(32),
+    } as File);
+    await transport.play(100_000);
+
+    expect(transport.seek(1_000_000)).toBe(1_000_000);
     expect(transport.isPlaying()).toBe(false);
     expect(transport.currentTimeUs()).toBe(1_000_000);
     expect(ended).toHaveBeenCalledOnce();

@@ -49,6 +49,7 @@ export class AudioTransport {
   private readonly metronomeScheduler: MetronomeScheduler;
   private loadGeneration = 0;
   private playbackGeneration = 0;
+  private playbackRequested = false;
   private endListeners = new Set<EndListener>();
 
   constructor(options: AudioTransportOptions = {}) {
@@ -94,7 +95,7 @@ export class AudioTransport {
   }
 
   isPlaying(): boolean {
-    return this.clock.isPlaying();
+    return this.playbackRequested;
   }
 
   currentTimeUs(): number {
@@ -108,27 +109,38 @@ export class AudioTransport {
   }
 
   async play(fromUs = this.clock.snapshot().pausedAtUs): Promise<void> {
+    this.playbackRequested = true;
     ++this.loadGeneration;
     const generation = ++this.playbackGeneration;
-    const context = await this.musicSource.resume();
-    if (generation !== this.playbackGeneration) return;
-
-    await this.hitSoundScheduler.prepare();
-    if (generation !== this.playbackGeneration) return;
-
-    this.musicSource.stop();
-    this.hitSoundScheduler.stop();
-    this.metronomeScheduler.stop();
     const startUs = normalizePlaybackStart(
       this.clampPosition(fromUs),
       this.clock.currentLoopRange(),
     );
-    this.clock.start(context.currentTime, startUs);
-
     if (this.musicSource.hasAudio() && startUs >= this.durationUs()) {
+      this.musicSource.stop();
+      this.hitSoundScheduler.stop();
+      this.metronomeScheduler.stop();
       this.clock.pauseAt(this.durationUs());
+      this.playbackRequested = false;
+      for (const listener of this.endListeners) listener();
       return;
     }
+    let context: AudioContext;
+    try {
+      context = await this.musicSource.resume();
+      if (generation !== this.playbackGeneration) return;
+
+      await this.hitSoundScheduler.prepare();
+      if (generation !== this.playbackGeneration) return;
+    } catch (error) {
+      if (generation === this.playbackGeneration) this.playbackRequested = false;
+      throw error;
+    }
+
+    this.musicSource.stop();
+    this.hitSoundScheduler.stop();
+    this.metronomeScheduler.stop();
+    this.clock.start(context.currentTime, startUs);
 
     if (this.musicSource.hasAudio() && startUs < this.durationUs()) {
       this.musicSource.start({
@@ -144,36 +156,27 @@ export class AudioTransport {
   }
 
   pause(): number {
-    if (!this.clock.isPlaying()) {
-      ++this.playbackGeneration;
-      this.musicSource.stop();
-      this.hitSoundScheduler.stop();
-      this.metronomeScheduler.stop();
-      return this.clock.snapshot().pausedAtUs;
-    }
-    const positionUs = this.currentTimeUs();
-    this.clock.pauseAt(positionUs);
-    this.stopPlayback(false);
-    return positionUs;
+    this.playbackRequested = false;
+    return this.suspendPlayback(false);
   }
 
   seek(timeUs: number): number {
-    const wasPlaying = this.clock.isPlaying();
-    this.pause();
+    const shouldResume = this.playbackRequested;
+    this.suspendPlayback(false);
     const positionUs = this.clampPosition(timeUs);
     this.clock.setPausedPosition(positionUs);
     this.hitSoundScheduler.resetCursor(positionUs);
-    if (wasPlaying) void this.play(positionUs);
+    if (shouldResume) void this.play(positionUs);
     return positionUs;
   }
 
   setPlaybackRate(rate: number): void {
     const normalized = normalizePlaybackRate(rate);
     if (normalized === undefined || normalized === this.clock.playbackRate()) return;
-    const wasPlaying = this.clock.isPlaying();
-    const positionUs = this.pause();
+    const shouldResume = this.playbackRequested;
+    const positionUs = this.suspendPlayback(false);
     this.clock.setPlaybackRate(normalized);
-    if (wasPlaying) void this.play(positionUs);
+    if (shouldResume) void this.play(positionUs);
   }
 
   setLoopRange(range?: LoopRange): void {
@@ -185,14 +188,13 @@ export class AudioTransport {
     if (nextRange?.startUs === currentRange?.startUs && nextRange?.endUs === currentRange?.endUs) {
       return;
     }
-    const wasPlaying = this.clock.isPlaying();
-    const positionUs = this.currentTimeUs();
-    if (wasPlaying) this.pause();
+    const shouldResume = this.playbackRequested;
+    const positionUs = this.suspendPlayback(false);
     this.clock.setLoopRange(nextRange);
     const normalizedPositionUs = normalizePlaybackStart(this.clampPosition(positionUs), nextRange);
     this.clock.setPausedPosition(normalizedPositionUs);
     this.hitSoundScheduler.resetCursor(normalizedPositionUs);
-    if (wasPlaying) void this.play(normalizedPositionUs);
+    if (shouldResume) void this.play(normalizedPositionUs);
   }
 
   setHitSoundVolume(volume: number): void {
@@ -272,19 +274,28 @@ export class AudioTransport {
   private handleMusicEnded(): void {
     if (!this.clock.isPlaying()) return;
     this.clock.pauseAt(this.durationUs());
+    this.playbackRequested = false;
     this.hitSoundScheduler.stop();
     this.metronomeScheduler.stop();
     for (const listener of this.endListeners) listener();
   }
 
   private stopPlayback(resetCursor = true): void {
+    this.playbackRequested = false;
+    this.suspendPlayback(resetCursor);
+  }
+
+  private suspendPlayback(resetCursor: boolean): number {
+    const positionUs = this.clock.isPlaying()
+      ? this.currentTimeUs()
+      : this.clock.snapshot().pausedAtUs;
     ++this.playbackGeneration;
-    const pausedAtUs = this.clock.snapshot().pausedAtUs;
-    this.clock.pauseAt(pausedAtUs);
+    this.clock.pauseAt(positionUs);
     this.musicSource.stop();
     this.hitSoundScheduler.stop();
     this.metronomeScheduler.stop();
-    if (resetCursor) this.hitSoundScheduler.resetCursor(pausedAtUs);
+    if (resetCursor) this.hitSoundScheduler.resetCursor(positionUs);
+    return positionUs;
   }
 }
 

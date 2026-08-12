@@ -12,7 +12,6 @@ import {
 import { useEditorStore } from "../../store/editorStore";
 import {
   playbackPositionUs,
-  setPlaybackPositionUs,
 } from "../../store/playbackPositionStore";
 import type {
   KeyboardEdit,
@@ -29,6 +28,7 @@ interface UsePerspectiveKeyboardInteractionsOptions {
   marqueeGraphicRef: MutableRef<Graphics | null>;
   rendererReady: boolean;
   timing: TimingMap;
+  onSeek: (timeUs: number) => void;
 }
 
 export function usePerspectiveKeyboardInteractions({
@@ -39,6 +39,7 @@ export function usePerspectiveKeyboardInteractions({
   marqueeGraphicRef,
   rendererReady,
   timing,
+  onSeek,
 }: UsePerspectiveKeyboardInteractionsOptions): void {
   const keyboardEditRef = useRef<KeyboardEdit | null>(null);
 
@@ -52,14 +53,14 @@ export function usePerspectiveKeyboardInteractions({
       const beatStep = event.shiftKey ? 1 : 1 / Math.max(1, state.snapSubdivision);
       const direction = event.deltaY > 0 ? -1 : 1;
       const targetBeat = timing.beatAt(playbackPositionUs()) + beatStep * direction;
-      setPlaybackPositionUs(timing.timeAtBeat(targetBeat));
+      onSeek(timing.timeAtBeat(targetBeat));
       state.setStatusMessage(
         event.shiftKey ? "按整拍移动时间" : `按 ${snapSubdivisionLabel(state.snapSubdivision)} 移动时间`,
       );
     };
     host.addEventListener("wheel", onWheel, { passive: false });
     return () => host.removeEventListener("wheel", onWheel);
-  }, [hostRef, timing]);
+  }, [hostRef, onSeek, timing]);
 
   useEffect(() => {
     const host = hostRef.current;
