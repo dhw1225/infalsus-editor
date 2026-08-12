@@ -5,6 +5,7 @@ import {
   DIFFICULTY_LABELS,
   parsePlaybackRateInput,
   snapSubdivisionLabel,
+  type Difficulty,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
 import { usePlaybackPositionStore } from "../store/playbackPositionStore";
@@ -16,6 +17,8 @@ import { Popover } from "../ui/Popover";
 
 const COMMON_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const SNAP_SUBDIVISIONS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64] as const;
+
+export type WorkspaceMode = "edit" | "focus";
 
 interface ToolbarProps {
   audioName?: string;
@@ -35,6 +38,8 @@ interface ToolbarProps {
   onTogglePlayback: () => void;
   onSeek: (timeUs: number) => void;
   onAbout: () => void;
+  workspaceMode: WorkspaceMode;
+  onToggleWorkspaceMode: () => void;
 }
 
 function PlaybackRateControl() {
@@ -97,19 +102,22 @@ function PlaybackRateControl() {
   );
 }
 
-function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
+export function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
   const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  const synchronizedDraft = (currentTimeUs / 1_000_000).toFixed(3);
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
-  const [draft, setDraft] = useState((currentTimeUs / 1_000_000).toFixed(3));
+  const [draft, setDraft] = useState(synchronizedDraft);
   const [editing, setEditing] = useState(false);
+  const [draftDirty, setDraftDirty] = useState(false);
   const cancelNextBlurRef = useRef(false);
 
   useEffect(() => {
-    if (!editing) setDraft((currentTimeUs / 1_000_000).toFixed(3));
-  }, [currentTimeUs, editing]);
+    if (!editing || !draftDirty) setDraft(synchronizedDraft);
+  }, [draftDirty, editing, synchronizedDraft]);
 
   const cancel = () => {
-    setDraft((currentTimeUs / 1_000_000).toFixed(3));
+    setDraft(synchronizedDraft);
+    setDraftDirty(false);
     setEditing(false);
   };
 
@@ -122,8 +130,9 @@ function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
     const seconds = Number(draft);
     const timeUs = Math.round(seconds * 1_000_000);
     setEditing(false);
+    setDraftDirty(false);
     if (!Number.isFinite(seconds) || !Number.isSafeInteger(timeUs)) {
-      setDraft((currentTimeUs / 1_000_000).toFixed(3));
+      setDraft(synchronizedDraft);
       setStatusMessage("当前时间必须是可表示的有限数值");
       return;
     }
@@ -136,9 +145,12 @@ function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
         aria-label="当前时间"
         type="number"
         step="0.001"
-        value={draft}
+        value={editing && draftDirty ? draft : synchronizedDraft}
         onFocus={() => setEditing(true)}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setDraftDirty(true);
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
@@ -155,11 +167,12 @@ function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
   );
 }
 
-export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek, onAbout }: ToolbarProps) {
+export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek, onAbout, workspaceMode, onToggleWorkspaceMode }: ToolbarProps) {
   const toolbarRef = useRef<HTMLElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const jacketInput = useRef<HTMLInputElement>(null);
   const projectInput = useRef<HTMLInputElement>(null);
+  const difficultyTabsRef = useRef<HTMLElement>(null);
   const state = useEditorStore(useShallow((editor) => ({
     activeDifficulty: editor.activeDifficulty,
     bundle: editor.bundle,
@@ -195,8 +208,30 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
 
   if (!bundle || !activeDifficulty) return null;
   const difficulties = DIFFICULTIES.filter((difficulty) => bundle.charts[difficulty]);
+  const activateDifficultyTab = (difficulty: Difficulty, moveFocus = false) => {
+    state.setActiveDifficulty(difficulty);
+    if (!moveFocus) return;
+    window.requestAnimationFrame(() => {
+      difficultyTabsRef.current
+        ?.querySelector<HTMLButtonElement>(`#difficulty-tab-${difficulty}`)
+        ?.focus({ preventScroll: true });
+    });
+  };
+  const onDifficultyTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | undefined;
+    if (event.key === "ArrowLeft") nextIndex = (index - 1 + difficulties.length) % difficulties.length;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % difficulties.length;
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = difficulties.length - 1;
+    if (nextIndex === undefined) return;
+    event.preventDefault();
+    activateDifficultyTab(difficulties[nextIndex], true);
+  };
   return (
-    <header ref={toolbarRef} className="topbar" tabIndex={-1}>
+    <header ref={toolbarRef} className="topbar" data-workspace-mode={workspaceMode} tabIndex={-1}>
       <div className="topbar-main">
         <ProfileBoundary id="toolbar-static">
           <BrandMark />
@@ -231,14 +266,26 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
               <span className={`project-state-dot ${dirty ? "dirty" : "saved"}`} aria-hidden="true" />
               <div className="project-title" title={bundle.manifest.metadata.title}>{bundle.manifest.metadata.title || "未命名工程"}</div>
             </div>
+            <Button
+              compact
+              variant="quiet"
+              icon="view"
+              className="focus-exit-button"
+              aria-label="退出沉浸模式"
+              aria-pressed={workspaceMode === "focus"}
+              title="退出沉浸模式 (F10)"
+              onClick={onToggleWorkspaceMode}
+            >
+              退出沉浸
+            </Button>
             <Button compact variant="quiet" icon="info" aria-label="关于" title="关于 In Falsus Chart Studio" onClick={onAbout} />
           </>
         </ProfileBoundary>
       </div>
       <div className="topbar-secondary">
         <ProfileBoundary id="toolbar-static">
-          <nav className="difficulty-tabs" aria-label="难度">
-            {difficulties.map((difficulty) => <button type="button" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} onClick={() => state.setActiveDifficulty(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
+          <nav ref={difficultyTabsRef} className="difficulty-tabs" aria-label="难度" role="tablist">
+            {difficulties.map((difficulty, index) => <button type="button" role="tab" id={`difficulty-tab-${difficulty}`} aria-controls="chart-editor-panel" key={difficulty} className={difficulty === activeDifficulty ? "active" : ""} aria-selected={difficulty === activeDifficulty} tabIndex={difficulty === activeDifficulty ? 0 : -1} onKeyDown={(event) => onDifficultyTabKeyDown(event, index)} onClick={() => activateDifficultyTab(difficulty)}>{DIFFICULTY_LABELS[difficulty]}</button>)}
             {difficulties.length < DIFFICULTIES.length && <button type="button" className="difficulty-add" onClick={onAddDifficulty}>＋ 添加难度</button>}
             {difficulties.length > 1 && <button type="button" className="difficulty-remove" onClick={onRemoveDifficulty}>移除当前</button>}
           </nav>
@@ -254,12 +301,27 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
               <Button compact variant="quiet" icon="image" className={jacketMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()} title={jacketName ?? "导入曲绘"}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : jacketName : "导入曲绘"}</Button>
               <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
             </div>
-            <Popover label="视图" icon="view">
+            <Popover key={`view-${workspaceMode}`} label="视图" icon="view">
               <div className="popover-stack">
                 <p className="panel-kicker">CANVAS VIEW</p>
                 <div className="grid-toggle-group" role="group" aria-label="平面网格">
                   <Button compact className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`} aria-pressed={state.showGroundGrid} onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}>GROUND 网格</Button>
                   <Button compact className={`grid-toggle sky ${state.showSkyGrid ? "active" : ""}`} aria-pressed={state.showSkyGrid} onClick={() => state.setShowSkyGrid(!state.showSkyGrid)}>SKY 网格</Button>
+                </div>
+                <div className="workspace-mode-setting">
+                  <Button
+                    compact
+                    variant="quiet"
+                    icon="view"
+                    className={workspaceMode === "focus" ? "active" : ""}
+                    aria-label={workspaceMode === "focus" ? "退出沉浸模式" : "进入沉浸模式"}
+                    aria-pressed={workspaceMode === "focus"}
+                    onClick={onToggleWorkspaceMode}
+                  >
+                    {workspaceMode === "focus" ? "退出沉浸模式" : "沉浸模式"}
+                    <kbd>F10</kbd>
+                  </Button>
+                  <p>隐藏侧栏并将时间轴收为紧凑 HUD；编辑状态不会改变。</p>
                 </div>
               </div>
             </Popover>

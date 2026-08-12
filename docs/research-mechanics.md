@@ -34,9 +34,43 @@ The game directory was inspected read-only. No game files are stored in this rep
 | Ground and central SKY judgement spans are effectively equal (half-widths 0.81173 and 0.811565 scene units); SKY is raised by about 0.469809 scene units | Locally confirmed + official-media corroborated              | Read-only gameplay-scene transforms; official gameplay reel  |
 | At 16:9 the composition is approximately: horizon 7.5% height, SKY judgement 63%, ground judgement 88%, near track width 73%, and horizon track width 14% | Locally confirmed + official-media corroborated              | Read-only scene pitch/track markers, measured against the 1600×900 official gameplay reel; screen ratios are responsive approximations |
 | The ground cross-section is four flat centre lanes between about ±0.8117 scene units plus two separately sloped side lanes; their outer edges reach about ±1.1361 and rise about 0.3275 units | Locally confirmed + official-media corroborated              | Read-only judgement meshes/transforms and official gameplay reel |
+| Both outer tracks use the `45.27245831827214°` reference cross-section slope; the editor keeps that visible slope stable across supported workspace aspect ratios | Editor calibration derived from local proportions and official-media comparison | Projection compensates the world-height scale inside the shared forward/inverse geometry; this is not a CSS transform and remains depth-consistent |
 | The visible track endpoint is finite: raised SKY and side surfaces remain separated from the ground at the far marker instead of sharing an infinite vanishing point | Locally confirmed + inferred projection composition          | Read-only track end markers and official gameplay reel; editor projection is an independent calibrated reconstruction |
 | Tap uses a luminous-edged cyan slab, Hold adds a bright longitudinal core, Flick combines a curved directional body with an angular terminal bar, and SkyArea uses a pale fill with bright inner and purple outer edges | Locally confirmed + official-media corroborated              | Read-only material/mesh characteristics and official gameplay reel; editor visuals are original Pixi geometry and colours |
-| Flick width deforms a fixed backing mesh rather than multiplying an unbounded tail; the renderer uses short/long backing textures split at normalized width 0.49 plus separate standard mesh renderers | Locally confirmed                                            | Read-only `FlickNoteV3` field metadata and IL from the hashed local `Game.dll`; no mesh or texture was copied or unpacked |
+| Flick width deforms a fixed backing mesh rather than multiplying an unbounded tail; the renderer uses separate Base/Core/Bar layers and short/long backing variants | Locally confirmed | Read-only `FlickNoteV3` metadata plus temporary Texture2D inventory; no extracted artifact is retained in the repository |
+
+## Temporary gameplay-material inspection
+
+After explicit project-owner approval, the hashed Addressables bundles were decoded read-only with UnityPy 1.25.3 into a system temporary directory. The game install was not modified, the temporary pixels are research-only, and no decoded Texture2D, Sprite, Mesh, Material or Shader is copied into the editor repository. The repository retains only the generic inventory helper and the following structural observations used for an independent redraw:
+
+- Tap/floor-note atlases (`notes_track_matid_floornote_AlbedoTransparency`, 2048²) use a dark cyan inset, a white/cyan layered rim and a narrow longitudinal highlight; the span variant separates its cap and fill treatment.
+- Hold atlases separate Floor/Wall, highlight/boost, emission, normal and metallic-smoothness maps. The visible structure is two luminous side rails around darker channels, a central spine and repeated transverse scan lines.
+- Flick material is explicitly split into `FlickNote-Base`, `FlickNote-Core` (both 2048×128) and `FlickNote-Bar` (64×128), with short/right variants and a 2048² `flickv5` atlas. Its readable silhouette is angular/chamfered rather than a single curved ribbon.
+- Track material separates floor, wall, wall-highlight, SKY-lane and edge-glow maps. The outer edge is a stack of a dark groove, several narrow rails, a coloured band and a pale emissive core, while the floor carries sparse triangular/dot structure.
+
+These are relationships between layers, not copied UVs, pixel data or shader parameters. The implementation reproduces them with new Pixi Graphics/Mesh geometry and scene-owned uniforms.
+
+## Public-frame colour calibration
+
+The visual palette was measured from the official Steam gameplay still at its published 1920×1080 resolution. `tools/measure-public-visual-reference.ps1` samples every second pixel inside normalized rectangles, reports the per-channel median, and separately reports the median of the brightest chromatic decile. This makes the calibration repeatable without committing the source JPEG.
+
+| Region `(left, top, right, bottom)` | Composite median | Chromatic emissive median |
+| --- | --- | --- |
+| background `(0.43, 0.04, 0.49, 0.10)` | `#0d0d10` | — |
+| floor near `(0.62, 0.69, 0.70, 0.84)` | `#263640` | `#8ac4c4` |
+| floor far `(0.51, 0.17, 0.56, 0.27)` | `#1c2b3b` | `#5c93b8` |
+| left near `(0.13, 0.76, 0.22, 0.90)` | `#262842` | `#c8b7f5` |
+| left far `(0.39, 0.23, 0.43, 0.34)` | `#3f3e74` | `#8767ed` |
+| right near `(0.80, 0.76, 0.89, 0.90)` | `#421a38` | `#f4bac2` |
+| right far `(0.61, 0.23, 0.67, 0.34)` | `#361332` | `#5a3658` |
+| SKY surface `(0.34, 0.39, 0.47, 0.56)` | `#3d3f6e` | `#6d5dba` |
+| cyan edge `(0.49, 0.60, 0.57, 0.90)` | — | `#c3fef9` |
+| lavender edge `(0.46, 0.24, 0.51, 0.58)` | — | `#a280f4` |
+| rose edge `(0.70, 0.42, 0.84, 0.72)` | — | `#79486a` |
+
+JPEG frames contain only the final composite, not source-material alpha. Surface, pattern and glow opacity are therefore independent inferred calibration values (`0.96`, `0.92`, `0.22`, `0.085`, `0.18`, with `0.075` scan bands), chosen to reproduce the measured composite over the editor background. They are not claimed to be original game material parameters.
+
+The optional atmosphere bitmap in the workspace is a newly generated, abstract triangular-grid/noise texture. It was produced without an official reference input and contains no captured game pixels, HUD, logo, text, extracted texture, mesh or shader. All track surfaces and note materials remain original parameterized Mesh/Graphics implementations.
 
 ## Sampling
 
@@ -62,4 +96,5 @@ A Hold has a head sample, interval samples, and an exact tail sample when the fi
 - Community terminology: <https://wikiwiki.jp/infalsus/%E7%94%A8%E8%AA%9E%E9%9B%86>
 - Community player settings example: <https://weien-l-website.com/diary/post/d20260311/>
 - Official gameplay reel: <https://infalsus.lowiro.com/video/rhythm-gameplay.mp4>
+- Official Steam gameplay still used for colour sampling: <https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3971950/5391077a0a0b2ad70613f0196feb4f8be8f18468/ss_5391077a0a0b2ad70613f0196feb4f8be8f18468.1920x1080.jpg>
 - ArcCreate interaction reference: <https://github.com/Arcthesia/ArcCreate>

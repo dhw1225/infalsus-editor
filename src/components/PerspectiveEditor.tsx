@@ -7,6 +7,7 @@ import {
   createPerspectiveLayout,
   controlEventVisible,
   disabledLaneIntervals,
+  groundBoundaryPoint,
   groundPositionAtScreen,
   groundTimePoint,
   isSkyAreaNote,
@@ -25,7 +26,7 @@ import {
   playbackPositionUs,
   usePlaybackPositionStore,
 } from "../store/playbackPositionStore";
-import { PERSPECTIVE_THEME as THEME } from "./perspective/perspectiveTheme";
+import { recordPerformance } from "../performance/performanceProbe";
 import {
   clearLayer,
   type VisualNode,
@@ -40,6 +41,7 @@ import {
   renderSurfaceHighlights,
   renderTimingGrid,
 } from "./perspective/staticTrackRenderer";
+import { updatePerspectiveSurfaceTime } from "./perspective/perspectiveSurfaceMaterial";
 import { usePerspectivePixi } from "./perspective/usePerspectivePixi";
 import type {
   MarqueeSelection,
@@ -54,6 +56,8 @@ import {
 } from "./perspective/perspectiveFeedbackRenderer";
 import { PerspectiveInteractionController } from "./perspective/perspectiveInteractionController";
 import { usePerspectiveKeyboardInteractions } from "./perspective/usePerspectiveKeyboardInteractions";
+import { createPerspectiveVisibilityIndex } from "./perspective/perspectiveVisibilityIndex";
+import { currentPerspectiveVisualTestConfig } from "./perspective/visualTestConfig";
 
 export function PerspectiveEditor({
   chart,
@@ -67,7 +71,6 @@ export function PerspectiveEditor({
     gradientsRef,
     hostRef,
     layersRef,
-    paletteRef,
     rendererError,
     rendererKind,
     rendererReady,
@@ -78,8 +81,11 @@ export function PerspectiveEditor({
   const pointerEditRef = useRef<PointerEdit | null>(null);
   const marqueeRef = useRef<MarqueeSelection | null>(null);
   const marqueeGraphicRef = useRef<Graphics | null>(null);
+  const sceneReadyGenerationRef = useRef(0);
   const [hoveredId, setHoveredId] = useState<string>();
-  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  const playbackTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
+  const visualTestConfig = useMemo(currentPerspectiveVisualTestConfig, []);
+  const currentTimeUs = visualTestConfig?.timeUs ?? playbackTimeUs;
   const trackSpeed = useEditorStore((state) => state.trackSpeed);
   const selectedIds = useEditorStore((state) => state.selectedIds);
   const timeRangeStartUs = useEditorStore((state) => state.timeRangeStartUs);
@@ -88,17 +94,16 @@ export function PerspectiveEditor({
   const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
-  const snapEnabled = useEditorStore((state) => state.snapEnabled);
   const showGroundGrid = useEditorStore((state) => state.showGroundGrid);
   const showSkyGrid = useEditorStore((state) => state.showSkyGrid);
-  const playing = useEditorStore((state) => state.playing);
   const controlEventFocus = useEditorStore((state) => state.controlEventFocus);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
-  const renderedChart = useMemo<ChartV1>(() => ({
-    ...chart,
-    events: chart.events.filter((event) => controlEventVisible(event, controlEventFocus)),
-  }), [chart, controlEventFocus]);
+  const visibilityIndex = useMemo(() => createPerspectiveVisibilityIndex(chart), [chart]);
+  const notesById = useMemo(
+    () => new Map(chart.notes.map((note) => [note.id, note])),
+    [chart],
+  );
 
   usePerspectiveKeyboardInteractions({
     hostRef,
@@ -115,13 +120,16 @@ export function PerspectiveEditor({
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
-    gradientsRef.current = renderStaticTrack(app, layers, gradientsRef.current, paletteRef.current);
+    gradientsRef.current = renderStaticTrack(app, layers, gradientsRef.current);
   }, [rendererReady, sizeVersion]);
 
   useEffect(() => {
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
+    const sceneUpdateStartedAt = performance.now();
+    const readyGeneration = ++sceneReadyGenerationRef.current;
+    hostRef.current?.setAttribute("data-scene-ready", "false");
     clearLayer(layers.surfaceHighlight);
     clearLayer(layers.grid);
     clearLayer(layers.events);
@@ -130,12 +138,11 @@ export function PerspectiveEditor({
     const height = app.screen.height;
     const layout = createPerspectiveLayout(width, height);
     const selected = new Set(selectedIds);
-    const selectedGround = chart.notes.some((note) => (
-      selected.has(note.id) && (note.type === "tap" || note.type === "hold")
-    ));
-    const selectedSky = chart.notes.some((note) => (
-      selected.has(note.id) && (note.type === "flick" || isSkyAreaNote(note))
-    ));
+    const selectedNotes = selectedIds
+      .map((id) => notesById.get(id))
+      .filter((note): note is NoteV1 => note !== undefined);
+    const selectedGround = selectedNotes.some((note) => note.type === "tap" || note.type === "hold");
+    const selectedSky = selectedNotes.some((note) => note.type === "flick" || isSkyAreaNote(note));
     const singleGridSurface = showGroundGrid !== showSkyGrid;
     const highlightedGround = singleGridSurface ? showGroundGrid : selectedGround;
     const highlightedSky = singleGridSurface ? showSkyGrid : selectedSky;
@@ -146,7 +153,12 @@ export function PerspectiveEditor({
       selectionRegistry.register(id, polygon);
     };
     const visibleEndUs = visualTiming.timeAtDepth(currentTimeUs, 1, trackSpeed);
-    const pulse = playing ? 0.86 + Math.sin(currentTimeUs / 120_000) * 0.12 : 0.94;
+    const visibleObjects = visibilityIndex.query(currentTimeUs, visibleEndUs);
+    const renderedChart: ChartV1 = {
+      ...chart,
+      notes: [...visibleObjects.notes],
+      events: visibleObjects.events.filter((event) => controlEventVisible(event, controlEventFocus)),
+    };
     let visibleWidthHandles = 0;
     let visibleDurationHandles = 0;
     let activeDurationHandle: PerspectivePoint | undefined;
@@ -380,7 +392,6 @@ export function PerspectiveEditor({
     );
 
     const { visibleNoteHeads, visibleSkyAreaSegments } = renderPerspectiveObjects({
-      palette: paletteRef.current,
       chart: renderedChart,
       controlEventFocus,
       layers,
@@ -391,7 +402,6 @@ export function PerspectiveEditor({
       activeSkyAreaSegmentId,
       currentTimeUs,
       visibleEndUs,
-      pulse,
       depthFor,
       registerSelectionShape,
       bindNoteInteraction,
@@ -440,7 +450,7 @@ export function PerspectiveEditor({
       groundTimePointAtDepth,
       timeRangeStartUs,
       "范围起点",
-      THEME.lane,
+      layers.palette.lane,
     );
     renderTimeRangeMarker(
       layers,
@@ -449,7 +459,7 @@ export function PerspectiveEditor({
       groundTimePointAtDepth,
       timeRangeEndUs,
       "范围终点",
-      THEME.skyEdge,
+      layers.palette.skyEdge,
     );
 
     const interactionController = new PerspectiveInteractionController({
@@ -488,6 +498,15 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-time-range-end-us", timeRangeEndUs === undefined ? "" : String(timeRangeEndUs));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
+    const sideOuter = groundBoundaryPoint(layout, 0, 0);
+    const sideInner = groundBoundaryPoint(layout, 1, 0);
+    hostRef.current?.setAttribute(
+      "data-side-bank-angle",
+      String(Math.atan2(
+        Math.abs(sideOuter.y - sideInner.y),
+        Math.abs(sideOuter.x - sideInner.x),
+      ) * 180 / Math.PI),
+    );
     hostRef.current?.setAttribute("data-ground-grid-visible", String(showGroundGrid));
     hostRef.current?.setAttribute("data-sky-grid-visible", String(showSkyGrid));
     hostRef.current?.setAttribute("data-control-event-focus", controlEventFocus);
@@ -496,6 +515,49 @@ export function PerspectiveEditor({
       "data-highlighted-layers",
       [highlightedGround ? "ground" : "", highlightedSky ? "sky" : ""].filter(Boolean).join(","),
     );
+    hostRef.current?.setAttribute("data-scene-width", String(width));
+    hostRef.current?.setAttribute("data-scene-height", String(height));
+    hostRef.current?.setAttribute("data-scene-layout-version", String(sizeVersion));
+    hostRef.current?.setAttribute("data-visible-index-notes", String(visibleObjects.notes.length));
+    hostRef.current?.setAttribute("data-visible-index-events", String(visibleObjects.events.length));
+    hostRef.current?.setAttribute("data-scene-node-count", String(visualsRef.current.size));
+    hostRef.current?.setAttribute("data-visual-seed", visualTestConfig ? String(visualTestConfig.seed) : "");
+    updatePerspectiveSurfaceTime(layers, currentTimeUs);
+    hostRef.current?.setAttribute(
+      "data-surface-mesh-count",
+      String(layers.managedSurfaceMaterials.reduce((count, material) => count + material.meshCount, 0)),
+    );
+    recordPerformance("perspective-scene", performance.now() - sceneUpdateStartedAt);
+    const publishReady = () => {
+      if (sceneReadyGenerationRef.current !== readyGeneration) return;
+      hostRef.current?.setAttribute(
+        "data-frame-ready",
+        `${sizeVersion}:${width}x${height}:${currentTimeUs}`,
+      );
+      hostRef.current?.setAttribute("data-scene-ready", "true");
+    };
+    if (layers.capabilities.renderer === "webgl") {
+      const renderStartedAt = performance.now();
+      app.render();
+      recordPerformance("perspective-render", performance.now() - renderStartedAt);
+      publishReady();
+    } else {
+      // Let the Canvas ticker settle one resize frame, then perform an explicit
+      // render and publish only after that bitmap has reached a presentation
+      // frame. Merely waiting for two RAF callbacks can still expose a cleared
+      // backing store under sustained SwiftShader/GPU pressure.
+      app.ticker.start();
+      window.requestAnimationFrame(() => {
+        app.ticker.stop();
+        if (sceneReadyGenerationRef.current !== readyGeneration) return;
+        const renderStartedAt = performance.now();
+        app.render();
+        recordPerformance("perspective-render", performance.now() - renderStartedAt);
+        window.requestAnimationFrame(() => {
+          publishReady();
+        });
+      });
+    }
   }, [
     activeSkyAreaSegmentId,
     chart,
@@ -503,9 +565,7 @@ export function PerspectiveEditor({
     currentTimeUs,
     hoveredId,
     onSelectionIntent,
-    playing,
     rendererReady,
-    renderedChart,
     showGroundGrid,
     showSkyGrid,
     selectedIds,
@@ -513,12 +573,14 @@ export function PerspectiveEditor({
     timeRangePhase,
     timeRangeStartUs,
     sizeVersion,
-    snapEnabled,
     snapSubdivision,
     timing,
     tool,
     trackSpeed,
+    notesById,
+    visibilityIndex,
     visualTiming,
+    visualTestConfig,
   ]);
 
   return (
@@ -528,11 +590,13 @@ export function PerspectiveEditor({
       data-testid="perspective-editor"
       data-tool={tool}
       data-renderer={rendererKind}
+      data-renderer-quality={rendererKind === "webgl" ? "high" : rendererKind === "canvas" ? "fallback" : "initializing"}
       role="application"
       tabIndex={0}
       onPointerDown={() => hostRef.current?.focus({ preventScroll: true })}
       aria-label="透视制谱区"
     >
+      <div className="workspace-atmosphere-texture" aria-hidden="true" />
       {rendererError && <div className="renderer-error" role="alert">{rendererError}</div>}
     </div>
   );

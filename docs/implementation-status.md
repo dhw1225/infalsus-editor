@@ -1,4 +1,4 @@
-# Implementation status — 2026-08-11
+# Implementation status — 2026-08-12
 
 ## Delivered
 
@@ -39,12 +39,19 @@
 - browser-global-free core ID generation with fixed-source uniqueness coverage, plus compiler-enforced unused-local and unused-parameter checks;
 - x64 current-user NSIS-only release checks, Cargo-sourced desktop versioning, SHA-256 generation and Info-level 2 MiB standard-directory logs without project content;
 - a tokenized built-in dark visual system with embedded Inter Variable, Lucide common actions, original chart-tool SVGs, reusable UI primitives, two-row professional toolbar, View/Sound popovers, About dialog and typed CSS-to-Pixi `CanvasPalette`;
+- a session-only editing/focus workspace pair with F10 switching, compact focus timeline, 68 px tool rail, 304 px inspector, and blocking narrow-window drawers with focus containment, Escape dismissal and trigger-focus restoration;
+- a keyboard-complete difficulty tablist with roving focus, a synchronized current-time draft that follows external seek unless actively edited, and resize readiness carrying the rendered layout version and exact Canvas dimensions;
+- a calibrated perspective composition with a fixed `45.27245831827214°` visible cross-section slope for both outer tracks across supported workspace sizes, responsive depth projection and inverse hit testing, four flat centre lanes, raised finite SKY, and 133/169 px timeline heights without clipping;
+- public-frame median colour calibration, scene-private immutable `CanvasPalette`/material configuration, an original generated abstract atmosphere texture, and no copied game bitmap, mesh, shader, material or container data;
+- a parameterized WebGL Mesh path with explicit UVs, scene-owned shader uniforms, deterministic scan/noise phases and bounded glow resolution, plus a matching multi-layer Canvas `Graphics` fallback;
+- independent Tap/Hold/Flick/SkyArea materials, palette-aware pooled selection/feedback geometry, capped node/graphics reuse, immutable visible-time indexing, and separate scene-update/GPU-render performance probes for 1k/10k/30k charts;
 
 ## Current verification
 
 - The Inspector/store regression suite covers draft submission semantics, fraction/decimal Rational input, no-op history suppression, full SkyArea/control-event time offsets, active-segment tail preview and suffix translation, horizontal boundary reuse, supported same-type properties, selection persistence, undo/redo, cancel, and atomic conflict rejection.
-- `pnpm test`: 182 deterministic TypeScript tests passed across 24 files, adding browser-global-free ID uniqueness, preference schema/adapters, FIFO desktop writes, verified legacy migration, damaged-target preservation and CSS-to-Pixi palette resolution to the existing timing, geometry, audio and 1k/10k/30k pressure coverage;
-- `pnpm build`: production frontend build passed;
-- `pnpm test:e2e -- --workers=1`: 29 Playwright Chromium flows passed, including same-name audio replacement, playback-safe jacket import, native Ctrl+Z, current-time draft semantics, playback mutation guards, dirty portable-import preservation, 1024 keyboard/popover access, About content, browser recovery and nine forced-Canvas visual baselines;
-- `pnpm test:perf`: the development-only React Profiler regression confirmed zero per-frame Inspector, static-toolbar and project-operation commits during ordinary and continuous-follow playback. Ordinary playback did not redraw the timeline Canvas; continuous-follow Canvas P95 stayed below 8 ms and cumulative work below 250 ms/s, so no offscreen cache or follow-rate cap was introduced;
-- `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust tests passed, adding fixed application-data kinds, kind-specific limits and concurrent atomic write coverage to project path and payload validation.
+- `pnpm test`: 207 deterministic TypeScript tests passed across 31 files, including fixed projected side-bank angle at four workspace sizes/multiple depths, forward/inverse bank geometry, complete CSS-to-Pixi mapping, scene theme isolation, deterministic materials, visibility boundaries, pool disposal, Canvas fallback and synchronized time drafts;
+- `pnpm build`: production frontend build passed with the generated atmosphere bitmap fingerprinted as a local asset;
+- `pnpm test:perf`: both SwiftShader performance flows passed. The 10k scene retains 120 measured samples while enforcing Pixi scene-update P95 `<8 ms`, `>20 ms` samples `<1%`, and scene/render maximum `<50 ms`; the 1k/30k seek/resize/project-switch flow keeps nodes, Mesh, filters, textures and RenderTextures bounded;
+- `pnpm test:e2e -- --workers=1`: all 35 Chromium flows passed at a real 1440×900 desktop viewport, with explicit 960×640, 1024×768 and DPR=2 cases. Canvas visual baselines, SwiftShader WebGL material output, focus-mode reprojection, fixed visible side angle, synchronized time seek, keyboard tabs and modal drawers are included;
+- `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust tests passed; the linker emitted only its existing Windows import-library informational warning;
+- `pnpm release:check`: passed for version 0.1.0, Windows x64, current-user NSIS.

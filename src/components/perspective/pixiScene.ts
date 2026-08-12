@@ -1,5 +1,6 @@
 import {
   Container,
+  type Filter,
   FillGradient,
   Graphics,
   Text,
@@ -9,9 +10,19 @@ import {
   groundSpanPoints,
   type PerspectivePoint,
 } from "../../core";
-import { PERSPECTIVE_THEME } from "./perspectiveTheme";
+import {
+  createCanvasPalette,
+  PERSPECTIVE_THEME,
+  type CanvasPalette,
+} from "./perspectiveTheme";
 
 export interface EditorLayers {
+  readonly palette: CanvasPalette;
+  readonly capabilities: PerspectiveRenderCapabilities;
+  readonly managedFilters: Filter[];
+  readonly managedSurfaceMaterials: ManagedSurfaceMaterial[];
+  atmosphere: Container;
+  trackGlow: Container;
   track: Container;
   surfaceHighlight: Container;
   grid: Container;
@@ -22,6 +33,28 @@ export interface EditorLayers {
   edit: Container;
   overlay: Container;
 }
+
+export interface ManagedSurfaceMaterial {
+  readonly meshCount: number;
+  setChartTime(timeUs: number): void;
+  destroy(): void;
+}
+
+export interface PerspectiveRenderCapabilities {
+  readonly renderer: "webgl" | "canvas";
+  readonly highQualityFilters: boolean;
+  readonly resolution: number;
+  readonly visualSeed: number;
+  readonly reducedMotion: boolean;
+}
+
+const DEFAULT_RENDER_CAPABILITIES: PerspectiveRenderCapabilities = Object.freeze({
+  renderer: "canvas",
+  highQualityFilters: false,
+  resolution: 1,
+  visualSeed: 0.417_239,
+  reducedMotion: false,
+});
 
 export interface VisualNode {
   key: string;
@@ -35,8 +68,54 @@ export interface VisualNode {
   edit: Graphics;
 }
 
-export function createEditorLayers(): EditorLayers {
+interface ReusableLayerPool {
+  readonly graphics: Graphics[];
+  readonly texts: Text[];
+}
+
+const reusableLayerPools = new WeakMap<Container, ReusableLayerPool>();
+const reusableDisplayObjects = new WeakSet<Graphics | Text>();
+const MAX_REUSABLE_LAYER_ITEMS = 384;
+
+function reusableLayerPool(layer: Container): ReusableLayerPool {
+  let pool = reusableLayerPools.get(layer);
+  if (!pool) {
+    pool = { graphics: [], texts: [] };
+    reusableLayerPools.set(layer, pool);
+  }
+  return pool;
+}
+
+function resetDisplayObject(displayObject: Graphics | Text): void {
+  displayObject.removeAllListeners();
+  displayObject.eventMode = "none";
+  displayObject.cursor = "default";
+  displayObject.hitArea = null;
+  displayObject.visible = true;
+  displayObject.alpha = 1;
+  displayObject.position.set(0, 0);
+  displayObject.pivot.set(0, 0);
+  displayObject.scale.set(1, 1);
+  displayObject.rotation = 0;
+}
+
+function trimReusableItems<T extends Graphics | Text>(items: T[]): void {
+  if (items.length <= MAX_REUSABLE_LAYER_ITEMS) return;
+  items.splice(0, items.length - MAX_REUSABLE_LAYER_ITEMS)
+    .forEach((item) => item.destroy({ children: true }));
+}
+
+export function createEditorLayers(
+  palette: CanvasPalette = PERSPECTIVE_THEME,
+  capabilities: PerspectiveRenderCapabilities = DEFAULT_RENDER_CAPABILITIES,
+): EditorLayers {
   return {
+    palette: createCanvasPalette(palette),
+    capabilities: Object.freeze({ ...capabilities }),
+    managedFilters: [],
+    managedSurfaceMaterials: [],
+    atmosphere: new Container(),
+    trackGlow: new Container(),
     track: new Container(),
     surfaceHighlight: new Container(),
     grid: new Container(),
@@ -51,6 +130,8 @@ export function createEditorLayers(): EditorLayers {
 
 export function addEditorLayers(stage: Container, layers: EditorLayers): void {
   stage.addChild(
+    layers.atmosphere,
+    layers.trackGlow,
     layers.track,
     layers.surfaceHighlight,
     layers.grid,
@@ -63,8 +144,67 @@ export function addEditorLayers(stage: Container, layers: EditorLayers): void {
   );
 }
 
+export function destroyManagedFilters(layers: EditorLayers): void {
+  layers.managedSurfaceMaterials.splice(0).forEach((material) => material.destroy());
+  layers.atmosphere.filters = null;
+  layers.trackGlow.filters = null;
+  layers.surfaceHighlight.filters = null;
+  layers.managedFilters.splice(0).forEach((filter) => filter.destroy());
+  for (const layer of [
+    layers.atmosphere,
+    layers.trackGlow,
+    layers.track,
+    layers.surfaceHighlight,
+    layers.grid,
+    layers.events,
+    layers.overlay,
+  ]) {
+    const pool = reusableLayerPools.get(layer);
+    pool?.graphics.splice(0).forEach((graphic) => graphic.destroy({ children: true }));
+    pool?.texts.splice(0).forEach((label) => label.destroy({ children: true }));
+    reusableLayerPools.delete(layer);
+  }
+}
+
+/** Ends the current frame for a transient layer and retains bounded reusable primitives. */
+export function beginReusableLayer(layer: Container): void {
+  const pool = reusableLayerPool(layer);
+  for (const child of layer.removeChildren()) {
+    if (child instanceof Graphics && reusableDisplayObjects.has(child)) {
+      child.clear();
+      resetDisplayObject(child);
+      pool.graphics.push(child);
+    } else if (child instanceof Text && reusableDisplayObjects.has(child)) {
+      resetDisplayObject(child);
+      pool.texts.push(child);
+    } else {
+      child.destroy({ children: true });
+    }
+  }
+  trimReusableItems(pool.graphics);
+  trimReusableItems(pool.texts);
+}
+
 export function clearLayer(layer: Container): void {
-  layer.removeChildren().forEach((child) => child.destroy({ children: true }));
+  beginReusableLayer(layer);
+}
+
+export function acquireGraphics(layer: Container): Graphics {
+  const graphic = reusableLayerPool(layer).graphics.pop() ?? new Graphics();
+  resetDisplayObject(graphic);
+  graphic.clear();
+  reusableDisplayObjects.add(graphic);
+  layer.addChild(graphic);
+  return graphic;
+}
+
+export function acquireText(layer: Container): Text {
+  const label = reusableLayerPool(layer).texts.pop() ?? new Text({ text: "" });
+  resetDisplayObject(label);
+  label.anchor.set(0, 0);
+  reusableDisplayObjects.add(label);
+  layer.addChild(label);
+  return label;
 }
 
 export function flatten(points: PerspectivePoint[]): number[] {
@@ -79,17 +219,15 @@ export function addText(
   size = 10,
   color = 0x8e9bb5,
 ): void {
-  const label = new Text({
-    text,
-    style: {
-      fill: color,
-      fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
-      fontSize: size,
-      fontWeight: "600",
-    },
-  });
+  const label = acquireText(layer);
+  label.text = text;
+  label.style = {
+    fill: color,
+    fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
+    fontSize: size,
+    fontWeight: "600",
+  };
   label.position.set(x, y);
-  layer.addChild(label);
 }
 
 export function addEventLabel(
@@ -98,22 +236,21 @@ export function addEventLabel(
   x: number,
   timeY: number,
   color: number,
+  strokeColor = PERSPECTIVE_THEME.background,
 ): void {
-  const label = new Text({
-    text,
-    style: {
-      fill: color,
-      fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
-      fontSize: 8,
-      fontWeight: "700",
-      stroke: { color: PERSPECTIVE_THEME.background, width: 3 },
-    },
-  });
+  const label = acquireText(layer);
+  label.text = text;
+  label.style = {
+    fill: color,
+    fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
+    fontSize: 8,
+    fontWeight: "700",
+    stroke: { color: strokeColor, width: 3 },
+  };
   const placeAbove = timeY >= 22;
   label.anchor.set(0.5, placeAbove ? 1 : 0);
   label.position.set(x, timeY + (placeAbove ? -10 : 10));
   label.eventMode = "none";
-  layer.addChild(label);
 }
 
 export function inView(depth: number): boolean {

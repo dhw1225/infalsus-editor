@@ -52,14 +52,35 @@ export interface FlickVisualShape {
   terminalCenter: PerspectivePoint;
 }
 
+const GAMEPLAY_SIDE_BANK_ANGLE_DEGREES = 45.272_458_318_272_14;
+const GAMEPLAY_GROUND_HALF_WIDTH = 0.8117;
+const GAMEPLAY_SIDE_OUTER_HALF_WIDTH = 1.1361;
+
+function degreesToRadians(degrees: number): number {
+  return degrees * Math.PI / 180;
+}
+
+function sideBankSlope(): number {
+  return Math.tan(degreesToRadians(GAMEPLAY_TRACK_GEOMETRY.sideBankAngleDegrees));
+}
+
+function projectedSideBankSlope(layout: PerspectiveLayout): number {
+  return sideBankSlope() * layout.horizontalScaleNear / layout.verticalScaleNear;
+}
+
 /**
  * Locally measured scene-space cross section. These are numeric calibration
  * facts only; the editor does not ship any official mesh or texture data.
  */
 export const GAMEPLAY_TRACK_GEOMETRY = {
-  groundHalfWidth: 0.8117,
-  sideOuterHalfWidth: 1.1361,
-  sideOuterHeight: 0.3275,
+  groundHalfWidth: GAMEPLAY_GROUND_HALF_WIDTH,
+  sideOuterHalfWidth: GAMEPLAY_SIDE_OUTER_HALF_WIDTH,
+  /** Fixed visual bank angle shared by both side lanes after projection. */
+  sideBankAngleDegrees: GAMEPLAY_SIDE_BANK_ANGLE_DEGREES,
+  /** Reference-build world height; responsive rendering compensates its scale. */
+  sideOuterHeight: (
+    GAMEPLAY_SIDE_OUTER_HALF_WIDTH - GAMEPLAY_GROUND_HALF_WIDTH
+  ) * Math.tan(degreesToRadians(GAMEPLAY_SIDE_BANK_ANGLE_DEGREES)),
   skyHalfWidth: 0.8116,
   skyHeight: 0.4698,
   skyJudgementHalfWidth: 1.5,
@@ -86,16 +107,16 @@ function projectionScale(layout: PerspectiveLayout, depth: number): number {
   return 1 / (1 + layout.perspectiveStrength * clamp(depth, 0, 1));
 }
 
-function surfaceEquation(surface: GroundSurface | "sky"): {
+function surfaceEquation(layout: PerspectiveLayout, surface: GroundSurface | "sky"): {
   slope: number;
   intercept: number;
   minimumX: number;
   maximumX: number;
 } {
   const geometry = GAMEPLAY_TRACK_GEOMETRY;
-  const sideWidth = geometry.sideOuterHalfWidth - geometry.groundHalfWidth;
+  const bankSlope = projectedSideBankSlope(layout);
   if (surface === "left-side") {
-    const slope = -geometry.sideOuterHeight / sideWidth;
+    const slope = -bankSlope;
     return {
       slope,
       intercept: slope * geometry.groundHalfWidth,
@@ -104,7 +125,7 @@ function surfaceEquation(surface: GroundSurface | "sky"): {
     };
   }
   if (surface === "right-side") {
-    const slope = geometry.sideOuterHeight / sideWidth;
+    const slope = bankSlope;
     return {
       slope,
       intercept: -slope * geometry.groundHalfWidth,
@@ -200,12 +221,38 @@ export function projectTrackPoint(
 }
 
 export function groundBoundaryWorldPoint(boundary: number): WorldCrossSectionPoint {
-  const geometry = GAMEPLAY_TRACK_GEOMETRY;
   const index = clamp(Math.round(boundary), 0, 6);
-  if (index === 0) return { x: -geometry.sideOuterHalfWidth, height: geometry.sideOuterHeight };
-  if (index === 6) return { x: geometry.sideOuterHalfWidth, height: geometry.sideOuterHeight };
+  return groundLaneCoordinateWorldPoint(index);
+}
+
+/**
+ * Samples the reference-build six-lane world cross section. Rendering applies
+ * one aspect compensation to this height so the same calibrated bank angle is
+ * retained in screen space at every supported workspace size.
+ */
+export function groundLaneCoordinateWorldPoint(
+  coordinate: number,
+): WorldCrossSectionPoint {
+  const geometry = GAMEPLAY_TRACK_GEOMETRY;
+  const value = clamp(coordinate, 0, 6);
+  if (value <= 1) {
+    const x = -geometry.sideOuterHalfWidth
+      + value * (geometry.sideOuterHalfWidth - geometry.groundHalfWidth);
+    return {
+      x,
+      height: (-geometry.groundHalfWidth - x) * sideBankSlope(),
+    };
+  }
+  if (value >= 5) {
+    const x = geometry.groundHalfWidth
+      + (value - 5) * (geometry.sideOuterHalfWidth - geometry.groundHalfWidth);
+    return {
+      x,
+      height: (x - geometry.groundHalfWidth) * sideBankSlope(),
+    };
+  }
   return {
-    x: -geometry.groundHalfWidth + (index - 1) * geometry.groundHalfWidth / 2,
+    x: -geometry.groundHalfWidth + (value - 1) * geometry.groundHalfWidth / 2,
     height: 0,
   };
 }
@@ -215,7 +262,7 @@ export function groundBoundaryPoint(
   boundary: number,
   depth: number,
 ): PerspectivePoint {
-  return projectTrackPoint(layout, groundBoundaryWorldPoint(boundary), depth);
+  return groundLaneCoordinatePoint(layout, clamp(Math.round(boundary), 0, 6), depth);
 }
 
 export function groundLaneCoordinatePoint(
@@ -223,15 +270,11 @@ export function groundLaneCoordinatePoint(
   coordinate: number,
   depth: number,
 ): PerspectivePoint {
-  const value = clamp(coordinate, 0, 6);
-  const lane = Math.min(5, Math.floor(value));
-  const fraction = value >= 6 ? 1 : value - lane;
-  const start = groundBoundaryWorldPoint(lane);
-  const end = groundBoundaryWorldPoint(lane + 1);
-  return projectTrackPoint(layout, {
-    x: start.x + (end.x - start.x) * fraction,
-    height: start.height + (end.height - start.height) * fraction,
-  }, depth);
+  const point = groundLaneCoordinateWorldPoint(coordinate);
+  if (coordinate < 1 || coordinate > 5) {
+    point.height *= layout.horizontalScaleNear / layout.verticalScaleNear;
+  }
+  return projectTrackPoint(layout, point, depth);
 }
 
 /** A neutral GROUND-plane anchor used to compare exact event times on screen. */
@@ -293,10 +336,10 @@ export function skyJudgementPoint(
 }
 
 /**
- * Builds an original vector approximation of the game's three-part Flick
- * silhouette: a tapered sweep, a narrow luminous core, and an angled terminal.
- * The sweep stays inside the chart area's projected span and terminates at the
- * edge matching the requested motion direction.
+ * Builds an original three-part Flick silhouette from an angular backing,
+ * narrow luminous core and chamfered terminal bar. It follows only the
+ * structural layering observed during compatibility research; no source mesh
+ * or texture coordinates are embedded here.
  */
 export function createFlickVisualShape(
   left: PerspectivePoint,
@@ -311,43 +354,43 @@ export function createFlickVisualShape(
   const terminalX = direction === "left" ? minimumX : maximumX;
   const tailY = direction === "left" ? right.y : left.y;
   const terminalY = direction === "left" ? left.y : right.y;
-  const terminalHeight = clamp(span * 0.18, 9, 24);
-  const terminalWidth = Math.min(span * 0.28, terminalHeight * 0.9);
-  const steps = 14;
-  const upper: PerspectivePoint[] = [];
-  const lower: PerspectivePoint[] = [];
-  const coreUpper: PerspectivePoint[] = [];
-  const coreLower: PerspectivePoint[] = [];
-
-  for (let index = 0; index <= steps; index += 1) {
-    const progress = index / steps;
-    const thickness = Math.max(1.2, terminalHeight * progress ** 0.58);
-    const baseline = tailY + (terminalY - tailY) * progress
-      + Math.sin(progress * Math.PI) * terminalHeight * 0.1;
-    const x = tailX + (terminalX - tailX) * progress;
-    upper.push({ x, y: baseline - thickness / 2 });
-    lower.push({ x, y: baseline + thickness / 2 });
-
-    const coreCenter = baseline + thickness * 0.16;
-    const coreHalf = Math.min(thickness * 0.22, 1.8);
-    coreUpper.push({ x, y: coreCenter - coreHalf });
-    coreLower.push({ x, y: coreCenter + coreHalf });
-  }
-
+  const terminalHeight = clamp(span * 0.24, 11, 30);
+  const terminalWidth = Math.min(span * 0.3, terminalHeight * 1.08);
+  const shoulderX = terminalX - sign * terminalWidth * 0.78;
+  const middleX = tailX + (shoulderX - tailX) * 0.52;
+  const yAt = (x: number) => {
+    const progress = Math.abs(x - tailX) / span;
+    return tailY + (terminalY - tailY) * progress;
+  };
+  const base = [
+    { x: tailX, y: tailY - terminalHeight * 0.1 },
+    { x: middleX, y: yAt(middleX) - terminalHeight * 0.27 },
+    { x: shoulderX, y: yAt(shoulderX) - terminalHeight * 0.42 },
+    { x: shoulderX, y: yAt(shoulderX) + terminalHeight * 0.42 },
+    { x: middleX, y: yAt(middleX) + terminalHeight * 0.27 },
+    { x: tailX, y: tailY + terminalHeight * 0.1 },
+  ];
+  const coreHalf = Math.min(2.2, terminalHeight * 0.1);
+  const core = [
+    { x: tailX, y: tailY - coreHalf },
+    { x: shoulderX, y: yAt(shoulderX) - coreHalf },
+    { x: shoulderX, y: yAt(shoulderX) + coreHalf },
+    { x: tailX, y: tailY + coreHalf },
+  ];
   const terminal = [
+    { x: terminalX, y: terminalY },
+    { x: terminalX - sign * terminalWidth * 0.32, y: terminalY - terminalHeight * 0.58 },
     { x: terminalX - sign * terminalWidth, y: terminalY - terminalHeight * 0.58 },
-    { x: terminalX - sign * terminalWidth * 0.08, y: terminalY - terminalHeight * 0.38 },
-    { x: terminalX, y: terminalY + terminalHeight * 0.42 },
-    { x: terminalX - sign * terminalWidth * 0.72, y: terminalY + terminalHeight * 0.62 },
-    { x: terminalX - sign * terminalWidth, y: terminalY + terminalHeight * 0.22 },
-    { x: terminalX - sign * terminalWidth * 0.82, y: terminalY - terminalHeight * 0.32 },
+    { x: terminalX - sign * terminalWidth * 0.84, y: terminalY },
+    { x: terminalX - sign * terminalWidth, y: terminalY + terminalHeight * 0.58 },
+    { x: terminalX - sign * terminalWidth * 0.32, y: terminalY + terminalHeight * 0.58 },
   ];
 
   return {
-    base: [...upper, ...lower.reverse()],
-    core: [...coreUpper, ...coreLower.reverse()],
+    base,
+    core,
     terminal,
-    tail: upper[0],
+    tail: { x: tailX, y: tailY },
     terminalCenter: { x: terminalX, y: terminalY },
   };
 }
@@ -358,7 +401,7 @@ function unprojectSurface(
   screenX: number,
   screenY: number,
 ): { depth: number; worldX: number } | undefined {
-  const equation = surfaceEquation(surface);
+  const equation = surfaceEquation(layout, surface);
   const normalizedX = (screenX - layout.centerX) / layout.horizontalScaleNear;
   const normalizedY = screenY - layout.groundProjectionOriginY;
   const numerator = normalizedY

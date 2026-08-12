@@ -1,18 +1,66 @@
 import { useEffect, useRef, useState } from "react";
 import "pixi.js/unsafe-eval";
-import { Application, type FillGradient } from "pixi.js";
+import {
+  Application,
+  BlurFilter,
+  NoiseFilter,
+  type FillGradient,
+} from "pixi.js";
 import { useEditorStore } from "../../store/editorStore";
 import {
   addEditorLayers,
   createEditorLayers,
+  destroyManagedFilters,
   type EditorLayers,
+  type PerspectiveRenderCapabilities,
   type VisualNode,
 } from "./pixiScene";
 import {
+  createCanvasPalette,
   PERSPECTIVE_THEME,
   resolveCanvasPalette,
   type CanvasPalette,
 } from "./perspectiveTheme";
+import { currentPerspectiveVisualTestConfig } from "./visualTestConfig";
+
+export function glowCompositionResolution(width: number, height: number, resolution: number): number {
+  const longestPhysicalEdge = Math.max(1, width, height) * Math.max(1, resolution);
+  return Math.max(0.25, Math.min(0.5, 1_024 / longestPhysicalEdge));
+}
+
+function updateLayerFilterResolution(layers: EditorLayers, width: number, height: number): void {
+  const glowResolution = glowCompositionResolution(width, height, layers.capabilities.resolution);
+  for (const filter of layers.managedFilters) {
+    if (filter instanceof BlurFilter) filter.resolution = glowResolution;
+  }
+}
+
+function installLayerFilters(layers: EditorLayers, width: number, height: number): void {
+  if (!layers.capabilities.highQualityFilters) return;
+  const noise = new NoiseFilter({
+    noise: 0.035,
+    seed: layers.capabilities.visualSeed,
+    resolution: Math.min(1, layers.capabilities.resolution),
+  });
+  const trackGlow = new BlurFilter({
+    strength: 5,
+    quality: 1,
+    kernelSize: 5,
+    padding: 12,
+    resolution: glowCompositionResolution(width, height, layers.capabilities.resolution),
+  });
+  const surfaceGlow = new BlurFilter({
+    strength: 2.5,
+    quality: 1,
+    kernelSize: 5,
+    padding: 8,
+    resolution: glowCompositionResolution(width, height, layers.capabilities.resolution),
+  });
+  layers.atmosphere.filters = [noise];
+  layers.trackGlow.filters = [trackGlow];
+  layers.surfaceHighlight.filters = [surfaceGlow];
+  layers.managedFilters.push(noise, trackGlow, surfaceGlow);
+}
 
 export function usePerspectivePixi() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -20,7 +68,7 @@ export function usePerspectivePixi() {
   const layersRef = useRef<EditorLayers | null>(null);
   const visualsRef = useRef(new Map<string, VisualNode>());
   const gradientsRef = useRef<FillGradient[]>([]);
-  const paletteRef = useRef<CanvasPalette>(PERSPECTIVE_THEME);
+  const paletteRef = useRef<CanvasPalette>(createCanvasPalette(PERSPECTIVE_THEME));
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererKind, setRendererKind] = useState<"webgl" | "canvas">();
   const [rendererError, setRendererError] = useState<string>();
@@ -31,22 +79,32 @@ export function usePerspectivePixi() {
     if (!host) return;
     const palette = resolveCanvasPalette(host);
     paletteRef.current = palette;
-    Object.assign(PERSPECTIVE_THEME, palette);
+    const visualTestConfig = currentPerspectiveVisualTestConfig();
+    const resolution = visualTestConfig?.resolution
+      ?? Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    const preferences = visualTestConfig?.renderer
+      ? [visualTestConfig.renderer]
+      : ["webgl", "canvas"] as const;
     let disposed = false;
     let activeApp: Application | null = null;
+    let activeLayers: EditorLayers | null = null;
     const observer = new ResizeObserver(() => {
+      host.setAttribute("data-scene-ready", "false");
+      host.setAttribute("data-frame-ready", "");
       if (activeApp) {
         const width = Math.max(1, host.clientWidth);
         const height = Math.max(1, host.clientHeight);
         if (activeApp.screen.width !== width || activeApp.screen.height !== height) {
           activeApp.renderer.resize(width, height);
+          if (activeLayers) updateLayerFilterResolution(activeLayers, width, height);
         }
       }
       setSizeVersion((value) => value + 1);
     });
     observer.observe(host);
-    const destroyApp = (app: Application) => {
+    const destroyApp = (app: Application, layers?: EditorLayers | null) => {
       try {
+        if (layers) destroyManagedFilters(layers);
         app.destroy(true, { children: true });
       } catch {
         // A renderer can fail during initialization before it has a complete teardown path.
@@ -54,25 +112,37 @@ export function usePerspectivePixi() {
     };
     const initialize = async () => {
       let lastError: unknown;
-      for (const preference of ["webgl", "canvas"] as const) {
+      for (const preference of preferences) {
         const app = new Application();
+        let attemptLayers: EditorLayers | null = null;
         try {
           await app.init({
             resizeTo: host,
+            autoStart: preference === "canvas",
             preference: [preference],
             antialias: true,
             backgroundColor: palette.background,
-            resolution: window.devicePixelRatio,
+            resolution,
             autoDensity: true,
           });
           if (disposed) {
             destroyApp(app);
             return;
           }
-          const layers = createEditorLayers();
+          const capabilities: PerspectiveRenderCapabilities = {
+            renderer: preference,
+            highQualityFilters: preference === "webgl",
+            resolution,
+            visualSeed: visualTestConfig?.seed ?? 0.417_239,
+            reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          };
+          const layers = createEditorLayers(palette, capabilities);
+          attemptLayers = layers;
+          installLayerFilters(layers, app.screen.width, app.screen.height);
           addEditorLayers(app.stage, layers);
           host.appendChild(app.canvas);
           activeApp = app;
+          activeLayers = layers;
           appRef.current = app;
           layersRef.current = layers;
           setRendererKind(preference);
@@ -81,11 +151,18 @@ export function usePerspectivePixi() {
             useEditorStore.getState().setStatusMessage("WebGL 预览不可用，已切换到 Canvas 渲染器");
           }
           setRendererReady(true);
+          host.setAttribute("data-scene-ready", "false");
+          host.setAttribute("data-frame-ready", "");
+          host.setAttribute("data-render-resolution", String(resolution));
+          host.setAttribute("data-filter-quality", preference === "webgl" ? "webgl" : "canvas");
+          host.setAttribute("data-filter-count", String(layers.managedFilters.length));
+          host.setAttribute("data-managed-texture-count", "0");
+          host.setAttribute("data-managed-render-texture-count", "0");
           setSizeVersion((value) => value + 1);
           return;
         } catch (error) {
           lastError = error;
-          destroyApp(app);
+          destroyApp(app, attemptLayers);
         }
       }
       if (disposed) return;
@@ -103,7 +180,7 @@ export function usePerspectivePixi() {
       gradientsRef.current = [];
       appRef.current = null;
       layersRef.current = null;
-      if (activeApp) destroyApp(activeApp);
+      if (activeApp) destroyApp(activeApp, activeLayers);
     };
   }, []);
 

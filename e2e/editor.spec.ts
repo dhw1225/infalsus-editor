@@ -108,7 +108,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await dialog.getByRole("combobox").selectOption("ultimate");
   await dialog.getByLabel("定数").fill("10+");
   await dialog.getByRole("button", { name: "创建工程" }).click();
-  await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
+  await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");
   await page.locator(".inspector-panel .field-row").filter({ hasText: "基础 BPM" }).locator("input")
@@ -231,12 +231,12 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await dialog.getByRole("combobox").selectOption("minimal");
   await dialog.getByRole("button", { name: "添加难度", exact: true }).click();
   await expect(page.getByText("0 notes", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "MINIMAL" })).toHaveClass(/active/);
+  await expect(page.getByRole("tab", { name: "MINIMAL" })).toHaveClass(/active/);
 
   page.once("dialog", (confirmation) => confirmation.accept());
   await page.getByRole("button", { name: "移除当前" }).click();
-  await expect(page.getByRole("button", { name: "MINIMAL" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
+  await expect(page.getByRole("tab", { name: "MINIMAL" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
   await expect(page.getByText("1 events", { exact: true })).toBeVisible();
 
@@ -250,7 +250,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   expect(portable.manifest).not.toHaveProperty("trackSpeed");
   expect(portable.charts.ultimate).not.toHaveProperty("trackSpeed");
   await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(projectPath!);
-  await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
+  await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");

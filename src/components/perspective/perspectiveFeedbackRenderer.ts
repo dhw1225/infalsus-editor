@@ -1,4 +1,4 @@
-import { FederatedPointerEvent, Graphics, Rectangle } from "pixi.js";
+import { FederatedPointerEvent, type Graphics, Rectangle } from "pixi.js";
 import {
   formatMilliseconds,
   rationalToNumber,
@@ -10,8 +10,9 @@ import {
 } from "../../core";
 import type { MarqueeSelection } from "./perspectiveInteractionTypes";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
-import { addText, inView, line, type EditorLayers } from "./pixiScene";
-import { PERSPECTIVE_THEME as THEME } from "./perspectiveTheme";
+import { acquireGraphics, addText, inView, line, type EditorLayers } from "./pixiScene";
+
+const marqueeColors = new WeakMap<Graphics, number>();
 
 interface FeedbackRenderContext {
   nodePool: PerspectiveNodePool;
@@ -32,6 +33,7 @@ export function renderWidthHandle(
 ): boolean {
   const depth = context.depthFor(options.timeUs);
   if (!inView(depth)) return false;
+  const theme = context.layers.palette;
   const point = skyPoint(context.layout, options.ratio, depth);
   const node = context.nodePool.acquire(
     options.key,
@@ -41,8 +43,8 @@ export function renderWidthHandle(
     "宽度手柄",
   );
   node.body.roundRect(point.x - 2.5, point.y - 8, 5, 16, 2.5)
-    .fill({ color: THEME.selected, alpha: 0.96 })
-    .stroke({ color: THEME.hovered, alpha: 0.95, width: 1.2 });
+    .fill({ color: theme.selected, alpha: 0.96 })
+    .stroke({ color: theme.hovered, alpha: 0.95, width: 1.2 });
   node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
     .fill({ color: 0xffffff, alpha: 0.001 });
   node.interaction.cursor = "ew-resize";
@@ -64,6 +66,7 @@ export function renderDurationHandle(
 ): PerspectivePoint | undefined {
   const depth = context.depthFor(options.segment.endUs);
   if (!inView(depth)) return undefined;
+  const theme = context.layers.palette;
   const endpoint = skyPoint(
     context.layout,
     rationalToNumber(options.segment.end.center),
@@ -78,15 +81,15 @@ export function renderDurationHandle(
     "时长手柄",
   );
   line(node.detail, [endpoint, point])
-    .stroke({ color: THEME.selected, alpha: 0.9, width: 1.5 });
+    .stroke({ color: theme.selected, alpha: 0.9, width: 1.5 });
   node.body.poly([
     point.x, point.y - 7,
     point.x + 7, point.y,
     point.x, point.y + 7,
     point.x - 7, point.y,
   ])
-    .fill({ color: THEME.selected, alpha: 0.98 })
-    .stroke({ color: THEME.skyAreaEdge, alpha: 0.98, width: 1.4 });
+    .fill({ color: theme.selected, alpha: 0.98 })
+    .stroke({ color: theme.skyAreaEdge, alpha: 0.98, width: 1.4 });
   node.interaction.circle(point.x, point.y, 14)
     .fill({ color: 0xffffff, alpha: 0.001 });
   node.interaction.cursor = "ns-resize";
@@ -109,7 +112,7 @@ export function renderTimeRangeMarker(
   const depth = depthFor(timeUs);
   if (!inView(depth)) return;
   const point = groundTimePointAtDepth(depth);
-  const marker = new Graphics();
+  const marker = acquireGraphics(layers.overlay);
   line(marker, [{ x: 0, y: point.y }, { x: width, y: point.y }])
     .stroke({ color, alpha: 0.72, width: 1.2 });
   marker.eventMode = "none";
@@ -122,11 +125,12 @@ export function addJudgementScrubHandles(
   layout: FeedbackRenderContext["layout"],
   onPointerDown: (event: FederatedPointerEvent) => void,
 ): void {
+  const theme = layers.palette;
   for (const judgeY of [layout.groundJudgeY, layout.skyJudgeY]) {
     const handleX = Math.max(6, layout.leftBottom - 30);
-    const hit = new Graphics().roundRect(handleX, judgeY - 8, 24, 16, 4)
-      .fill({ color: 0x8190aa, alpha: 0.2 })
-      .stroke({ color: 0xb8c5db, alpha: 0.5, width: 1 });
+    const hit = acquireGraphics(layers.overlay).roundRect(handleX, judgeY - 8, 24, 16, 4)
+      .fill({ color: theme.laneDim, alpha: 0.24 })
+      .stroke({ color: theme.measure, alpha: 0.54, width: 1 });
     hit.eventMode = "static";
     hit.cursor = "ns-resize";
     hit.hitArea = new Rectangle(handleX - 4, judgeY - 11, 32, 22);
@@ -136,9 +140,9 @@ export function addJudgementScrubHandles(
 }
 
 export function createMarqueeGraphic(layers: EditorLayers): Graphics {
-  const graphic = new Graphics();
+  const graphic = acquireGraphics(layers.overlay);
   graphic.eventMode = "none";
-  layers.overlay.addChild(graphic);
+  marqueeColors.set(graphic, layers.palette.selected);
   return graphic;
 }
 
@@ -149,7 +153,8 @@ export function updateMarqueeGraphic(graphic: Graphics, marquee: MarqueeSelectio
   const top = Math.min(marquee.startY, marquee.currentY);
   const width = Math.abs(marquee.currentX - marquee.startX);
   const height = Math.abs(marquee.currentY - marquee.startY);
+  const color = marqueeColors.get(graphic) ?? 0xffffff;
   graphic.rect(left, top, width, height)
-    .fill({ color: THEME.selected, alpha: 0.08 })
-    .stroke({ color: THEME.selected, alpha: 0.9, width: 1.2 });
+    .fill({ color, alpha: 0.08 })
+    .stroke({ color, alpha: 0.9, width: 1.2 });
 }

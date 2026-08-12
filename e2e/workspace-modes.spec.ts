@@ -1,0 +1,182 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { createPerspectiveLayout, groundLaneCoordinatePoint } from "../src/core";
+import { waitForSceneReady } from "./helpers/scene-ready";
+
+const SNAPSHOT_OPTIONS = { animations: "disabled", maxDiffPixels: 1_000, timeout: 15_000 } as const;
+const SIDE_BANK_ANGLE = 45.272_458_318_272_14;
+
+async function expectFixedSideBank(viewport: Locator) {
+  await expect.poll(async () => Number(await viewport.getAttribute("data-side-bank-angle")))
+    .toBeCloseTo(SIDE_BANK_ANGLE, 7);
+}
+
+async function forceStableCanvas(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (contextId, options) {
+      if (contextId === "webgl" || contextId === "webgl2") return null;
+      return originalGetContext.call(this, contextId, options);
+    };
+  });
+}
+
+async function createProject(page: Page, name: string) {
+  await page.goto("/?visual-test=1&renderer=canvas&visual-resolution=1");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill(name);
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-renderer", "canvas");
+  await expect(viewport).toHaveAttribute("data-filter-count", "0");
+  await expect(viewport).toHaveAttribute("data-surface-mesh-count", "0");
+  await waitForSceneReady(viewport);
+  return viewport;
+}
+
+test("switches between editing and immersive layouts without changing editor state", async ({ page }) => {
+  await forceStableCanvas(page);
+  const viewport = await createProject(page, "Focus Workspace Test");
+  await page.getByLabel("吸附").uncheck();
+  await page.getByText("Tap", { exact: true }).click();
+  const initialBox = await viewport.boundingBox();
+  expect(initialBox).not.toBeNull();
+  const initialScene = await waitForSceneReady(viewport);
+  await expectFixedSideBank(viewport);
+  const layout = createPerspectiveLayout(initialBox!.width, initialBox!.height);
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.34) });
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+  await expect(page.locator(".note-chip.tap")).toHaveText("TAP");
+
+  await page.getByRole("button", { name: "视图" }).click();
+  await page.getByRole("button", { name: "进入沉浸模式" }).click();
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "focus");
+  await expect(page.locator(".workspace-tools-panel")).toBeHidden();
+  await expect(page.locator(".workspace-inspector-panel")).toBeHidden();
+  await expect(page.locator(".topbar-secondary")).toBeHidden();
+  await expect(page.locator(".timeline-surface")).toBeHidden();
+  const focusScene = await waitForSceneReady(viewport, initialScene.version);
+  await expectFixedSideBank(viewport);
+  const focusBox = await viewport.boundingBox();
+  expect(focusBox!.width).toBeGreaterThan(initialBox!.width);
+  expect(focusBox!.height).toBeGreaterThan(initialBox!.height);
+  const focusLayout = createPerspectiveLayout(focusScene.clientWidth, focusScene.clientHeight);
+  await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
+    .toBeCloseTo(focusLayout.farGroundY, 5);
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+  await expect(page).toHaveScreenshot("focus-editor-1440x900.png", SNAPSHOT_OPTIONS);
+
+  await page.keyboard.press("F10");
+  await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "edit");
+  await expect(page.locator(".note-chip.tap")).toHaveText("TAP");
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+});
+
+test("uses blocking, keyboard-dismissible drawers at the minimum window size", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await forceStableCanvas(page);
+  await createProject(page, "Minimum Workspace Test");
+
+  const toolsTrigger = page.getByRole("button", { name: "工具", exact: true });
+  await toolsTrigger.click();
+  const toolsDrawer = page.getByRole("dialog", { name: "制谱工具" });
+  await expect(toolsDrawer).toBeVisible();
+  await expect(toolsDrawer).toBeFocused();
+  await expect(page.locator(".editor-center")).toHaveAttribute("inert", "");
+  await expect(page.locator(".workspace")).toHaveAttribute("data-canvas-interaction", "blocked");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => toolsDrawer.evaluate((drawer) => drawer.contains(document.activeElement)))
+    .toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(() => toolsDrawer.evaluate((drawer) => drawer.contains(document.activeElement)))
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(toolsDrawer).toBeHidden();
+  await expect(toolsTrigger).toBeFocused();
+
+  const inspectorTrigger = page.getByRole("button", { name: "检查器", exact: true });
+  await inspectorTrigger.click();
+  await expect(page.getByRole("dialog", { name: "属性检查器" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(inspectorTrigger).toBeFocused();
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page).toHaveScreenshot("minimum-shell-960x640.png", SNAPSHOT_OPTIONS);
+});
+
+test("implements roving keyboard navigation for difficulty tabs", async ({ page }) => {
+  await forceStableCanvas(page);
+  await createProject(page, "Difficulty Keyboard Test");
+  await page.getByRole("button", { name: "＋ 添加难度" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption("ultimate");
+  await dialog.getByRole("button", { name: "添加难度", exact: true }).click();
+
+  const minimal = page.getByRole("tab", { name: "MINIMAL" });
+  const ultimate = page.getByRole("tab", { name: "ULTIMATE" });
+  await expect(ultimate).toHaveAttribute("aria-selected", "true");
+  await expect(ultimate).toHaveAttribute("tabindex", "0");
+  await ultimate.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(minimal).toBeFocused();
+  await expect(minimal).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel", { name: "MINIMAL" }))
+    .toHaveAttribute("aria-labelledby", "difficulty-tab-minimal");
+  await page.keyboard.press("End");
+  await expect(ultimate).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(minimal).toBeFocused();
+});
+
+test.describe("high-density responsive canvas", () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test("reprojects and keeps hit testing accurate across 1440 to 960 resize", async ({ page }) => {
+    await forceStableCanvas(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "新建工程" }).click();
+    await page.getByRole("dialog").getByLabel("工程名").fill("High DPI Resize Test");
+    await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+    const viewport = page.getByTestId("perspective-editor");
+    await expect(viewport.locator("canvas")).toBeVisible();
+    await expect(viewport).toHaveAttribute("data-render-resolution", "2");
+
+    const initialBox = await viewport.boundingBox();
+    const initialFarY = createPerspectiveLayout(initialBox!.width, initialBox!.height).farGroundY;
+    await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
+      .toBeCloseTo(initialFarY, 5);
+    await expectFixedSideBank(viewport);
+    await page.setViewportSize({ width: 960, height: 640 });
+    await waitForSceneReady(viewport);
+    const compactBox = await viewport.boundingBox();
+    const compactFarY = createPerspectiveLayout(compactBox!.width, compactBox!.height).farGroundY;
+    await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
+      .toBeCloseTo(compactFarY, 5);
+    await expectFixedSideBank(viewport);
+    const canvasMetrics = await viewport.locator("canvas").evaluate((canvas) => ({
+      backingWidth: canvas.width,
+      backingHeight: canvas.height,
+      clientWidth: canvas.clientWidth,
+      clientHeight: canvas.clientHeight,
+      devicePixelRatio: window.devicePixelRatio,
+    }));
+    expect(canvasMetrics.devicePixelRatio).toBe(2);
+    expect(canvasMetrics.backingWidth).toBeGreaterThan(0);
+    expect(canvasMetrics.backingHeight).toBeGreaterThan(0);
+    expect(canvasMetrics.clientWidth).toBeGreaterThan(0);
+    expect(canvasMetrics.clientHeight).toBeGreaterThan(0);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await waitForSceneReady(viewport);
+    const box = await viewport.boundingBox();
+    const restoredFarY = createPerspectiveLayout(box!.width, box!.height).farGroundY;
+    await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
+      .toBeCloseTo(restoredFarY, 5);
+    await expectFixedSideBank(viewport);
+    const layout = createPerspectiveLayout(box!.width, box!.height);
+    await page.getByText("Tap", { exact: true }).click();
+    await viewport.click({ position: groundLaneCoordinatePoint(layout, 3.5, 0.4) });
+    await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+  });
+});

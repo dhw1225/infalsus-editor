@@ -22,7 +22,7 @@ const PERFORMANCE_ENABLED = import.meta.env.DEV
   && typeof window !== "undefined"
   && new URLSearchParams(window.location.search).get("profile") === "1";
 
-function record(id: string, duration: number): void {
+export function recordPerformance(id: string, duration: number): void {
   if (!PERFORMANCE_ENABLED) return;
   const metrics = window.__INFALSUS_PERFORMANCE__ ??= {};
   const metric = metrics[id] ??= {
@@ -38,7 +38,7 @@ function record(id: string, duration: number): void {
 }
 
 const onRender: ProfilerOnRenderCallback = (id, _phase, actualDuration) => {
-  record(id, actualDuration);
+  recordPerformance(id, actualDuration);
 };
 
 export function ProfileBoundary({ id, children }: { id: string; children: ReactNode }) {
@@ -52,6 +52,6 @@ export function measurePerformance<T>(id: string, operation: () => T): T {
   try {
     return operation();
   } finally {
-    record(id, performance.now() - start);
+    recordPerformance(id, performance.now() - start);
   }
 }

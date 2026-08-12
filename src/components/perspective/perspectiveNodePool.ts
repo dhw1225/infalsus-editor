@@ -1,12 +1,15 @@
 import { Container, Graphics } from "pixi.js";
-import type { PerspectivePoint } from "../../core";
-import { flatten, line, type VisualNode } from "./pixiScene";
-import { PERSPECTIVE_THEME as THEME } from "./perspectiveTheme";
+import type { VisualNode } from "./pixiScene";
 
 export class PerspectiveNodePool {
   private readonly visibleKeys = new Set<string>();
 
-  constructor(private readonly nodes: Map<string, VisualNode>) {}
+  constructor(
+    private readonly nodes: Map<string, VisualNode>,
+    private readonly maxRetainedNodes = 768,
+  ) {
+    for (const node of nodes.values()) node.container.visible = false;
+  }
 
   acquire(
     key: string,
@@ -17,8 +20,24 @@ export class PerspectiveNodePool {
   ): VisualNode {
     this.visibleKeys.add(key);
     let node = this.nodes.get(key);
+    if (!node) {
+      const reusableEntry = Array.from(this.nodes.entries()).find(([, candidate]) => (
+        !candidate.container.visible && candidate.kind === kind
+      ));
+      if (reusableEntry) {
+        const [previousKey, reusableNode] = reusableEntry;
+        this.nodes.delete(previousKey);
+        node = reusableNode;
+        node.key = key;
+        node.objectId = objectId;
+        this.nodes.set(key, node);
+      }
+    }
     if (!node || node.kind !== kind) {
-      node?.container.destroy({ children: true });
+      if (node) {
+        node.container.destroy({ children: true });
+        this.nodes.delete(key);
+      }
       const container = new Container();
       const glow = new Graphics();
       const body = new Graphics();
@@ -31,6 +50,9 @@ export class PerspectiveNodePool {
       node = { key, objectId, kind, container, glow, body, detail, interaction, edit };
       this.nodes.set(key, node);
     }
+    node.key = key;
+    node.objectId = objectId;
+    node.container.visible = true;
     if (node.container.parent !== parent) parent.addChild(node.container);
     node.glow.clear();
     node.body.clear();
@@ -43,28 +65,16 @@ export class PerspectiveNodePool {
     return node;
   }
 
-  decorateSelection(
-    node: VisualNode,
-    points: PerspectivePoint[],
-    selected: ReadonlySet<string>,
-    hoveredId?: string,
-    closed = true,
-  ): void {
-    if (hoveredId !== node.objectId && !selected.has(node.objectId)) return;
-    if (closed) node.edit.poly(flatten(points));
-    else line(node.edit, points);
-    node.edit.stroke({
-      color: selected.has(node.objectId) ? THEME.selected : THEME.hovered,
-      alpha: selected.has(node.objectId) ? 0.98 : 0.78,
-      width: selected.has(node.objectId) ? 2.2 : 1.4,
-    });
-  }
-
   releaseInvisible(): void {
     for (const [key, node] of this.nodes) {
-      if (this.visibleKeys.has(key)) continue;
+      node.container.visible = this.visibleKeys.has(key);
+    }
+    if (this.nodes.size <= this.maxRetainedNodes) return;
+    for (const [key, node] of this.nodes) {
+      if (node.container.visible) continue;
       node.container.destroy({ children: true });
       this.nodes.delete(key);
+      if (this.nodes.size <= this.maxRetainedNodes) break;
     }
   }
 }

@@ -7,6 +7,7 @@ import {
   GAMEPLAY_TRACK_GEOMETRY,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
+  groundLaneCoordinateWorldPoint,
   groundLaneTimePoint,
   groundPositionAtScreen,
   groundSpanPoints,
@@ -170,6 +171,70 @@ describe("双层透视几何", () => {
     expect(span).toHaveLength(3);
     expect(span[0].y).toBeLessThan(span[1].y);
     expect(span[1].y).toBeCloseTo(span[2].y, 8);
+  });
+
+  it("derives mirrored side lanes from one fixed world-space bank angle", () => {
+    const geometry = GAMEPLAY_TRACK_GEOMETRY;
+    const leftInner = groundLaneCoordinateWorldPoint(1);
+    const leftOuter = groundLaneCoordinateWorldPoint(0);
+    const rightInner = groundLaneCoordinateWorldPoint(5);
+    const rightOuter = groundLaneCoordinateWorldPoint(6);
+    const bankAngle = Math.atan2(
+      leftOuter.height - leftInner.height,
+      Math.abs(leftOuter.x - leftInner.x),
+    ) * 180 / Math.PI;
+
+    expect(bankAngle).toBeCloseTo(geometry.sideBankAngleDegrees, 10);
+    expect(geometry.sideOuterHeight).toBeCloseTo(0.3275, 10);
+    expect(leftOuter.height).toBeCloseTo(geometry.sideOuterHeight, 12);
+    expect(rightOuter.height).toBeCloseTo(geometry.sideOuterHeight, 12);
+    expect(leftInner).toEqual({ x: -geometry.groundHalfWidth, height: 0 });
+    expect(rightInner).toEqual({ x: geometry.groundHalfWidth, height: 0 });
+
+    for (const coordinate of [0, 0.2, 0.5, 0.8, 1]) {
+      const left = groundLaneCoordinateWorldPoint(coordinate);
+      const right = groundLaneCoordinateWorldPoint(6 - coordinate);
+      expect(left.x).toBeCloseTo(-right.x, 12);
+      expect(left.height).toBeCloseTo(right.height, 12);
+    }
+  });
+
+  it("keeps the visible side-bank angle fixed across workspace sizes and depths", () => {
+    for (const [width, height] of [
+      [1_600, 900],
+      [1_440, 807],
+      [1_066, 628],
+      [960, 468],
+    ] as const) {
+      const layout = createPerspectiveLayout(width, height);
+      for (const depth of [0, 0.37, 0.82]) {
+        const outer = groundBoundaryPoint(layout, 0, depth);
+        const inner = groundBoundaryPoint(layout, 1, depth);
+        const angle = Math.atan2(
+          Math.abs(outer.y - inner.y),
+          Math.abs(outer.x - inner.x),
+        ) * 180 / Math.PI;
+        expect(angle).toBeCloseTo(GAMEPLAY_TRACK_GEOMETRY.sideBankAngleDegrees, 8);
+      }
+    }
+  });
+
+  it("round-trips the same banked cross section across calibrated resize layouts", () => {
+    for (const [width, height] of [[1_600, 900], [960, 640]] as const) {
+      const layout = createPerspectiveLayout(width, height);
+      const depth = 0.37;
+      for (const coordinate of [0.18, 0.53, 0.82, 5.18, 5.47, 5.82]) {
+        const point = groundLaneCoordinatePoint(layout, coordinate, depth);
+        const mirrored = groundLaneCoordinatePoint(layout, 6 - coordinate, depth);
+        const position = groundPositionAtScreen(layout, point.x, point.y);
+
+        expect(point.x + mirrored.x).toBeCloseTo(layout.centerX * 2, 8);
+        expect(point.y).toBeCloseTo(mirrored.y, 8);
+        expect(position?.depth).toBeCloseTo(depth, 8);
+        expect(position?.laneCoordinate).toBeCloseTo(coordinate, 8);
+        expect(position?.surface).toBe(coordinate < 1 ? "left-side" : "right-side");
+      }
+    }
   });
 
   it("keeps mirrored Flick sweeps inside their chart span with angled terminals", () => {

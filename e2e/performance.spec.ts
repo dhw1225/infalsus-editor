@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { waitForSceneReady } from "./helpers/scene-ready";
 
 interface PerformanceMetric {
   count: number;
@@ -9,7 +10,18 @@ interface PerformanceMetric {
 
 type PerformanceSnapshot = Record<string, PerformanceMetric>;
 
-function silentWav(durationSeconds = 10, sampleRate = 8_000): Buffer {
+const STRESS_NOTE_COUNT = 10_000;
+const VISIBLE_INDEX_NOTE_BUDGET = 512;
+const SCENE_NODE_BUDGET = 768;
+const PERFORMANCE_SAMPLE_COUNT = 120;
+
+test.use({
+  launchOptions: {
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  },
+});
+
+function silentWav(durationSeconds = 20, sampleRate = 8_000): Buffer {
   const sampleCount = Math.round(durationSeconds * sampleRate);
   const dataSize = sampleCount * 2;
   const buffer = Buffer.alloc(44 + dataSize);
@@ -28,16 +40,42 @@ function silentWav(durationSeconds = 10, sampleRate = 8_000): Buffer {
   return buffer;
 }
 
-function denseNativeChart(): string {
+function denseNativeChart(noteCount = STRESS_NOTE_COUNT): string {
   return [
     "chart(235,4)",
-    ...Array.from({ length: 549 }, (_, index) => (
-      `tap(${2_047 + index * 100},1,${index % 6})`
+    ...Array.from({ length: noteCount }, (_, index) => (
+      `tap(${2_047 + index * 10},1,${index % 6})`
     )),
     ...Array.from({ length: 11 }, (_, index) => (
       `bpm(${4_090 + index * 1_000},${235 + index},4)`
     )),
   ].join("\n");
+}
+
+async function importDenseChart(page: Page, noteCount: number, name: string) {
+  await page.getByRole("button", { name: "导入原生谱面" }).click();
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: `${name}.spc`,
+    mimeType: "text/plain",
+    buffer: Buffer.from(denseNativeChart(noteCount), "utf8"),
+  });
+  await page.getByRole("dialog").getByRole("button", { name: "导入并创建工程" }).click();
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`${noteCount} notes`, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await waitForSceneReady(viewport);
+  return viewport;
+}
+
+async function sceneResourceSnapshot(page: Page) {
+  const viewport = page.getByTestId("perspective-editor");
+  return viewport.evaluate((element) => ({
+    filters: Number(element.getAttribute("data-filter-count")),
+    meshes: Number(element.getAttribute("data-surface-mesh-count")),
+    nodes: Number(element.getAttribute("data-scene-node-count")),
+    renderTextures: Number(element.getAttribute("data-managed-render-texture-count")),
+    textures: Number(element.getAttribute("data-managed-texture-count")),
+  }));
 }
 
 async function resetPerformanceMetrics(page: Page): Promise<void> {
@@ -57,22 +95,18 @@ async function performanceMetrics(page: Page): Promise<PerformanceSnapshot> {
 function percentile(values: readonly number[], ratio: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((left, right) => left - right);
-  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * ratio))];
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * ratio) - 1))];
 }
 
-test("isolates playback renders and keeps continuous-follow Canvas work in budget", async ({ page }) => {
-  test.setTimeout(60_000);
+function ratioAbove(values: readonly number[], threshold: number): number {
+  if (values.length === 0) return 0;
+  return values.filter((value) => value > threshold).length / values.length;
+}
+
+test("isolates playback renders and keeps a windowed 10k scene in budget", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto("/?profile=1");
-  await page.getByRole("button", { name: "导入原生谱面" }).click();
-  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
-    name: "Performance Probe.spc",
-    mimeType: "text/plain",
-    buffer: Buffer.from(denseNativeChart(), "utf8"),
-  });
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
-  await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
-  await expect(page.getByText("549 notes", { exact: true })).toBeVisible();
+  await importDenseChart(page, STRESS_NOTE_COUNT, "Performance Probe");
   await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
     name: "performance.wav",
     mimeType: "audio/wav",
@@ -107,28 +141,113 @@ test("isolates playback renders and keeps continuous-follow Canvas work in budge
   const followStartUs = Math.round(viewStartUs + (viewEndUs - viewStartUs) * 0.82);
   await clock.fill((followStartUs / 1_000_000).toFixed(3));
   await page.locator(".play-button").click();
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(250);
   await resetPerformanceMetrics(page);
-  await page.waitForTimeout(500);
+  const sampleStartedAt = Date.now();
+  await expect.poll(async () => (
+    (await performanceMetrics(page))["perspective-scene"]?.count ?? 0
+  // Keep the statistical sample size fixed. SwiftShader's presentation rate
+  // can drop after a long 1440x900 suite even when measured scene work stays
+  // inside budget, so the collection window is not itself a frame-rate gate.
+  ), { timeout: 12_000 }).toBeGreaterThanOrEqual(PERFORMANCE_SAMPLE_COUNT);
+  const sampleDurationSeconds = Math.max(0.001, (Date.now() - sampleStartedAt) / 1_000);
   const continuousFollow = await performanceMetrics(page);
 
   const canvas = continuousFollow["timeline-canvas"];
+  const scene = continuousFollow["perspective-scene"];
+  const render = continuousFollow["perspective-render"];
   const canvasP95 = percentile(canvas?.durations ?? [], 0.95);
-  const canvasMillisecondsPerSecond = (canvas?.totalDuration ?? 0) / 0.5;
+  const sceneP95 = percentile(scene?.durations ?? [], 0.95);
+  const sceneAbove20Ratio = ratioAbove(scene?.durations ?? [], 20);
+  const canvasMillisecondsPerSecond = (canvas?.totalDuration ?? 0) / sampleDurationSeconds;
+  const viewport = page.getByTestId("perspective-editor");
+  const visibleIndexNotes = Number(await viewport.getAttribute("data-visible-index-notes"));
+  const sceneNodeCountAttribute = await viewport.getAttribute("data-scene-node-count");
+  expect(sceneNodeCountAttribute).not.toBeNull();
+  const sceneNodeCount = Number(sceneNodeCountAttribute);
   await test.info().attach("performance-metrics", {
     body: Buffer.from(JSON.stringify({
       ordinaryPlayback,
       continuousFollow,
       canvasP95,
       canvasMillisecondsPerSecond,
+      sampleDurationSeconds,
+      sceneP95,
+      sceneAbove20Ratio,
+      visibleIndexNotes,
+      sceneNodeCount,
+      renderP95: percentile(render?.durations ?? [], 0.95),
     }, null, 2)),
     contentType: "application/json",
   });
   expect(canvas?.count ?? 0).toBeGreaterThan(5);
   expect(canvasP95).toBeLessThan(8);
   expect(canvasMillisecondsPerSecond).toBeLessThan(250);
+  expect(scene?.count ?? 0).toBeGreaterThanOrEqual(PERFORMANCE_SAMPLE_COUNT);
+  expect(sceneP95).toBeLessThan(8);
+  expect(sceneAbove20Ratio).toBeLessThan(0.01);
+  expect(scene?.maxDuration ?? Number.POSITIVE_INFINITY).toBeLessThan(50);
+  expect(render?.count ?? 0).toBeGreaterThanOrEqual(PERFORMANCE_SAMPLE_COUNT);
+  expect(render?.maxDuration ?? Number.POSITIVE_INFINITY).toBeLessThan(50);
+  expect(visibleIndexNotes).toBeGreaterThan(0);
+  expect(visibleIndexNotes).toBeLessThanOrEqual(VISIBLE_INDEX_NOTE_BUDGET);
+  expect(Number.isFinite(sceneNodeCount)).toBe(true);
+  expect(sceneNodeCount).toBeGreaterThan(0);
+  expect(sceneNodeCount).toBeLessThanOrEqual(SCENE_NODE_BUDGET);
   expect(continuousFollow.inspector?.count ?? 0).toBe(0);
   expect(continuousFollow["toolbar-static"]?.count ?? 0).toBe(0);
   expect(continuousFollow["project-operations"]?.count ?? 0).toBe(0);
   await page.locator(".play-button").click();
+});
+
+test("bounds scene resources across 1k and 30k charts, seeks, resize, and project switch", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/?profile=1");
+  let viewport = await importDenseChart(page, 1_000, "One Thousand Probe");
+  const oneThousandClock = page.locator(".time-field input");
+  await oneThousandClock.fill("5.000");
+  await oneThousandClock.press("Enter");
+  await waitForSceneReady(viewport);
+  const oneThousand = await sceneResourceSnapshot(page);
+  expect(oneThousand.nodes).toBeGreaterThan(0);
+  expect(oneThousand.nodes).toBeLessThanOrEqual(SCENE_NODE_BUDGET);
+
+  await page.evaluate(() => localStorage.clear());
+  await page.goto("/?profile=1");
+  viewport = await importDenseChart(page, 30_000, "Thirty Thousand Probe");
+  const samples = [await sceneResourceSnapshot(page)];
+  const clock = page.locator(".time-field input");
+  for (const seconds of [0.5, 12.5, 48.25, 96.75, 4.0, 150.0]) {
+    await clock.fill(seconds.toFixed(3));
+    await clock.press("Enter");
+    await waitForSceneReady(viewport);
+    samples.push(await sceneResourceSnapshot(page));
+  }
+  await page.setViewportSize({ width: 960, height: 640 });
+  await waitForSceneReady(viewport);
+  samples.push(await sceneResourceSnapshot(page));
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await waitForSceneReady(viewport);
+  samples.push(await sceneResourceSnapshot(page));
+
+  for (const sample of samples) {
+    expect(sample.filters).toBe(samples[0].filters);
+    expect(sample.meshes).toBe(samples[0].meshes);
+    expect(sample.renderTextures).toBe(0);
+    expect(sample.textures).toBe(0);
+    expect(sample.nodes).toBeLessThanOrEqual(SCENE_NODE_BUDGET);
+  }
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "新建", exact: true }).click();
+  const projectDialog = page.getByRole("dialog");
+  await projectDialog.getByLabel("工程名").fill("Resource Switch Probe");
+  await projectDialog.getByRole("button", { name: "创建工程" }).click();
+  viewport = page.getByTestId("perspective-editor");
+  await waitForSceneReady(viewport);
+  const switched = await sceneResourceSnapshot(page);
+  await expect(viewport).toHaveAttribute("data-visible-note-heads", "0");
+  expect(switched.nodes).toBeLessThanOrEqual(SCENE_NODE_BUDGET);
+  expect(switched.filters).toBe(samples[0].filters);
+  expect(switched.meshes).toBe(samples[0].meshes);
 });

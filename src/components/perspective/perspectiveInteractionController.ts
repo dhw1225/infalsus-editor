@@ -60,6 +60,9 @@ export class PerspectiveInteractionController {
   };
 
   bindStage(app: Application, marqueeGraphic: Graphics): void {
+    for (const event of ["pointermove", "pointerup", "pointerupoutside", "pointercancel", "pointerdown"] as const) {
+      app.stage.removeAllListeners(event);
+    }
     const {
       chart,
       currentTimeUs,

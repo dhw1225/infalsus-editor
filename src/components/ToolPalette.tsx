@@ -20,12 +20,14 @@ export function ToolPalette() {
   const tool = useEditorStore((state) => state.tool);
   const setTool = useEditorStore((state) => state.setTool);
   return (
-    <aside className="tool-palette" aria-label="制谱工具">
+    <aside className="tool-palette" aria-label="制谱工具" role="toolbar" aria-orientation="vertical">
       <div className="panel-kicker">TOOLS</div>
       {TOOLS.map((item) => (
         <button
           className={`tool-button ${tool === item.tool ? "active" : ""}`}
           key={item.tool}
+          aria-label={`${zhCN.tools[item.tool]}（${item.shortcut}）`}
+          aria-pressed={tool === item.tool}
           onClick={() => setTool(item.tool)}
           title={`${zhCN.tools[item.tool]} (${item.shortcut})`}
           type="button"

@@ -20,7 +20,7 @@ import { AboutDialog } from "./components/AboutDialog";
 import { PerspectiveEditor } from "./components/PerspectiveEditor";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
 import { TimelineScrubber } from "./components/TimelineScrubber";
-import { Toolbar } from "./components/Toolbar";
+import { Toolbar, type WorkspaceMode } from "./components/Toolbar";
 import { ToolPalette } from "./components/ToolPalette";
 import {
   createDesktopProject,
@@ -86,7 +86,7 @@ function BeatStatus({ timing }: { timing: TimingMap }) {
 
 function StatusMessage() {
   const statusMessage = useEditorStore((state) => state.statusMessage);
-  return <span>{statusMessage}</span>;
+  return <span className="status-message" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</span>;
 }
 
 export default function App() {
@@ -135,7 +135,14 @@ export default function App() {
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const [appDataReady, setAppDataReady] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("edit");
+  const [workspaceModeAnnouncement, setWorkspaceModeAnnouncement] = useState("");
+  const [activeWorkspaceDrawer, setActiveWorkspaceDrawer] = useState<"tools" | "inspector">();
   const appDataInitializationRef = useRef(0);
+  const toolsDrawerRef = useRef<HTMLDivElement>(null);
+  const inspectorDrawerRef = useRef<HTMLDivElement>(null);
+  const toolsDrawerTriggerRef = useRef<HTMLButtonElement>(null);
+  const inspectorDrawerTriggerRef = useRef<HTMLButtonElement>(null);
   const audioRef = useRef(audio);
   const jacketRef = useRef(jacket);
   const assetLoadGenerationRef = useRef<Record<ProjectAssetKind, number>>({ audio: 0, jacket: 0 });
@@ -178,6 +185,9 @@ export default function App() {
     setPlaybackPositionUs(0);
     updateAudio(emptyAudioState());
     updateJacket({});
+    setWorkspaceMode("edit");
+    setWorkspaceModeAnnouncement("");
+    setActiveWorkspaceDrawer(undefined);
     return epoch;
   }, [updateAudio, updateJacket]);
 
@@ -707,12 +717,89 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [appDataReady, store.hitSoundVolume, store.metronomeVolume]);
 
+  const toggleWorkspaceMode = useCallback(() => {
+    const nextMode: WorkspaceMode = workspaceMode === "edit" ? "focus" : "edit";
+    setActiveWorkspaceDrawer(undefined);
+    setWorkspaceMode(nextMode);
+    setWorkspaceModeAnnouncement(nextMode === "focus" ? "已进入沉浸模式" : "已返回编辑模式");
+  }, [workspaceMode]);
+
+  const closeWorkspaceDrawer = useCallback((restoreFocus = true) => {
+    const closingDrawer = activeWorkspaceDrawer;
+    setActiveWorkspaceDrawer(undefined);
+    if (!restoreFocus || !closingDrawer) return;
+    window.requestAnimationFrame(() => {
+      const trigger = closingDrawer === "tools"
+        ? toolsDrawerTriggerRef.current
+        : inspectorDrawerTriggerRef.current;
+      trigger?.focus({ preventScroll: true });
+    });
+  }, [activeWorkspaceDrawer]);
+
+  const toggleWorkspaceDrawer = useCallback((drawer: "tools" | "inspector") => {
+    setActiveWorkspaceDrawer((current) => current === drawer ? undefined : drawer);
+  }, []);
+
+  useEffect(() => {
+    if (!activeWorkspaceDrawer) return;
+    const focusTimer = window.setTimeout(() => {
+      const drawer = activeWorkspaceDrawer === "tools" ? toolsDrawerRef.current : inspectorDrawerRef.current;
+      drawer?.focus({ preventScroll: true });
+    }, 220);
+    return () => window.clearTimeout(focusTimer);
+  }, [activeWorkspaceDrawer]);
+
+  useEffect(() => {
+    if (!activeWorkspaceDrawer) return;
+    const drawer = activeWorkspaceDrawer === "tools"
+      ? toolsDrawerRef.current
+      : inspectorDrawerRef.current;
+    if (!drawer) return;
+    const onDrawerKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(drawer.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
+      if (focusable.length === 0) {
+        event.preventDefault();
+        drawer.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === drawer)) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    };
+    drawer.addEventListener("keydown", onDrawerKeyDown);
+    return () => drawer.removeEventListener("keydown", onDrawerKeyDown);
+  }, [activeWorkspaceDrawer]);
+
+  useEffect(() => {
+    const narrowWorkspace = window.matchMedia("(max-width: 980px)");
+    const clearDesktopDrawer = (event: MediaQueryListEvent) => {
+      if (!event.matches) setActiveWorkspaceDrawer(undefined);
+    };
+    narrowWorkspace.addEventListener("change", clearDesktopDrawer);
+    return () => narrowWorkspace.removeEventListener("change", clearDesktopDrawer);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const editingText = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT";
       const key = event.key.toLowerCase();
-      if (!editingText && event.ctrlKey && key === "c") {
+      if (event.key === "Escape" && activeWorkspaceDrawer) {
+        event.preventDefault();
+        closeWorkspaceDrawer();
+      } else if (event.key === "F10" && store.bundle) {
+        event.preventDefault();
+        toggleWorkspaceMode();
+      } else if (!editingText && event.ctrlKey && key === "c") {
         event.preventDefault();
         store.copySelected();
       } else if (!editingText && event.ctrlKey && key === "x") {
@@ -747,7 +834,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [doSave, store, togglePlayback]);
+  }, [activeWorkspaceDrawer, closeWorkspaceDrawer, doSave, store, togglePlayback, toggleWorkspaceMode]);
 
   const requestNewProject = useCallback(() => {
     if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
@@ -863,7 +950,10 @@ export default function App() {
 
   return (
     <>
-      <div className="app-shell">
+      <div
+        className={`app-shell workspace-mode-${workspaceMode}`}
+        data-workspace-mode={workspaceMode}
+      >
         <Toolbar
           audioName={audio.name}
           jacketName={jacket.name}
@@ -882,10 +972,34 @@ export default function App() {
           onTogglePlayback={togglePlayback}
           onSeek={seekTo}
           onAbout={() => setAboutOpen(true)}
+          workspaceMode={workspaceMode}
+          onToggleWorkspaceMode={toggleWorkspaceMode}
         />
-        <main className="workspace">
-          <ToolPalette />
-          <section className={`editor-center with-timeline ${store.timelineCollapsed ? "timeline-collapsed" : "timeline-expanded"} ${store.timingToolsExpanded ? "timing-open" : "timing-closed"}`}>
+        <main
+          className={`workspace ${activeWorkspaceDrawer ? `drawer-${activeWorkspaceDrawer}-open` : ""}`}
+          aria-label="制谱工作区"
+          data-canvas-interaction={activeWorkspaceDrawer ? "blocked" : "active"}
+          data-timeline-collapsed={store.timelineCollapsed}
+          data-timing-tools-expanded={store.timingToolsExpanded}
+        >
+          <div
+            ref={toolsDrawerRef}
+            id="workspace-tools-panel"
+            className="workspace-panel workspace-tools-panel"
+            role={activeWorkspaceDrawer === "tools" ? "dialog" : "region"}
+            aria-modal={activeWorkspaceDrawer === "tools" ? true : undefined}
+            aria-label="制谱工具"
+            tabIndex={-1}
+          >
+            <ToolPalette />
+          </div>
+          <section
+            id="chart-editor-panel"
+            role="tabpanel"
+            aria-labelledby={`difficulty-tab-${store.activeDifficulty}`}
+            className={`editor-center with-timeline ${store.timelineCollapsed ? "timeline-collapsed" : "timeline-expanded"} ${store.timingToolsExpanded ? "timing-open" : "timing-closed"}`}
+            inert={activeWorkspaceDrawer ? true : undefined}
+          >
             <TimelineScrubber
               chart={chart}
               waveform={audio.waveform}
@@ -908,10 +1022,53 @@ export default function App() {
               <span>{chart.events.length} events</span>
             </footer>
           </section>
-          <ProfileBoundary id="inspector">
-            <Inspector />
-          </ProfileBoundary>
+          <div
+            ref={inspectorDrawerRef}
+            id="workspace-inspector-panel"
+            className="workspace-panel workspace-inspector-panel"
+            role={activeWorkspaceDrawer === "inspector" ? "dialog" : "region"}
+            aria-modal={activeWorkspaceDrawer === "inspector" ? true : undefined}
+            aria-label="属性检查器"
+            tabIndex={-1}
+          >
+            <ProfileBoundary id="inspector">
+              <Inspector />
+            </ProfileBoundary>
+          </div>
+          <div className="workspace-drawer-controls" aria-label="工作区面板">
+            <button
+              ref={toolsDrawerTriggerRef}
+              className="workspace-drawer-trigger tools-trigger"
+              type="button"
+              aria-controls="workspace-tools-panel"
+              aria-expanded={activeWorkspaceDrawer === "tools"}
+              onClick={() => toggleWorkspaceDrawer("tools")}
+            >
+              工具
+            </button>
+            <button
+              ref={inspectorDrawerTriggerRef}
+              className="workspace-drawer-trigger inspector-trigger"
+              type="button"
+              aria-controls="workspace-inspector-panel"
+              aria-expanded={activeWorkspaceDrawer === "inspector"}
+              onClick={() => toggleWorkspaceDrawer("inspector")}
+            >
+              检查器
+            </button>
+          </div>
+          {activeWorkspaceDrawer && (
+            <button
+              className="workspace-drawer-backdrop"
+              type="button"
+              aria-label="关闭工作区面板"
+              onClick={() => closeWorkspaceDrawer()}
+            />
+          )}
         </main>
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {workspaceModeAnnouncement}
+        </span>
       </div>
       {difficultyDialog && (
         <DifficultyDialog

@@ -42,7 +42,7 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
   await dialog.getByLabel("定数").fill("10+");
   await dialog.getByRole("button", { name: "导入并创建工程" }).click();
 
-  await expect(page.getByRole("button", { name: "ULTIMATE" })).toHaveClass(/active/);
+  await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.locator(".project-title")).toContainText("Synthetic Song");
   await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
   await expect(page.getByText("2 events", { exact: true })).toBeVisible();

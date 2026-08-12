@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createPerspectiveLayout, groundLaneCoordinatePoint, skyPoint } from "../src/core";
+import { waitForSceneReady } from "./helpers/scene-ready";
 
-const SNAPSHOT_OPTIONS = { animations: "disabled", maxDiffPixels: 1_000 } as const;
+const SNAPSHOT_OPTIONS = { animations: "disabled", maxDiffPixels: 1_000, timeout: 15_000 } as const;
 
 async function forceStableCanvas(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -28,6 +29,7 @@ test("captures the professional shell and game canvas states", async ({ page }) 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
   await expect(viewport).toHaveAttribute("data-renderer", "canvas");
+  await waitForSceneReady(viewport);
   await expect(page).toHaveScreenshot("empty-editor-1440x900.png", SNAPSHOT_OPTIONS);
 
   await page.getByRole("button", { name: "关于" }).click();
@@ -51,11 +53,13 @@ test("captures the professional shell and game canvas states", async ({ page }) 
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 0.72, 0.58) });
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "3");
+  await waitForSceneReady(viewport);
   await expect(page).toHaveScreenshot("complete-editor-1440x900.png", SNAPSHOT_OPTIONS);
 
   await page.getByText("SkyArea", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 0.5, 0.42) });
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "1");
+  await waitForSceneReady(viewport);
   await expect(page).toHaveScreenshot("selected-skyarea-1440x900.png", SNAPSHOT_OPTIONS);
 
   await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles({
@@ -74,7 +78,9 @@ test("keeps low-frequency controls reachable at 1024 by keyboard", async ({ page
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("Compact Shell Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
-  await expect(page.getByTestId("perspective-editor").locator("canvas")).toBeVisible();
+  const compactViewport = page.getByTestId("perspective-editor");
+  await expect(compactViewport.locator("canvas")).toBeVisible();
+  await waitForSceneReady(compactViewport);
 
   const viewButton = page.getByRole("button", { name: "视图" });
   await viewButton.focus();
