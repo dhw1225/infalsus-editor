@@ -1,4 +1,4 @@
-# Implementation status — 2026-08-12
+# Implementation status — 2026-08-13
 
 ## Delivered
 
@@ -6,7 +6,7 @@
 - named desktop-project creation under a selected parent and manifest-file opening;
 - v2 project manifest plus native UTF-8 chart text at `<difficulty>.spc` beside the manifest;
 - native parser/exporter for chart, bpm, track, lane, tap, hold, flick and skyarea;
-- exact decimal `beats` Rational storage, microsecond time persistence, deterministic SkyArea group IDs, and left/right SkyArea boundary easing;
+- exact decimal `beats` Rational storage, microsecond time persistence, BigInt-backed Rational comparison, coherent integer-grid SKY boundary reconstruction, deterministic SkyArea group IDs, and left/right SkyArea boundary easing;
 - unknown and invalid native rows retained with warnings;
 - welcome-page `.spc/.txt` import that creates a new project after difficulty/level selection;
 - manifest editor extension for offset; legacy lane-visibility mirrors remain compatible while native lane events are written to SPC;
@@ -42,6 +42,7 @@
 - a session-only editing/focus workspace pair with F10 switching, compact focus timeline, 68 px tool rail, 304 px inspector, and blocking narrow-window drawers with focus containment, Escape dismissal and trigger-focus restoration;
 - a keyboard-complete difficulty tablist with roving focus, a synchronized current-time draft that follows external seek unless actively edited, and resize readiness carrying the rendered layout version and exact Canvas dimensions;
 - a transport-owned paused edit cursor: Perspective wheel navigation and judgement-line scrubbing seek through `AudioTransport`, while selection, timing tools, loop changes and resource-import pauses preserve the displayed position instead of restoring a stale transport anchor;
+- exact closed-interval Flick/SkyArea geometry: width handles preserve their fixed edge on one shared coordinate grid, pure-SKY selections use one jointly clamped integer delta, edge placement keeps default widths in bounds, and SkyArea interpolation rebuilds centre/width from quantized boundaries;
 - latest-request-wins transport restarts across rapid seek, playback-rate and loop changes, including the interval while Web Audio resume or hit-sound preparation is still pending;
 - a calibrated perspective composition with a fixed `45.27245831827214°` visible cross-section slope for both outer tracks across supported workspace sizes, responsive depth projection and inverse hit testing, four flat centre lanes, raised finite SKY, and 133/169 px timeline heights without clipping;
 - public-frame median colour calibration, scene-private immutable `CanvasPalette`/material configuration, an original generated abstract atmosphere texture, and no copied game bitmap, mesh, shader, material or container data;
@@ -50,10 +51,10 @@
 
 ## Current verification
 
-- The Inspector/store regression suite covers draft submission semantics, fraction/decimal Rational input, no-op history suppression, full SkyArea/control-event time offsets, active-segment tail preview and suffix translation, horizontal boundary reuse, supported same-type properties, selection persistence, undo/redo, cancel, and atomic conflict rejection.
-- `pnpm test`: 209 deterministic TypeScript tests passed across 31 files, including fixed projected side-bank angle at four workspace sizes/multiple depths, forward/inverse bank geometry, complete CSS-to-Pixi mapping, scene theme isolation, deterministic materials, visibility boundaries, pool disposal, Canvas fallback, synchronized time drafts, decoded-tail seeks and rapid transport-restart races;
+- The Inspector/store regression suite covers draft submission semantics, fraction/decimal Rational input, exact edge validation, legacy SKY drift normalization, no-op history suppression, full SkyArea/control-event time offsets, active-segment tail preview and suffix translation, horizontal boundary reuse, shared width-preserving SKY movement, edge-safe placement, supported same-type properties, selection persistence, undo/redo, cancel, and atomic conflict rejection.
+- `pnpm test`: 217 deterministic TypeScript tests passed across 31 files, including exact Rational arithmetic/validation and coherent SKY edge reconstruction/movement, fixed projected side-bank angle at four workspace sizes/multiple depths, forward/inverse bank geometry, complete CSS-to-Pixi mapping, scene theme isolation, deterministic materials, visibility boundaries, pool disposal, Canvas fallback, synchronized time drafts, decoded-tail seeks and rapid transport-restart races;
 - `pnpm build`: production frontend build passed with the generated atmosphere bitmap fingerprinted as a local asset;
 - `pnpm test:perf`: both SwiftShader performance flows passed. The 10k scene retains 120 measured samples while enforcing Pixi scene-update P95 `<8 ms`, `>20 ms` samples `<1%`, and scene/render maximum `<50 ms`; the 1k/30k seek/resize/project-switch flow keeps nodes, Mesh, filters, textures and RenderTextures bounded;
-- `pnpm test:e2e -- --workers=1`: all 36 Chromium flows passed at a real 1440×900 desktop viewport, with explicit 960×640, 1024×768 and DPR=2 cases. Canvas visual baselines, SwiftShader WebGL material output, focus-mode reprojection, fixed visible side angle, transport-synchronized Perspective wheel/judgement scrubbing and selection, keyboard tabs and modal drawers are included;
+- `pnpm test:e2e -- --workers=1`: all 37 Chromium flows passed at a real 1440×900 desktop viewport, with explicit 960×640, 1024×768 and DPR=2 cases. Canvas visual baselines, SwiftShader WebGL material output, focus-mode reprojection, fixed visible side angle, exact-boundary Flick/SkyArea drag/undo/redo, transport-synchronized Perspective wheel/judgement scrubbing and selection, keyboard tabs and modal drawers are included;
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust tests passed; the linker emitted only its existing Windows import-library informational warning;
 - `pnpm release:check`: passed for version 0.1.0, Windows x64, current-user NSIS.

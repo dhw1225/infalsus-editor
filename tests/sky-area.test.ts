@@ -7,6 +7,7 @@ import {
   skyAreaPointAt,
   initialSkyAreaSafetyState,
   rationalToNumber,
+  skyPointBoundsWithinTrack,
   updateSkyAreaSafety,
   type SkyAreaSegment,
 } from "../src/core";
@@ -34,6 +35,7 @@ describe("SkyArea interpolation and safety", () => {
     const right = 0.35 + 0.6 * Math.SQRT1_2;
     expect(rationalToNumber(point.center)).toBeCloseTo((left + right) / 2, 5);
     expect(rationalToNumber(point.width)).toBeCloseTo(right - left, 5);
+    expect(skyPointBoundsWithinTrack(point)).toBe(true);
   });
 
   it("adds the confirmed 0.02 boundary tolerance", () => {

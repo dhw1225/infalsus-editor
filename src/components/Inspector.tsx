@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  compareRational,
   formatRationalDisplay,
   formatBeatCount,
   formatBeatDuration,
@@ -8,6 +9,7 @@ import {
   parseBeatCount,
   parseRationalInput,
   rationalEquals,
+  rationalFromFloat,
   rationalToNumber,
   selectionHorizontalMode,
   isSkyAreaNote,
@@ -24,6 +26,11 @@ import {
   useEditorStore,
   type SelectionInspectorUpdate,
 } from "../store/editorStore";
+
+function rationalInRange(value: Rational, min?: number, max?: number): boolean {
+  return (min === undefined || compareRational(value, rationalFromFloat(min)) >= 0)
+    && (max === undefined || compareRational(value, rationalFromFloat(max)) <= 0);
+}
 
 function NumberField({
   label,
@@ -143,10 +150,7 @@ function RationalField({
     const raw = draft.trim();
     try {
       const parsed = parseRationalInput(raw);
-      const numeric = rationalToNumber(parsed);
-      if (!Number.isFinite(numeric)
-        || (min !== undefined && numeric < min)
-        || (max !== undefined && numeric > max)) {
+      if (!rationalInRange(parsed, min, max)) {
         throw new Error("Rational value is outside the accepted range");
       }
       if (raw !== canonical && !rationalEquals(parsed, value)) onCommit(parsed);
@@ -665,10 +669,7 @@ function BatchRationalField({
     const raw = draft.trim();
     try {
       const parsed = parseRationalInput(raw);
-      const numeric = rationalToNumber(parsed);
-      if (!Number.isFinite(numeric)
-        || (min !== undefined && numeric < min)
-        || (max !== undefined && numeric > max)) {
+      if (!rationalInRange(parsed, min, max)) {
         throw new Error("Rational value is outside the accepted range");
       }
       if (value === undefined || (raw !== canonical && !rationalEquals(parsed, value))) {

@@ -1,10 +1,32 @@
 import { describe, expect, it } from "vitest";
 import {
+  addRational,
+  compareRational,
   formatRationalDisplay,
   parseRationalInput,
   rational,
   rationalEquals,
+  subtractRational,
 } from "../src/core";
+
+describe("exact Rational comparison", () => {
+  it("compares safe-integer fractions without converting them to floating point", () => {
+    expect(compareRational(
+      rational(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1),
+      rational(1),
+    )).toBe(1);
+    expect(compareRational(rational(-2, -4), rational(1, 2))).toBe(0);
+    expect(compareRational(rational(-1, 3), rational(0))).toBe(-1);
+  });
+
+  it("reduces BigInt arithmetic intermediates before enforcing safe persistence", () => {
+    const maximum = Number.MAX_SAFE_INTEGER;
+    expect(addRational(rational(maximum - 1, maximum), rational(1, maximum)))
+      .toEqual(rational(1));
+    expect(subtractRational(rational(1), rational(1, maximum)))
+      .toEqual(rational(maximum - 1, maximum));
+  });
+});
 
 describe("Rational text input", () => {
   it("parses and reduces fractions, decimals, and integers exactly", () => {

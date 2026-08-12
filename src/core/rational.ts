@@ -1,5 +1,7 @@
 import type { Rational } from "./types";
 
+export const RATIONAL_FLOAT_RESOLUTION = 1_000_000;
+
 function gcd(a: number, b: number): number {
   let x = Math.abs(a);
   let y = Math.abs(b);
@@ -7,6 +9,33 @@ function gcd(a: number, b: number): number {
     [x, y] = [y, x % y];
   }
   return x || 1;
+}
+
+function gcdBigInt(a: bigint, b: bigint): bigint {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    [x, y] = [y, x % y];
+  }
+  return x || 1n;
+}
+
+function rationalFromBigInt(numerator: bigint, denominator: bigint): Rational {
+  if (denominator === 0n) throw new Error("Rational denominator cannot be zero");
+  const sign = denominator < 0n ? -1n : 1n;
+  const divisor = gcdBigInt(numerator, denominator);
+  const normalizedNumerator = (numerator / divisor) * sign;
+  const normalizedDenominator = (denominator / divisor) * sign;
+  const safeMaximum = BigInt(Number.MAX_SAFE_INTEGER);
+  if (normalizedNumerator < -safeMaximum
+    || normalizedNumerator > safeMaximum
+    || normalizedDenominator > safeMaximum) {
+    throw new Error("Rational values must be safe integers");
+  }
+  return {
+    numerator: Number(normalizedNumerator),
+    denominator: Number(normalizedDenominator),
+  };
 }
 
 export function rational(numerator: number, denominator = 1): Rational {
@@ -22,7 +51,7 @@ export function rational(numerator: number, denominator = 1): Rational {
   };
 }
 
-export function rationalFromFloat(value: number, resolution = 1_000_000): Rational {
+export function rationalFromFloat(value: number, resolution = RATIONAL_FLOAT_RESOLUTION): Rational {
   if (!Number.isFinite(value)) throw new Error("Rational source must be finite");
   return rational(Math.round(value * resolution), resolution);
 }
@@ -36,6 +65,14 @@ export function rationalEquals(a: Rational, b: Rational): boolean {
   const normalizedB = rational(b.numerator, b.denominator);
   return normalizedA.numerator === normalizedB.numerator
     && normalizedA.denominator === normalizedB.denominator;
+}
+
+export function compareRational(a: Rational, b: Rational): -1 | 0 | 1 {
+  const normalizedA = rational(a.numerator, a.denominator);
+  const normalizedB = rational(b.numerator, b.denominator);
+  const left = BigInt(normalizedA.numerator) * BigInt(normalizedB.denominator);
+  const right = BigInt(normalizedB.numerator) * BigInt(normalizedA.denominator);
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 export function parseRationalInput(input: string): Rational {
@@ -115,15 +152,15 @@ export function clampRational(value: Rational, min = 0, max = 1): Rational {
 }
 
 export function addRational(a: Rational, b: Rational): Rational {
-  return rational(
-    a.numerator * b.denominator + b.numerator * a.denominator,
-    a.denominator * b.denominator,
+  return rationalFromBigInt(
+    BigInt(a.numerator) * BigInt(b.denominator) + BigInt(b.numerator) * BigInt(a.denominator),
+    BigInt(a.denominator) * BigInt(b.denominator),
   );
 }
 
 export function subtractRational(a: Rational, b: Rational): Rational {
-  return rational(
-    a.numerator * b.denominator - b.numerator * a.denominator,
-    a.denominator * b.denominator,
+  return rationalFromBigInt(
+    BigInt(a.numerator) * BigInt(b.denominator) - BigInt(b.numerator) * BigInt(a.denominator),
+    BigInt(a.denominator) * BigInt(b.denominator),
   );
 }

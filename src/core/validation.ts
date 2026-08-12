@@ -1,4 +1,5 @@
-import { rationalToNumber } from "./rational";
+import { compareRational, rational } from "./rational";
+import { skyPointBoundsWithinTrack } from "./noteEditing";
 import { isSkyAreaNote } from "./types";
 import type {
   ChartV1,
@@ -7,6 +8,9 @@ import type {
   NoteV1,
   ValidationIssue,
 } from "./types";
+
+const ZERO_RATIONAL = rational(0);
+const ONE_RATIONAL = rational(1);
 
 function activeLanesForDifficulty(difficulty: Difficulty): Set<number> {
   switch (difficulty) {
@@ -25,12 +29,11 @@ function validateSkyAreaSegment(segment: SkyAreaSegment, groupId: string): Valid
     issues.push({ severity: "error", code: "sky-area.duration", message: "SkyArea 段的结束时间必须晚于开始时间。", objectId: groupId });
   }
   for (const [label, point] of [["起点", segment.start], ["终点", segment.end]] as const) {
-    const center = rationalToNumber(point.center);
-    const width = rationalToNumber(point.width);
-    if (width <= 0 || width > 1) {
+    if (compareRational(point.width, ZERO_RATIONAL) <= 0
+      || compareRational(point.width, ONE_RATIONAL) > 0) {
       issues.push({ severity: "error", code: "sky-area.width", message: `${label}宽度必须在 0 到 1 之间。`, objectId: groupId });
     }
-    if (center - width / 2 < 0 || center + width / 2 > 1) {
+    if (!skyPointBoundsWithinTrack(point)) {
       issues.push({ severity: "error", code: "sky-area.bounds", message: `${label}边界超出天空轨道。`, objectId: groupId });
     }
   }
@@ -66,9 +69,9 @@ function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
   }
 
   if (note.type === "flick") {
-    const center = rationalToNumber(note.center);
-    const width = rationalToNumber(note.width);
-    if (width <= 0 || center - width / 2 < 0 || center + width / 2 > 1) {
+    if (compareRational(note.width, ZERO_RATIONAL) <= 0
+      || compareRational(note.width, ONE_RATIONAL) > 0
+      || !skyPointBoundsWithinTrack(note)) {
       issues.push({ severity: "error", code: "flick.bounds", message: "Flick 必须完整位于天空轨道内。", objectId: note.id });
     }
     if (note.nativeCode !== undefined && ![4, 16].includes(note.nativeCode)) {

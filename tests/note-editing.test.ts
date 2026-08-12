@@ -1,15 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
+  clampedSkyPointTranslation,
   clampedSkyTranslation,
   clampedGroundTranslation,
   groundNotesOverlap,
   legalGroundLaneStart,
   mirroredNote,
+  quantizedSkyCenter,
   rectangleIntersectsPolygon,
+  rational,
+  rationalEquals,
   rationalFromFloat,
   rationalToNumber,
   resizeSkyPoint,
+  skyPointBoundsWithinTrack,
+  subtractRational,
+  translatedSkyCenter,
 } from "../src/core";
+
+function expectExactEdge(
+  point: { center: { numerator: number; denominator: number }; width: { numerator: number; denominator: number } },
+  edge: "left" | "right",
+  expected: 0 | 1,
+) {
+  const centerNumerator = BigInt(point.center.numerator);
+  const centerDenominator = BigInt(point.center.denominator);
+  const widthNumerator = BigInt(point.width.numerator);
+  const widthDenominator = BigInt(point.width.denominator);
+  const edgeNumerator = 2n * centerNumerator * widthDenominator
+    + (edge === "right" ? 1n : -1n) * widthNumerator * centerDenominator;
+  const edgeDenominator = 2n * centerDenominator * widthDenominator;
+  expect(edgeNumerator).toBe(BigInt(expected) * edgeDenominator);
+}
 
 describe("note editing geometry", () => {
   it("keeps ground notes in legal side and multi-lane ranges", () => {
@@ -39,6 +61,57 @@ describe("note editing geometry", () => {
     const minimum = resizeSkyPoint(point, "right", 0.400_001);
     expect(rationalToNumber(minimum.width)).toBeCloseTo(0.01);
     expect(rationalToNumber(minimum.center) - rationalToNumber(minimum.width) / 2).toBeCloseTo(0.4);
+  });
+
+  it("keeps a clamped boundary exact across the former alternating resize values", () => {
+    const legacyDrift = {
+      center: rational(540_001, 1_000_000),
+      width: rational(919_999, 1_000_000),
+    };
+    for (const requestedLeft of [0.080_000_5, 0.080_001, 0.080_001_4, 0.080_001_5]) {
+      const resized = resizeSkyPoint(legacyDrift, "left", requestedLeft);
+      expect(skyPointBoundsWithinTrack(resized)).toBe(true);
+      expectExactEdge(resized, "right", 1);
+    }
+
+    const leftBoundary = resizeSkyPoint(
+      { center: rational(459_999, 1_000_000), width: rational(919_999, 1_000_000) },
+      "right",
+      0.92,
+    );
+    expect(skyPointBoundsWithinTrack(leftBoundary)).toBe(true);
+    expectExactEdge(leftBoundary, "left", 0);
+  });
+
+  it("clamps shared SKY movement on the integer coordinate grid without changing widths", () => {
+    const points = [
+      { center: rational(1, 2), width: rational(2, 3) },
+      { center: rational(1, 4), width: rational(1, 4) },
+    ];
+    for (const requested of [-1, 1]) {
+      const delta = clampedSkyPointTranslation(points, requested);
+      const moved = points.map((point) => ({
+        center: translatedSkyCenter(point.center, delta),
+        width: point.width,
+      }));
+      expect(Math.sign(delta)).toBe(Math.sign(requested));
+      expect(moved.every(skyPointBoundsWithinTrack)).toBe(true);
+      expect(moved.map((point) => point.width)).toEqual(points.map((point) => point.width));
+      expect(rationalEquals(
+        subtractRational(moved[1].center, moved[0].center),
+        subtractRational(points[1].center, points[0].center),
+      )).toBe(true);
+    }
+  });
+
+  it("clamps newly placed SKY centres so their complete width remains on track", () => {
+    const width = rational(9, 50);
+    const left = { center: quantizedSkyCenter(0, width), width };
+    const right = { center: quantizedSkyCenter(1, width), width };
+    expect(skyPointBoundsWithinTrack(left)).toBe(true);
+    expect(skyPointBoundsWithinTrack(right)).toBe(true);
+    expectExactEdge(left, "left", 0);
+    expectExactEdge(right, "right", 1);
   });
 
   it("treats Hold occupancy as a half-open ground interval", () => {

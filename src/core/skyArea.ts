@@ -1,4 +1,5 @@
-import { rationalFromFloat, rationalToNumber } from "./rational";
+import { rationalToNumber } from "./rational";
+import { skyPointFromBounds } from "./noteEditing";
 import type { Easing, SkyAreaPoint, SkyAreaSegment } from "./types";
 
 export const SKY_AREA_BOUNDARY_TOLERANCE = 0.02;
@@ -66,10 +67,7 @@ export function skyAreaPointAt(segment: SkyAreaSegment, timeUs: number): SkyArea
   const endRight = rationalToNumber(segment.end.center) + rationalToNumber(segment.end.width) / 2;
   const left = startLeft + (endLeft - startLeft) * applyEasing(segment.leftEasing, progress);
   const right = startRight + (endRight - startRight) * applyEasing(segment.rightEasing, progress);
-  return {
-    center: rationalFromFloat((left + right) / 2),
-    width: rationalFromFloat(right - left),
-  };
+  return skyPointFromBounds(left, right);
 }
 
 export function skyAreaBoundsAt(

@@ -2,10 +2,10 @@ import type { Draft } from "immer";
 import {
   DIFFICULTIES,
   clampedGroundTranslation,
-  clampedSkyTranslation,
+  clampedSkyPointTranslation,
   firstGroundOverlap,
   isSkyAreaNote,
-  noteSkyBounds,
+  noteSkyPoints,
   selectionHorizontalMode,
   translatedSkyCenter,
   type ChartV1,
@@ -126,7 +126,7 @@ export function selectionHorizontalDeltas(
       ? clampedGroundTranslation(groundNotes, requestedDelta, laneEvents.map((event) => event.lane))
       : 0,
     skyDelta: horizontalMode === "sky" && skyNotes.length > 0
-      ? clampedSkyTranslation(skyNotes.flatMap(noteSkyBounds), requestedDelta)
+      ? clampedSkyPointTranslation(skyNotes.flatMap(noteSkyPoints), requestedDelta)
       : 0,
   };
 }

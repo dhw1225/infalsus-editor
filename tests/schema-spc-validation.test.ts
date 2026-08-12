@@ -6,6 +6,7 @@ import {
   parseNativeProject,
   parsePortableProject,
   parseProjectBundle,
+  rational,
   serializePortableProject,
   stringifyProjectBundle,
   validateChart,
@@ -338,6 +339,47 @@ describe("portable native project envelope", () => {
 });
 
 describe("chart validation", () => {
+  it("accepts exact SKY boundary contact and rejects a truly out-of-range Rational", () => {
+    const chart = createEmptyProject("forbidden").charts.forbidden!;
+    chart.notes.push(
+      {
+        id: "exact-flick",
+        type: "flick",
+        timeUs: 0,
+        center: rational(27, 50),
+        width: rational(23, 25),
+        direction: "left",
+      },
+      {
+        id: "exact-field",
+        type: "field",
+        segments: [{
+          id: "exact-segment",
+          startUs: 0,
+          endUs: 1_000_000,
+          start: { center: rational(1, 2), width: rational(1) },
+          end: { center: rational(1, 10), width: rational(1, 5) },
+          leftEasing: "linear",
+          rightEasing: "linear",
+        }],
+      },
+      {
+        id: "outside-flick",
+        type: "flick",
+        timeUs: 1_000_000,
+        center: rational(540_001, 1_000_000),
+        width: rational(919_999, 1_000_000),
+        direction: "right",
+      },
+    );
+
+    const issues = validateChart(chart);
+    expect(issues.filter((issue) => issue.objectId === "exact-flick")).toEqual([]);
+    expect(issues.filter((issue) => issue.objectId === "exact-field")).toEqual([]);
+    expect(issues.filter((issue) => issue.objectId === "outside-flick").map((issue) => issue.code))
+      .toContain("flick.bounds");
+  });
+
   it("warns for non-FORBIDDEN spans and rejects invalid side spans", () => {
     const bundle = createEmptyProject();
     const chart = bundle.charts.minimal!;

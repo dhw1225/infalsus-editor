@@ -782,6 +782,78 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
     .toBeGreaterThan(oldWidth);
 });
 
+test("keeps Flick and SkyArea edge-aligned while resizing at SKY boundaries", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("SKY Boundary Precision Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+  await page.getByLabel("吸附").uncheck();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const validationCount = page.locator(".validation-heading .issue-count");
+  const validationList = page.locator(".validation-list");
+  const commitRational = async (label: string, value: string) => {
+    const input = page.getByText(label, { exact: true }).locator("..").locator("input");
+    await input.fill(value);
+    await input.press("Enter");
+    return input;
+  };
+  const dragSkyWidthHandle = async (ratio: number, depth: number, targetRatios: number[]) => {
+    const origin = skyPoint(layout, ratio, depth);
+    await viewport.hover({ position: origin });
+    await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
+      .toBe("ew-resize");
+    await page.mouse.down();
+    for (const targetRatio of targetRatios) {
+      const target = skyPoint(layout, targetRatio, depth);
+      await page.mouse.move(box!.x + target.x, box!.y + target.y);
+      await expect(validationCount).toHaveText("0");
+      await expect(validationList).not.toContainText("超出天空轨道");
+    }
+    await page.mouse.up();
+  };
+
+  await page.getByText("右 Flick", { exact: true }).click();
+  await viewport.click({ position: skyPoint(layout, 0.54, 0.3) });
+  const flickTime = page.getByText("时间 (ms)", { exact: true }).locator("..").locator("input");
+  await commitRational("中心", "27/50");
+  await commitRational("宽度", "23/25");
+  await expect(validationCount).toHaveText("0");
+  const flickDepth = Number(await flickTime.inputValue()) * 1_000
+    / Number(await viewport.getAttribute("data-visible-end-us"));
+  await dragSkyWidthHandle(0.08, flickDepth, [0.0800005, 0.080001, 0.0800014, 0.0800015]);
+  await page.keyboard.press("Control+z");
+  await expect(validationCount).toHaveText("0");
+  await page.keyboard.press("Control+y");
+  await expect(validationCount).toHaveText("0");
+
+  await page.getByText("SkyArea", { exact: true }).click();
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.55) });
+  const skyAreaStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
+  const skyAreaDuration = page.getByText("持续时间 (ms)", { exact: true }).locator("..").locator("input");
+  await commitRational("起点中心", "27/50");
+  await commitRational("起点宽度", "23/25");
+  await expect(validationCount).toHaveText("0");
+  const visibleEndUs = Number(await viewport.getAttribute("data-visible-end-us"));
+  const startDepth = Number(await skyAreaStartTime.inputValue()) * 1_000 / visibleEndUs;
+  await dragSkyWidthHandle(0.08, startDepth, [0.0800005, 0.080001, 0.0800015]);
+
+  await commitRational("终点中心", "23/50");
+  await commitRational("终点宽度", "23/25");
+  await expect(validationCount).toHaveText("0");
+  const endDepth = (Number(await skyAreaStartTime.inputValue()) + Number(await skyAreaDuration.inputValue()))
+    * 1_000 / visibleEndUs;
+  await dragSkyWidthHandle(0.92, endDepth, [0.9199995, 0.919999, 0.9199985]);
+  await page.keyboard.press("Control+z");
+  await expect(validationCount).toHaveText("0");
+  await page.keyboard.press("Control+y");
+  await expect(validationCount).toHaveText("0");
+});
+
 test("marquee-selects, pauses on selection, and copies notes with control events", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();

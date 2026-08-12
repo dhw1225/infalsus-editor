@@ -1,5 +1,6 @@
 import { produceWithPatches, type Draft } from "immer";
 import {
+  compareRational,
   createId,
   createSkyAreaNote,
   firstGroundOverlap,
@@ -7,8 +8,10 @@ import {
   laneVisibleAt,
   mirroredNote,
   objectIdsInTimeRange,
+  quantizedSkyCenter,
+  rational,
+  rationalEquals,
   rationalFromFloat,
-  rationalToNumber,
   projectBundleSchema,
   resizeSkyPoint,
   selectionHorizontalMode,
@@ -252,8 +255,8 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         || selectedNotes.some((note) => note.type !== "flick")
         || (update.width === undefined && update.direction === undefined)) return false;
       if (update.width !== undefined) {
-        const width = rationalToNumber(update.width);
-        if (!Number.isFinite(width) || width < 0.01 || width > 1) return false;
+        if (compareRational(update.width, rational(1, 100)) < 0
+          || compareRational(update.width, rational(1)) > 0) return false;
       }
       if (update.direction !== undefined && update.direction !== "left" && update.direction !== "right") return false;
       const nextNotes = chart.notes.map((note) => {
@@ -268,7 +271,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         const next = nextNotes.find((candidate) => candidate.id === note.id);
         if (!next || !isFlickNote(next) || !isFlickNote(note)) return false;
         const widthChanged = update.width !== undefined
-          && rationalToNumber(next.width) !== rationalToNumber(note.width);
+          && !rationalEquals(next.width, note.width);
         const directionChanged = update.direction !== undefined && next.direction !== note.direction;
         return widthChanged || directionChanged;
       });
@@ -318,16 +321,18 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
           chart.notes.push({ id, type: "hold", timeUs, durationUs: defaultDurationUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 });
           break;
         case "flick-left":
-        case "flick-right":
+        case "flick-right": {
+          const width = rationalFromFloat(0.18);
           chart.notes.push({
             id,
             type: "flick",
             timeUs,
-            center: rationalFromFloat(laneOrPosition),
-            width: rationalFromFloat(0.18),
+            center: quantizedSkyCenter(laneOrPosition, width),
+            width,
             direction: tool === "flick-left" ? "left" : "right",
           });
           break;
+        }
         case "sky-area": {
           const center = Math.min(0.8, Math.max(0.2, laneOrPosition));
           chart.notes.push(createSkyAreaNote(id, timeUs, defaultDurationUs, center));

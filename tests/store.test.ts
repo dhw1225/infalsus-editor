@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createEmptyProject, rationalFromFloat, validateChart } from "../src/core";
+import { createEmptyProject, rational, rationalFromFloat, validateChart } from "../src/core";
 import { useEditorStore } from "../src/store/editorStore";
 import {
   setPlaybackPositionUs,
@@ -652,6 +652,124 @@ describe("command history", () => {
     if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
     expect(skyArea.segments[0].end).toEqual(unchanged);
     expect(skyArea.segments[1].start.center).not.toEqual(skyArea.segments[0].end.center);
+  });
+
+  it("keeps Flick and SkyArea boundary gestures valid and commits each gesture once", () => {
+    useEditorStore.getState().execute("准备 SKY 边界精度回归", (draft) => {
+      draft.charts.minimal!.notes.push(
+        {
+          id: "boundary-flick",
+          type: "flick",
+          timeUs: 0,
+          center: rational(540_001, 1_000_000),
+          width: rational(919_999, 1_000_000),
+          direction: "left",
+        },
+        {
+          id: "boundary-field",
+          type: "field",
+          segments: [{
+            id: "boundary-segment",
+            startUs: 0,
+            endUs: 500_000,
+            start: { center: rational(540_001, 1_000_000), width: rational(919_999, 1_000_000) },
+            end: { center: rational(1, 2), width: rational(2, 3) },
+            leftEasing: "linear",
+            rightEasing: "linear",
+          }],
+        },
+        {
+          id: "fraction-flick",
+          type: "flick",
+          timeUs: 750_000,
+          center: rational(1, 2),
+          width: rational(2, 3),
+          direction: "right",
+        },
+        {
+          id: "fraction-field",
+          type: "field",
+          segments: [{
+            id: "fraction-segment",
+            startUs: 750_000,
+            endUs: 1_250_000,
+            start: { center: rational(1, 4), width: rational(1, 4) },
+            end: { center: rational(1, 3), width: rational(1, 4) },
+            leftEasing: "linear",
+            rightEasing: "linear",
+          }],
+        },
+      );
+    });
+
+    useEditorStore.getState().setSelection(["boundary-flick"]);
+    const flickHistory = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().beginNoteEdit("调整 Flick 宽度")).toBe(true);
+    for (const edge of [0.080_001, 0.080_001_4, 0.080_001_5]) {
+      useEditorStore.getState().previewSkyResize("boundary-flick", "left", edge);
+      const chart = useEditorStore.getState().bundle!.charts.minimal!;
+      expect(validateChart(chart).filter((issue) => issue.objectId === "boundary-flick")).toEqual([]);
+    }
+    useEditorStore.getState().commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(flickHistory + 1);
+
+    useEditorStore.getState().setSelection(["boundary-field"], "boundary-segment");
+    const resizeCases = [
+      { edge: "left" as const, endpoint: "start" as const, requested: 0.080_001 },
+      { edge: "right" as const, endpoint: "start" as const, requested: 0.919_999 },
+      { edge: "left" as const, endpoint: "end" as const, requested: 0.2 },
+      { edge: "right" as const, endpoint: "end" as const, requested: 0.8 },
+    ];
+    for (const resize of resizeCases) {
+      const fieldHistory = useEditorStore.getState().past.length;
+      const fieldBefore = useEditorStore.getState().bundle!.charts.minimal!.notes
+        .find((note) => note.id === "boundary-field");
+      if (!fieldBefore || fieldBefore.type !== "field") throw new Error("Expected boundary SkyArea");
+      const untouchedEndpoint = resize.endpoint === "start"
+        ? structuredClone(fieldBefore.segments[0].end)
+        : structuredClone(fieldBefore.segments[0].start);
+      expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 宽度")).toBe(true);
+      useEditorStore.getState().previewSkyResize(
+        "boundary-field",
+        resize.edge,
+        resize.requested,
+        "boundary-segment",
+        resize.endpoint,
+      );
+      const chart = useEditorStore.getState().bundle!.charts.minimal!;
+      expect(validateChart(chart).filter((issue) => issue.objectId === "boundary-field")).toEqual([]);
+      const fieldAfter = chart.notes.find((note) => note.id === "boundary-field");
+      if (!fieldAfter || fieldAfter.type !== "field") throw new Error("Expected boundary SkyArea");
+      expect(resize.endpoint === "start" ? fieldAfter.segments[0].end : fieldAfter.segments[0].start)
+        .toEqual(untouchedEndpoint);
+      useEditorStore.getState().commitNoteEdit();
+      expect(useEditorStore.getState().past).toHaveLength(fieldHistory + 1);
+    }
+
+    useEditorStore.getState().setSelection(["fraction-flick", "fraction-field"]);
+    const moveHistory = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().beginNoteEdit("移动 SKY 对象")).toBe(true);
+    useEditorStore.getState().previewSelectionMove(0, 1);
+    const chart = useEditorStore.getState().bundle!.charts.minimal!;
+    expect(validateChart(chart).filter((issue) => (
+      issue.objectId === "fraction-flick" || issue.objectId === "fraction-field"
+    ))).toEqual([]);
+    const movedFlick = chart.notes.find((note) => note.id === "fraction-flick");
+    const movedField = chart.notes.find((note) => note.id === "fraction-field");
+    expect(movedFlick?.type === "flick" && movedFlick.center).not.toEqual(rational(1, 2));
+    expect(movedFlick?.type === "flick" && movedFlick.width).toEqual(rational(2, 3));
+    expect(movedField?.type === "field" && movedField.segments[0].start.width).toEqual(rational(1, 4));
+    expect(movedField?.type === "field" && movedField.segments[0].end.width).toEqual(rational(1, 4));
+    useEditorStore.getState().commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(moveHistory + 1);
+  });
+
+  it("clamps Flick placement at both SKY edges", () => {
+    useEditorStore.getState().setTool("flick-left");
+    useEditorStore.getState().addAt(0, 0);
+    useEditorStore.getState().addAt(100_000, 1);
+    const chart = useEditorStore.getState().bundle!.charts.minimal!;
+    expect(validateChart(chart).filter((issue) => issue.code === "flick.bounds")).toEqual([]);
   });
 
   it("moves selected notes and control events through time while silently ignoring horizontal input", () => {
