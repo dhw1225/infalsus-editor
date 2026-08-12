@@ -21,7 +21,6 @@
   .playback-rate-field select { display: none; }
   .difficulty-tabs .difficulty-add { font-size: 0; }
   .difficulty-tabs .difficulty-add::after { content: "+"; font-size: 12px; }
-  .resource-controls { display: none; }
   .project-title { max-width: 118px; }
   .tool-palette { padding-inline: 5px; }
   .tool-button { min-height: 41px; }

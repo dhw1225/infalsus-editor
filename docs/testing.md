@@ -8,7 +8,7 @@
 - `pnpm test:perf` 在 Vite 开发构建中启用 React Profiler、Canvas 与 Pixi 计时探针。普通播放必须只提交 Perspective、DOM 播放头和时间读数，Inspector、工具栏静态区、工程操作区及时间轴 Canvas 保持零提交；连续跟随要求时间轴 Canvas 重画 P95 小于 8 ms、每秒累计占用小于 250 ms。10k 混合谱的 Pixi scene-update P95 必须小于 8 ms、超过 20 ms 的样本低于 1%、预热后 scene-update 与 GPU submit 均不得出现 50 ms 样本；1k/30k seek、resize、循环和工程切换还要求显示节点、Mesh、滤镜、纹理及 RenderTexture 数量有界且在切换后可回收。探针默认关闭，不进入生产运行路径。
 - Cargo 测试验证全新工程目录创建、按 manifest 加载、`.spc` 明文原子保存、音频/曲绘资源冲突与覆盖、路径遍历防护、Windows 保留名/大小写冲突、manifest/payload 集合一致、canonical 越界和文本大小限制。
 - AppData 测试覆盖版本化偏好 schema、浏览器/桌面 adapter、固定 IPC kind、写入失败后的 FIFO 恢复、一次性 localStorage 迁移、复读校验、损坏目标不覆盖、1/64 MiB 限制和并发原子写入；日志只允许固定事件描述，不包含谱面正文或资源内容。
-- 视觉回归在真实 1440×900 viewport 运行；Canvas 路径保存欢迎页、工程对话框、空编辑器、完整编辑器、选中 SkyArea、视图弹层、About、错误态和紧凑布局基线，SwiftShader WebGL 另保存混合对象/选择/材质基线，工作区测试保存沉浸和 960×640 最小窗口状态。截图前必须等待 `data-scene-ready=true`，且其 layout version、`data-scene-width`、`data-scene-height` 与当前 Canvas 客户区完全一致；测试拒绝黑屏、旧尺寸帧和 resize 中间帧。稳定基线允许不超过 1000 个抗锯齿像素差，避免字体/SVG 栅格化抖动掩盖结构变化。
+- 视觉回归在真实 1440×900 viewport 运行；Canvas 路径保存欢迎页、工程对话框、空编辑器、完整编辑器、选中 SkyArea、About、错误态和紧凑布局基线，SwiftShader WebGL 另保存混合对象/选择/材质基线，工作区测试保存沉浸和 960×640 最小窗口状态。工具栏回归明确验证第一行资源导入、第二行网格/沉浸直接控制、键盘切换和 1024/960 无横向溢出。截图前必须等待 `data-scene-ready=true`，且其 layout version、`data-scene-width`、`data-scene-height` 与当前 Canvas 客户区完全一致；测试拒绝黑屏、旧尺寸帧和 resize 中间帧。稳定基线允许不超过 1000 个抗锯齿像素差，避免字体/SVG 栅格化抖动掩盖结构变化。
 
 Playwright 还覆盖 F10/模式公告、编辑与沉浸切换时选择/历史/时间轴不变、focus 高度与 far-ground 重投影、960×640 抽屉 Tab 圈闭/Escape/焦点返回、1440↔960 resize、DPR=2 命中、时间轴与瞬态 seek 后时间输入同步，以及难度 tablist 的方向键/Home/End 行为。
 

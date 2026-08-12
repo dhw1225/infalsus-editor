@@ -49,7 +49,7 @@ The low-frequency editor Zustand store is composed from four slices behind the s
 
 The application shell uses one built-in dark design system. Semantic colors, spacing, 30/32 px controls, radii, focus rings, shadows, status colors and Canvas-facing tokens live in `src/styles/tokens.css`; base behavior, reusable primitives, shell layout and responsive rules are separate style modules. Inter Variable is embedded with the application for Latin text and numbers, while Chinese falls back to `Microsoft YaHei UI`. Generic actions use Lucide icons and chart-domain tools use original SVG paths with the same stroke contract.
 
-Internal `Icon`, `Button`, `Field`, `Panel`, `Dialog` and `Popover` primitives provide keyboard focus, disabled state and accessible roles. At 1440×900 the editor exposes the full two-row professional toolbar. At compact widths, low-frequency grid and volume controls remain in explicit View/Sound popovers instead of reducing the canvas or changing shortcuts. `prefers-reduced-motion` disables decorative transitions and animation without changing state feedback.
+Internal `Icon`, `Button`, `Field`, `Panel`, `Dialog` and `Popover` primitives provide keyboard focus, disabled state and accessible roles. At 1440×900 the editor exposes the full two-row professional toolbar: audio/jacket resources stay beside transport controls on the first row, while the GROUND/SKY grid toggles and focus-mode entry stay directly reachable on the second row. Compact widths preserve those direct controls with bounded, ellipsized resource labels; only volume remains in the explicit Sound popover. `prefers-reduced-motion` disables decorative transitions and animation without changing state feedback.
 
 ## Persistence
 

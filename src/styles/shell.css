@@ -21,8 +21,9 @@
 .resource-controls .ui-button { max-width: 142px; }
 .resource-controls .ui-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resource-controls .resource-missing { color: #ffb4c7; border-color: #68394a; }
-.grid-toggle-group { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.grid-toggle-group .grid-toggle { min-height: 34px; }
+.grid-toggle-group { display: flex; align-items: center; gap: 3px; }
+.grid-toggle-group .grid-toggle { min-height: 28px; }
+.workspace-mode-toggle > span { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .tool-palette, .inspector-panel { background: #0f141d; }
 .tool-palette { padding: 10px 8px; }
 .tool-button { min-height: 36px; border-radius: var(--radius-sm); }

@@ -32,15 +32,19 @@ test("captures the professional shell and game canvas states", async ({ page }) 
   await waitForSceneReady(viewport);
   await expect(page).toHaveScreenshot("empty-editor-1440x900.png", SNAPSHOT_OPTIONS);
 
+  const mainToolbar = page.locator(".topbar-main");
+  const secondaryToolbar = page.locator(".topbar-secondary");
+  await expect(mainToolbar.getByRole("button", { name: "导入音频", exact: true })).toBeVisible();
+  await expect(mainToolbar.getByRole("button", { name: "导入曲绘", exact: true })).toBeVisible();
+  await expect(secondaryToolbar.getByRole("button", { name: "GROUND 网格" })).toBeVisible();
+  await expect(secondaryToolbar.getByRole("button", { name: "SKY 网格" })).toBeVisible();
+  await expect(secondaryToolbar.getByRole("button", { name: "进入沉浸模式" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "视图", exact: true })).toHaveCount(0);
+
   await page.getByRole("button", { name: "关于" }).click();
   await expect(page.getByRole("dialog")).toContainText("非官方社区制谱工具");
   await expect(page).toHaveScreenshot("about-1440x900.png", SNAPSHOT_OPTIONS);
   await page.getByRole("button", { name: "关闭" }).click();
-
-  await page.getByRole("button", { name: "视图" }).click();
-  await expect(page.getByRole("dialog", { name: "视图" })).toBeVisible();
-  await expect(page).toHaveScreenshot("view-popover-1440x900.png", SNAPSHOT_OPTIONS);
-  await page.keyboard.press("Escape");
 
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
@@ -71,7 +75,7 @@ test("captures the professional shell and game canvas states", async ({ page }) 
   await expect(page).toHaveScreenshot("error-state-1440x900.png", SNAPSHOT_OPTIONS);
 });
 
-test("keeps low-frequency controls reachable at 1024 by keyboard", async ({ page }) => {
+test("keeps direct toolbar controls reachable at 1024 by keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await forceStableCanvas(page);
   await page.goto("/");
@@ -82,11 +86,20 @@ test("keeps low-frequency controls reachable at 1024 by keyboard", async ({ page
   await expect(compactViewport.locator("canvas")).toBeVisible();
   await waitForSceneReady(compactViewport);
 
-  const viewButton = page.getByRole("button", { name: "视图" });
-  await viewButton.focus();
-  await expect(viewButton).toBeFocused();
+  const mainToolbar = page.locator(".topbar-main");
+  const secondaryToolbar = page.locator(".topbar-secondary");
+  await expect(mainToolbar.getByRole("button", { name: "导入音频", exact: true })).toBeVisible();
+  await expect(mainToolbar.getByRole("button", { name: "导入曲绘", exact: true })).toBeVisible();
+  const groundGridToggle = secondaryToolbar.getByRole("button", { name: "GROUND 网格" });
+  await groundGridToggle.focus();
+  await expect(groundGridToggle).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "GROUND 网格" })).toBeVisible();
+  await expect(groundGridToggle).toHaveAttribute("aria-pressed", "false");
+  const immersiveButton = secondaryToolbar.getByRole("button", { name: "进入沉浸模式" });
+  await immersiveButton.focus();
+  await expect(immersiveButton).toBeFocused();
+  await expect(secondaryToolbar.getByRole("button", { name: "SKY 网格" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "视图", exact: true })).toHaveCount(0);
   expect(await page.locator(".topbar").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(page).toHaveScreenshot("compact-shell-1024x768.png", SNAPSHOT_OPTIONS);
 });

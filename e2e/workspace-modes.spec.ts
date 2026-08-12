@@ -49,7 +49,6 @@ test("switches between editing and immersive layouts without changing editor sta
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
   await expect(page.locator(".note-chip.tap")).toHaveText("TAP");
 
-  await page.getByRole("button", { name: "视图" }).click();
   await page.getByRole("button", { name: "进入沉浸模式" }).click();
   await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "focus");
   await expect(page.locator(".workspace-tools-panel")).toBeHidden();
@@ -77,6 +76,15 @@ test("uses blocking, keyboard-dismissible drawers at the minimum window size", a
   await page.setViewportSize({ width: 960, height: 640 });
   await forceStableCanvas(page);
   await createProject(page, "Minimum Workspace Test");
+
+  const mainToolbar = page.locator(".topbar-main");
+  const secondaryToolbar = page.locator(".topbar-secondary");
+  await expect(mainToolbar.getByRole("button", { name: "导入音频", exact: true })).toBeVisible();
+  await expect(mainToolbar.getByRole("button", { name: "导入曲绘", exact: true })).toBeVisible();
+  await expect(secondaryToolbar.getByRole("button", { name: "GROUND 网格" })).toBeVisible();
+  await expect(secondaryToolbar.getByRole("button", { name: "SKY 网格" })).toBeVisible();
+  await expect(secondaryToolbar.getByRole("button", { name: "进入沉浸模式" })).toBeVisible();
+  expect(await page.locator(".topbar").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   const toolsTrigger = page.getByRole("button", { name: "工具", exact: true });
   await toolsTrigger.click();

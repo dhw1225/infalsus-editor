@@ -256,7 +256,15 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
             <CurrentTimeField onSeek={onSeek} />
           </ProfileBoundary>
           <ProfileBoundary id="toolbar-static">
-            <PlaybackRateControl />
+            <>
+              <PlaybackRateControl />
+              <div className="resource-controls" role="group" aria-label="工程资源">
+                <Button compact variant="quiet" icon="music" className={audioMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()} title={audioName ?? "导入音频"}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : audioName : "导入音频"}</Button>
+                <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
+                <Button compact variant="quiet" icon="image" className={jacketMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()} title={jacketName ?? "导入曲绘"}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : jacketName : "导入曲绘"}</Button>
+                <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
+              </div>
+            </>
           </ProfileBoundary>
         </div>
         <ProfileBoundary id="toolbar-static">
@@ -295,36 +303,22 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
             <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}>{SNAP_SUBDIVISIONS.map((subdivision) => <option key={subdivision} value={subdivision}>{snapSubdivisionLabel(subdivision)}</option>)}</select></label>
             <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
             <label className="track-speed-control">谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
-            <div className="resource-controls" role="group" aria-label="工程资源">
-              <Button compact variant="quiet" icon="music" className={audioMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopAudio() : audioInput.current?.click()} title={audioName ?? "导入音频"}>{audioName ? audioMissing ? `重新选择音频：${audioName}` : audioName : "导入音频"}</Button>
-              <input hidden ref={audioInput} type="file" accept="audio/*,.wav,.mp3,.ogg" onChange={(event) => { const file = event.target.files?.[0]; if (file) onAudioFile(file); event.currentTarget.value = ""; }} />
-              <Button compact variant="quiet" icon="image" className={jacketMissing ? "resource-missing" : ""} onClick={() => desktopRuntime ? onDesktopJacket() : jacketInput.current?.click()} title={jacketName ?? "导入曲绘"}>{jacketName ? jacketMissing ? `重新选择曲绘：${jacketName}` : jacketName : "导入曲绘"}</Button>
-              <input hidden ref={jacketInput} type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (file) onJacketFile(file); event.currentTarget.value = ""; }} />
+            <div className="grid-toggle-group" role="group" aria-label="平面网格">
+              <Button compact className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`} aria-pressed={state.showGroundGrid} title={state.showGroundGrid ? "隐藏 GROUND 分音网格" : "显示 GROUND 分音网格"} onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}>GROUND 网格</Button>
+              <Button compact className={`grid-toggle sky ${state.showSkyGrid ? "active" : ""}`} aria-pressed={state.showSkyGrid} title={state.showSkyGrid ? "隐藏 SKY 分音网格" : "显示 SKY 分音网格"} onClick={() => state.setShowSkyGrid(!state.showSkyGrid)}>SKY 网格</Button>
             </div>
-            <Popover key={`view-${workspaceMode}`} label="视图" icon="view">
-              <div className="popover-stack">
-                <p className="panel-kicker">CANVAS VIEW</p>
-                <div className="grid-toggle-group" role="group" aria-label="平面网格">
-                  <Button compact className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`} aria-pressed={state.showGroundGrid} onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}>GROUND 网格</Button>
-                  <Button compact className={`grid-toggle sky ${state.showSkyGrid ? "active" : ""}`} aria-pressed={state.showSkyGrid} onClick={() => state.setShowSkyGrid(!state.showSkyGrid)}>SKY 网格</Button>
-                </div>
-                <div className="workspace-mode-setting">
-                  <Button
-                    compact
-                    variant="quiet"
-                    icon="view"
-                    className={workspaceMode === "focus" ? "active" : ""}
-                    aria-label={workspaceMode === "focus" ? "退出沉浸模式" : "进入沉浸模式"}
-                    aria-pressed={workspaceMode === "focus"}
-                    onClick={onToggleWorkspaceMode}
-                  >
-                    {workspaceMode === "focus" ? "退出沉浸模式" : "沉浸模式"}
-                    <kbd>F10</kbd>
-                  </Button>
-                  <p>隐藏侧栏并将时间轴收为紧凑 HUD；编辑状态不会改变。</p>
-                </div>
-              </div>
-            </Popover>
+            <Button
+              compact
+              variant="quiet"
+              icon="view"
+              className="workspace-mode-toggle"
+              aria-label="进入沉浸模式"
+              aria-pressed={workspaceMode === "focus"}
+              title="进入沉浸模式 (F10)"
+              onClick={onToggleWorkspaceMode}
+            >
+              沉浸模式 <kbd>F10</kbd>
+            </Button>
             <Popover label="声音" icon="sound">
               <div className="popover-stack sound-settings">
                 <p className="panel-kicker">EDITOR SOUND</p>

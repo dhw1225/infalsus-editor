@@ -44,11 +44,5 @@
 .popover-stack .panel-kicker { margin: 0; }
 .range-field { grid-template-columns: 64px 1fr 38px; align-items: center; }
 .range-field output { color: var(--text); text-align: right; }
-.workspace-mode-setting { display: grid; gap: 7px; padding-top: 10px; border-top: 1px solid var(--hud-line-soft); }
-.workspace-mode-setting .ui-button { width: 100%; justify-content: space-between; }
-.workspace-mode-setting .ui-button.active { color: var(--cyan-strong); border-color: #69e8ff66; background: #173047; }
-.workspace-mode-setting .ui-button > span { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.workspace-mode-setting kbd { margin-left: auto; }
-.workspace-mode-setting p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
 .ui-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .ui-dialog-heading h2 { margin-bottom: 14px; }

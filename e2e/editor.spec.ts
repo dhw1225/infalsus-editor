@@ -1512,7 +1512,6 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
-  await page.getByRole("button", { name: "视图" }).click();
   const groundGridToggle = page.getByRole("button", { name: "GROUND 网格" });
   const skyGridToggle = page.getByRole("button", { name: "SKY 网格" });
   await skyGridToggle.click();
@@ -1539,7 +1538,6 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
   await viewport.click({ position: skyNote });
   await expect(viewport).toHaveAttribute("data-highlighted-layers", "sky");
 
-  await page.getByRole("button", { name: "视图" }).click();
   await skyGridToggle.click();
   await expect(viewport).toHaveAttribute("data-highlighted-layers", "ground");
   await groundGridToggle.click();
@@ -1570,7 +1568,6 @@ test("controls the GROUND and SKY subdivision grids independently", async ({ pag
 
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible();
-  await page.getByRole("button", { name: "视图" }).click();
   const groundGridToggle = page.getByRole("button", { name: "GROUND 网格" });
   const skyGridToggle = page.getByRole("button", { name: "SKY 网格" });
   await expect(groundGridToggle).toHaveAttribute("aria-pressed", "true");
