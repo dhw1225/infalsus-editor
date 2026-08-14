@@ -429,6 +429,63 @@ test("validates transport controls and previews visual lane events", async ({ pa
   await page.screenshot({ path: "test-results/control-event-alignment-smoke.png", fullPage: true });
 });
 
+test("aligns perspective wheel seeks to the active snap grid", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Perspective Snap Wheel Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  const timeline = page.getByTestId("timeline-scrubber");
+  const timingTools = timeline.locator(".timeline-timing-tools");
+  const clock = page.locator(".time-field input");
+  await expect(viewport.locator("canvas")).toBeVisible();
+  await expect(page.getByLabel("吸附")).toBeChecked();
+
+  await page.getByLabel("当前 BPM").fill("120");
+  await page.getByLabel("当前 BPM").press("Enter");
+  await clock.fill("0.500");
+  await clock.press("Enter");
+  await timingTools.getByRole("button", { name: "+1 ms", exact: true }).click();
+  await expect(timeline).toHaveAttribute("data-beat-zero-us", "1000");
+
+  const expectTimeNear = async (targetUs: number) => {
+    await expect.poll(async () => Math.abs(
+      Number(await clock.inputValue()) * 1_000_000 - targetUs,
+    )).toBeLessThan(1_000);
+  };
+
+  await viewport.hover();
+  await page.mouse.wheel(0, -100);
+  await expectTimeNear(501_000);
+
+  await clock.fill("0.500");
+  await clock.press("Enter");
+  await viewport.hover();
+  await page.mouse.wheel(0, 100);
+  await expectTimeNear(376_000);
+
+  await clock.fill("0.700");
+  await clock.press("Enter");
+  await viewport.hover();
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Shift");
+  await expectTimeNear(501_000);
+
+  await clock.fill("0.501");
+  await clock.press("Enter");
+  await viewport.hover();
+  await page.mouse.wheel(0, -100);
+  await expectTimeNear(626_000);
+
+  await clock.fill("-5");
+  await clock.press("Enter");
+  await viewport.hover();
+  await page.mouse.wheel(0, 100);
+  await expectTimeNear(-5_000_000);
+});
+
 test("keeps the transport cursor synchronized across perspective navigation and selection", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();

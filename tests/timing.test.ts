@@ -50,6 +50,21 @@ describe("TimingMap", () => {
     expect(timing.adjacentGridTimeUs(belowZero, 4, -1)).toBeLessThan(belowZero);
   });
 
+  it("moves off-grid times to the nearest directional subdivision", () => {
+    const chart = createEmptyChart("minimal", 120);
+    const timing = new TimingMap(chart);
+
+    expect(timing.adjacentGridTimeUs(503_000, 4, 1)).toBe(625_000);
+    expect(timing.adjacentGridTimeUs(503_000, 4, -1)).toBe(500_000);
+    expect(timing.adjacentGridTimeUs(500_000, 4, 1)).toBe(625_000);
+    expect(timing.adjacentGridTimeUs(500_000, 4, -1)).toBe(375_000);
+
+    chart.baseTiming.offsetUs = 1_000;
+    const shiftedTiming = new TimingMap(chart);
+    expect(shiftedTiming.adjacentGridTimeUs(500_000, 4, 1)).toBe(501_000);
+    expect(shiftedTiming.adjacentGridTimeUs(500_000, 4, -1)).toBe(376_000);
+  });
+
   it("marks bar boundaries using the active meter", () => {
     const timing = new TimingMap(createEmptyChart("minimal", 120));
     const lines = timing.gridLines(0, 2_100_000, 2);

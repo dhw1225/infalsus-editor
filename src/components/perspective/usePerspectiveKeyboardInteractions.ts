@@ -6,6 +6,7 @@ import {
   selectionHorizontalMode,
   skyPoint,
   snapSubdivisionLabel,
+  TIMELINE_MIN_TIME_US,
   TimingMap,
   VisualTimingMap,
 } from "../../core";
@@ -50,10 +51,22 @@ export function usePerspectiveKeyboardInteractions({
       const state = useEditorStore.getState();
       if (state.playing || event.deltaY === 0) return;
       event.preventDefault();
-      const beatStep = event.shiftKey ? 1 : 1 / Math.max(1, state.snapSubdivision);
       const direction = event.deltaY > 0 ? -1 : 1;
-      const targetBeat = timing.beatAt(playbackPositionUs()) + beatStep * direction;
-      onSeek(timing.timeAtBeat(targetBeat));
+      const currentTimeUs = playbackPositionUs();
+      const targetTimeUs = state.snapEnabled
+        ? Math.max(
+          TIMELINE_MIN_TIME_US,
+          timing.adjacentGridTimeUs(
+            currentTimeUs,
+            event.shiftKey ? 1 : Math.max(1, state.snapSubdivision),
+            direction,
+          ),
+        )
+        : timing.timeAtBeat(
+          timing.beatAt(currentTimeUs)
+            + (event.shiftKey ? 1 : 1 / Math.max(1, state.snapSubdivision)) * direction,
+        );
+      onSeek(targetTimeUs);
       state.setStatusMessage(
         event.shiftKey ? "按整拍移动时间" : `按 ${snapSubdivisionLabel(state.snapSubdivision)} 移动时间`,
       );
