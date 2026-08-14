@@ -120,8 +120,8 @@
   }
   .workspace-drawer-trigger.tools-trigger { left: 9px; }
   .workspace-drawer-trigger.inspector-trigger { right: 9px; }
-  .workspace[data-timeline-collapsed="false"][data-timing-tools-expanded="false"] .workspace-drawer-trigger { top: 141px; }
-  .workspace[data-timeline-collapsed="false"][data-timing-tools-expanded="true"] .workspace-drawer-trigger { top: 177px; }
+  .workspace[data-timeline-collapsed="false"][data-timing-tools-expanded="false"] .workspace-drawer-trigger { top: 149px; }
+  .workspace[data-timeline-collapsed="false"][data-timing-tools-expanded="true"] .workspace-drawer-trigger { top: 185px; }
   .workspace-drawer-backdrop {
     position: absolute;
     z-index: 40;

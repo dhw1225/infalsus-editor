@@ -215,9 +215,9 @@
   background: #030711;
   box-shadow: inset 0 0 42px #000b;
 }
-.editor-center.with-timeline.timeline-expanded { grid-template-rows: 133px minmax(0, 1fr) var(--statusbar-height); }
-.editor-center.with-timeline.timeline-expanded.timing-open { grid-template-rows: 169px minmax(0, 1fr) var(--statusbar-height); }
-.editor-center.with-timeline.timeline-collapsed { grid-template-rows: 28px minmax(0, 1fr) var(--statusbar-height); }
+.editor-center.with-timeline.timeline-expanded { grid-template-rows: 141px minmax(0, 1fr) var(--statusbar-height); }
+.editor-center.with-timeline.timeline-expanded.timing-open { grid-template-rows: 177px minmax(0, 1fr) var(--statusbar-height); }
+.editor-center.with-timeline.timeline-collapsed { grid-template-rows: 32px minmax(0, 1fr) var(--statusbar-height); }
 .timeline-workspace {
   border-bottom-color: var(--hud-line-soft);
   background: var(--hud-panel-strong);
@@ -263,20 +263,21 @@
 .workspace-mode-focus .workspace-drawer-backdrop { display: none !important; }
 .workspace-mode-focus .editor-center.with-timeline.timeline-expanded,
 .workspace-mode-focus .editor-center.with-timeline.timeline-collapsed {
-  grid-template-rows: 28px minmax(0, 1fr) var(--statusbar-height);
+  grid-template-rows: 32px minmax(0, 1fr) var(--statusbar-height);
   border-inline: 0;
 }
 .workspace-mode-focus .timeline-workspace.expanded {
   display: block;
-  height: 28px;
+  height: 32px;
 }
 .workspace-mode-focus .timeline-workspace.expanded .timeline-controls {
-  height: 28px;
-  padding-block: 2px;
+  height: 32px;
+  padding-block: 3px;
 }
-.workspace-mode-focus .timeline-workspace.expanded .timeline-controls button { height: 23px; }
+.workspace-mode-focus .timeline-workspace.expanded .timeline-controls button { height: 27px; }
 .workspace-mode-focus .timeline-surface,
 .workspace-mode-focus .timeline-timing-tools { display: none; }
+.workspace-mode-focus .timeline-tap-tempo-group { display: none; }
 .workspace-mode-focus .timeline-controls button span { display: none; }
 .workspace-mode-focus .timeline-clock { color: #d8f7ff; text-shadow: 0 0 8px #69e8ff52; }
 .workspace-mode-focus .perspective-editor { box-shadow: inset 0 -38px 70px #000c; }

@@ -3,6 +3,7 @@ import {
   normalizeLoopRange,
   rationalToNumber,
   selectWaveformLevel,
+  TapTempoEstimator,
   timelineObjects,
   TimingMap,
   type ChartV1,
@@ -78,10 +79,17 @@ export function TimelineScrubber({
   const setTimingToolsExpanded = useEditorStore((state) => state.setTimingToolsExpanded);
   const navigateTimelineObject = useEditorStore((state) => state.navigateTimelineObject);
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
+  const setCurrentBpm = useEditorStore((state) => state.setCurrentBpm);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const objects = useMemo(() => timelineObjects(chart), [chart]);
   const [activeTransientUs, setActiveTransientUs] = useState<number>();
+  const tapTempoEstimatorRef = useRef(new TapTempoEstimator());
+  const [tapEstimate, setTapEstimate] = useState<number>();
   useEffect(() => setActiveTransientUs(undefined), [transientTimesUs]);
+  useEffect(() => {
+    tapTempoEstimatorRef.current.reset();
+    setTapEstimate(undefined);
+  }, [chart.chartId, transientTimesUs]);
   const {
     centerOn,
     fitTimeline,
@@ -194,6 +202,21 @@ export function TimelineScrubber({
     centerOn(object.startUs);
   };
 
+  const tapTempo = () => {
+    setTapEstimate(tapTempoEstimatorRef.current.tap(performance.now()));
+  };
+
+  const applyTapTempo = () => {
+    if (tapEstimate === undefined) return;
+    onScrubStart();
+    setCurrentBpm(tapEstimate);
+  };
+
+  const resetTapTempo = () => {
+    tapTempoEstimatorRef.current.reset();
+    setTapEstimate(undefined);
+  };
+
   const toggleLoop = () => {
     if (loopRange) {
       setLoopEnabled(!loopEnabled);
@@ -236,11 +259,15 @@ export function TimelineScrubber({
       <TimelineControls
         collapsed={timelineCollapsed}
         playing={playing}
+        tapEstimate={tapEstimate}
         loopEnabled={loopEnabled}
         hasLoopRange={loopRange !== undefined}
         timingToolsExpanded={timingToolsExpanded}
         onToggleCollapsed={() => setTimelineCollapsed(!timelineCollapsed)}
         onNavigate={navigate}
+        onTapTempo={tapTempo}
+        onApplyTapTempo={applyTapTempo}
+        onResetTapTempo={resetTapTempo}
         onCenter={() => centerOn(playbackPositionUs())}
         onFit={fitTimeline}
         onZoomIn={() => zoomAt(1 / TIMELINE_ZOOM_FACTOR)}
@@ -252,6 +279,7 @@ export function TimelineScrubber({
       {!timelineCollapsed && timingToolsExpanded && (
         <TimelineTimingTools
           chart={chart}
+          tapEstimate={tapEstimate}
           transientTimesUs={transientTimesUs}
           waveformAvailable={waveform.levels.length > 0}
           onPause={onScrubStart}

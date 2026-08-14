@@ -1335,6 +1335,46 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
     .toBeGreaterThan(viewStartBeforePan);
   await expect(page.locator(".play-button")).toHaveText("▶");
 
+  await timeline.getByRole("button", { name: "当前时间居中" }).click();
+  const zoomPosition = { x: timelineBox!.width * 0.35, y: 40 };
+  await timelineSurface.hover({ position: zoomPosition });
+  const wheelZoomStartUs = Number(await timeline.getAttribute("data-view-start-us"));
+  const wheelZoomEndUs = Number(await timeline.getAttribute("data-view-end-us"));
+  const wheelZoomSpanUs = wheelZoomEndUs - wheelZoomStartUs;
+  const wheelAnchorUs = wheelZoomStartUs + wheelZoomSpanUs * (zoomPosition.x / timelineBox!.width);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(async () => (
+    Number(await timeline.getAttribute("data-view-end-us"))
+      - Number(await timeline.getAttribute("data-view-start-us"))
+  )).toBeLessThan(wheelZoomSpanUs);
+  const zoomedStartUs = Number(await timeline.getAttribute("data-view-start-us"));
+  const zoomedEndUs = Number(await timeline.getAttribute("data-view-end-us"));
+  const zoomedSpanUs = zoomedEndUs - zoomedStartUs;
+  expect(Math.abs(
+    zoomedStartUs + zoomedSpanUs * (zoomPosition.x / timelineBox!.width) - wheelAnchorUs,
+  )).toBeLessThan(2_000);
+
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Shift");
+  await expect.poll(async () => (
+    Number(await timeline.getAttribute("data-view-end-us"))
+      - Number(await timeline.getAttribute("data-view-start-us"))
+  )).toBe(zoomedSpanUs);
+
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (
+    Number(await timeline.getAttribute("data-view-end-us"))
+      - Number(await timeline.getAttribute("data-view-start-us"))
+  )).toBeLessThan(zoomedSpanUs);
+
+  const zoomButtons = timeline.locator(".timeline-zoom-button");
+  await expect(zoomButtons).toHaveCount(2);
+  await expect(zoomButtons.first()).toHaveCSS("font-size", "18px");
+  await expect(zoomButtons.first()).toHaveCSS("min-width", "32px");
+
   const initialSpan = Number(await timeline.getAttribute("data-view-end-us"))
     - Number(await timeline.getAttribute("data-view-start-us"));
   await timeline.getByRole("button", { name: "放大时间轴" }).click();
@@ -1401,7 +1441,13 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
 
   const timeline = page.getByTestId("timeline-scrubber");
+  const timelineControls = timeline.locator(".timeline-controls");
+  const tapTempoGroup = timeline.locator(".timeline-tap-tempo-group");
   const timingTools = timeline.locator(".timeline-timing-tools");
+  await expect(timelineControls).toHaveCSS("height", "32px");
+  await expect(tapTempoGroup).toBeVisible();
+  await expect(timingTools.getByRole("button", { name: "Tap Tempo", exact: true })).toHaveCount(0);
+  expect(await timelineControls.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(timingTools).toBeVisible();
   expect(await timingTools.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1_440, height: 900 });
@@ -1433,7 +1479,8 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
   expect(Math.abs(Number(await clock.inputValue()) - 0.25)).toBeLessThan(0.04);
   await expect(page.getByRole("button", { name: "上一个音频瞬态" })).toBeDisabled();
 
-  const tapButton = timingTools.getByRole("button", { name: "Tap Tempo", exact: true });
+  const tapButton = tapTempoGroup.getByRole("button", { name: "Tap Tempo", exact: true });
+  const resetTapButton = tapTempoGroup.getByRole("button", { name: "重置", exact: true });
   const currentBpmInput = page.getByLabel("当前 BPM");
   const initialBpm = await currentBpmInput.inputValue();
   await currentBpmInput.fill("135");
@@ -1442,10 +1489,17 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
   await tapButton.click();
   await page.waitForTimeout(500);
   await tapButton.click();
-  const estimateText = await page.getByLabel("Tap Tempo 估算").textContent();
+  let estimateText = await page.getByLabel("Tap Tempo 估算").textContent();
+  expect(estimateText).toMatch(/\d+\.\d{2} BPM/);
+  await resetTapButton.click();
+  await expect(page.getByLabel("Tap Tempo 估算")).toHaveText("— BPM");
+  await tapButton.click();
+  await page.waitForTimeout(500);
+  await tapButton.click();
+  estimateText = await page.getByLabel("Tap Tempo 估算").textContent();
   expect(estimateText).toMatch(/\d+\.\d{2} BPM/);
   const estimatedBpm = Number(estimateText?.split(" ")[0]);
-  await timingTools.getByRole("button", { name: "应用", exact: true }).click();
+  await tapTempoGroup.getByRole("button", { name: "应用", exact: true }).click();
   await expect(page.getByLabel("当前 BPM")).toHaveValue(estimatedBpm.toFixed(2));
   await timingTools.getByRole("button", { name: "+0.01", exact: true }).click();
   await expect(page.getByLabel("当前 BPM")).toHaveValue((estimatedBpm + 0.01).toFixed(2));
@@ -1482,6 +1536,7 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
 
   await timeline.getByRole("button", { name: "定时工具" }).click();
   await expect(timingTools).toBeHidden();
+  await expect(tapTempoGroup).toBeVisible();
   await expect(page.locator(".editor-center")).toHaveClass(/timing-closed/);
 });
 

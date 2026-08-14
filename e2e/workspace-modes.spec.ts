@@ -55,6 +55,8 @@ test("switches between editing and immersive layouts without changing editor sta
   await expect(page.locator(".workspace-inspector-panel")).toBeHidden();
   await expect(page.locator(".topbar-secondary")).toBeHidden();
   await expect(page.locator(".timeline-surface")).toBeHidden();
+  await expect(page.locator(".timeline-tap-tempo-group")).toBeHidden();
+  await expect(page.locator(".timeline-controls")).toHaveCSS("height", "32px");
   const focusScene = await waitForSceneReady(viewport, initialScene.version);
   await expectFixedSideBank(viewport);
   const focusBox = await viewport.boundingBox();
@@ -68,6 +70,7 @@ test("switches between editing and immersive layouts without changing editor sta
 
   await page.keyboard.press("F10");
   await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "edit");
+  await expect(page.locator(".timeline-tap-tempo-group")).toBeVisible();
   await expect(page.locator(".note-chip.tap")).toHaveText("TAP");
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
 });

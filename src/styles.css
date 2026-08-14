@@ -59,25 +59,32 @@
 kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-radius: 3px; font-size: 9px; padding: 1px 4px; }
 
 .editor-center { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) 24px; background: #090b12; }
-.editor-center.with-timeline.timeline-expanded { grid-template-rows: 133px minmax(0, 1fr) 24px; }
-.editor-center.with-timeline.timeline-expanded.timing-open { grid-template-rows: 169px minmax(0, 1fr) 24px; }
-.editor-center.with-timeline.timeline-collapsed { grid-template-rows: 28px minmax(0, 1fr) 24px; }
+.editor-center.with-timeline.timeline-expanded { grid-template-rows: 141px minmax(0, 1fr) 24px; }
+.editor-center.with-timeline.timeline-expanded.timing-open { grid-template-rows: 177px minmax(0, 1fr) 24px; }
+.editor-center.with-timeline.timeline-collapsed { grid-template-rows: 32px minmax(0, 1fr) 24px; }
 .timeline-workspace { min-width: 0; position: relative; z-index: 2; overflow: hidden; border-bottom: 1px solid #293146; background: #0b101a; color: #8e9bb3; font-size: 10px; font-variant-numeric: tabular-nums; box-shadow: 0 7px 18px #0004; }
-.timeline-workspace.expanded { display: grid; grid-template-rows: 24px 109px; }
-.timeline-workspace.expanded.timing-open { grid-template-rows: 24px 36px 109px; }
-.timeline-workspace.collapsed { display: block; height: 28px; }
-.timeline-controls { position: relative; z-index: 2; min-width: 0; height: 28px; display: flex; align-items: center; gap: 3px; padding: 2px 6px; border-bottom: 1px solid #242c3d; background: linear-gradient(180deg, #151b28, #101520); white-space: nowrap; }
-.timeline-controls button { min-width: 24px; height: 23px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 1px solid transparent; border-radius: 4px; padding: 0 6px; background: transparent; color: #93a1b9; cursor: pointer; line-height: 1; transition: background .12s ease, border-color .12s ease, color .12s ease; }
-.timeline-workspace.expanded .timeline-controls { height: 24px; padding-block: 1px; }
-.timeline-workspace.expanded .timeline-controls button { height: 21px; }
+.timeline-workspace.expanded { display: grid; grid-template-rows: 32px 109px; }
+.timeline-workspace.expanded.timing-open { grid-template-rows: 32px 36px 109px; }
+.timeline-workspace.collapsed { display: block; height: 32px; }
+.timeline-controls { position: relative; z-index: 2; min-width: 0; height: 32px; display: flex; align-items: center; gap: 5px; overflow-x: auto; overflow-y: hidden; padding: 3px 8px; border-bottom: 1px solid #242c3d; background: linear-gradient(180deg, #151b28, #101520); font-size: 11px; white-space: nowrap; scrollbar-color: #47546d #111724; scrollbar-width: thin; }
+.timeline-controls button { min-width: 28px; height: 27px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid transparent; border-radius: 4px; padding: 0 8px; background: transparent; color: #93a1b9; cursor: pointer; font: inherit; line-height: 1; transition: background .12s ease, border-color .12s ease, color .12s ease; }
+.timeline-controls .timeline-zoom-button { min-width: 32px; padding-inline: 4px; color: #c8f5ff; font-size: 18px; font-weight: 700; line-height: 1; text-shadow: 0 0 5px #72e6ff66; }
+.timeline-workspace.expanded .timeline-controls { height: 32px; padding-block: 2px; }
+.timeline-workspace.expanded .timeline-controls button { height: 27px; }
 .timeline-controls button:hover:not(:disabled) { border-color: #3c4964; background: #202839; color: #edf6ff; }
 .timeline-controls button:disabled { opacity: .32; cursor: default; }
 .timeline-controls button.active { border-color: #8066b0; background: #2b2540; color: #d9c7ff; box-shadow: inset 0 -2px var(--purple); }
-.timeline-controls button span { font-size: 9px; }
+.timeline-controls button span { font-size: 10px; }
 .timeline-collapse { color: var(--cyan) !important; }
 .timeline-clock { min-width: 91px; padding: 0 6px; color: #b7c4d8; letter-spacing: .02em; }
 .timeline-clock.playing { color: #dffcff; text-shadow: 0 0 7px #72e6ff7a; }
 .timeline-control-separator { width: 1px; height: 16px; margin: 0 2px; background: #2c3549; }
+.timeline-tap-tempo-group { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid #36516a; border-radius: 5px; background: #0d1828; color: #b8cde0; }
+.timeline-tap-tempo-group button { min-width: 42px; border-color: #304a61; background: #142437; color: #d6e8f5; }
+.timeline-tap-tempo-group button:hover:not(:disabled) { border-color: #5d89a5; background: #20364b; color: #f2fbff; }
+.timeline-tap-tempo-group button:disabled { opacity: .34; }
+.timeline-tap-tempo-group output { min-width: 82px; color: #d5e8f5; font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+.timeline-tap-tempo-group .tap-tempo-button { min-width: 78px; border-color: #3f7184; background: #102b3a; color: #bdf5ff; font-weight: 700; }
 .timeline-beat-zero { color: #ceb8ff !important; }
 .timeline-loop-toggle { color: #bda2f3 !important; }
 .timeline-loop-clear { color: #ff91aa !important; padding: 0 4px !important; }
@@ -88,8 +95,6 @@ kbd { color: #68748d; background: #090c13; border: 1px solid #293146; border-rad
 .timing-tool-group button:hover:not(:disabled) { border-color: #566680; background: #202b3e; color: #f1f8ff; }
 .timing-tool-group button:disabled { opacity: .34; cursor: default; }
 .timing-tool-group button.active { border-color: #8066b0; background: #2b2540; color: #eadfff; box-shadow: inset 0 -2px var(--purple); }
-.tap-tempo-button { min-width: 38px !important; border-color: #3f7184 !important; color: #bdf5ff !important; font-weight: 700 !important; }
-.tap-tempo-group output { min-width: 66px; color: #d5e8f5; text-align: center; }
 .timing-bpm-input { display: inline-flex; align-items: center; gap: 3px; color: #8394ad; }
 .timing-bpm-input input { width: 58px; height: 23px; border: 1px solid #36445c; border-radius: 4px; padding: 0 5px; background: #090f19; color: #d9f5ff; font: inherit; font-variant-numeric: tabular-nums; }
 .timing-value { color: #c7d5e7; font-variant-numeric: tabular-nums; }

@@ -216,13 +216,14 @@ export function useTimelineGestures({
     event.preventDefault();
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - bounds.left;
-    if (event.ctrlKey) {
+    const direction = event.deltaY !== 0 ? event.deltaY : event.deltaX;
+    if (direction === 0) return;
+    if (!event.shiftKey) {
       const anchorUs = timelineTimeAtX(x, view, surfaceWidth);
-      zoomAt(event.deltaY > 0 ? TIMELINE_ZOOM_FACTOR : 1 / TIMELINE_ZOOM_FACTOR, anchorUs);
+      zoomAt(direction > 0 ? TIMELINE_ZOOM_FACTOR : 1 / TIMELINE_ZOOM_FACTOR, anchorUs);
       return;
     }
     stopAutoFollow();
-    const direction = event.deltaY !== 0 ? event.deltaY : event.deltaX;
     const deltaUs = direction / 500 * (view.endUs - view.startUs);
     setTimelineView(panTimelineView(view, deltaUs, navigationBounds));
   };

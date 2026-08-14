@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
-  TapTempoEstimator,
   tempoSourceAt,
   type ChartV1,
   type ControlEventFocus,
@@ -23,6 +22,7 @@ const EVENT_FOCUS_OPTIONS: Array<{ value: ControlEventFocus; label: string }> = 
 
 interface TimelineTimingToolsProps {
   chart: ChartV1;
+  tapEstimate?: number;
   transientTimesUs: ArrayLike<number>;
   waveformAvailable: boolean;
   onPause: () => void;
@@ -89,6 +89,7 @@ function CurrentBpmControl({ chart, onPause }: { chart: ChartV1; onPause: () => 
 
 export function TimelineTimingTools({
   chart,
+  tapEstimate,
   transientTimesUs,
   waveformAvailable,
   onPause,
@@ -96,8 +97,6 @@ export function TimelineTimingTools({
   onCenter,
   onActiveTransient,
 }: TimelineTimingToolsProps) {
-  const estimatorRef = useRef(new TapTempoEstimator());
-  const [tapEstimate, setTapEstimate] = useState<number>();
   const previousTransient = usePlaybackPositionStore((position) => (
     adjacentTransientIndex(transientTimesUs, position.currentTimeUs, -1)
   ));
@@ -118,14 +117,8 @@ export function TimelineTimingTools({
     setMetronomeVolume: editor.setMetronomeVolume,
     setStatusMessage: editor.setStatusMessage,
     setWaveformGain: editor.setWaveformGain,
-    setCurrentBpm: editor.setCurrentBpm,
     waveformGain: editor.waveformGain,
   })));
-
-  useEffect(() => {
-    estimatorRef.current.reset();
-    setTapEstimate(undefined);
-  }, [chart.chartId, transientTimesUs]);
 
   const mutate = (action: () => unknown) => {
     onPause();
@@ -143,17 +136,6 @@ export function TimelineTimingTools({
 
   return (
     <div className="timeline-timing-tools" role="toolbar" aria-label="定时工具">
-      <div className="timing-tool-group tap-tempo-group">
-        <button
-          type="button"
-          className="tap-tempo-button"
-          onClick={() => setTapEstimate(estimatorRef.current.tap(performance.now()))}
-        >Tap Tempo</button>
-        <output aria-label="Tap Tempo 估算">{tapEstimate === undefined ? "— BPM" : `${tapEstimate.toFixed(2)} BPM`}</output>
-        <button type="button" disabled={tapEstimate === undefined} onClick={() => mutate(() => state.setCurrentBpm(tapEstimate!))}>应用</button>
-        <button type="button" onClick={() => { estimatorRef.current.reset(); setTapEstimate(undefined); }}>重置</button>
-      </div>
-
       <div className="timing-tool-group bpm-group">
         <CurrentBpmControl chart={chart} onPause={onPause} />
         {[-0.1, -0.01, 0.01, 0.1].map((delta) => (
