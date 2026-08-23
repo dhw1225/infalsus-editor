@@ -22,10 +22,11 @@ Playwright 还覆盖 F10/模式公告、编辑与沉浸切换时选择/历史/�
 pnpm test
 pnpm build
 pnpm test:e2e
+pnpm exec playwright test --workers=1
 pnpm test:perf
 pnpm release:check
 pnpm release:smoke
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-当前环境最近一次验证为 31 个 Vitest 文件、217 项 TypeScript 测试、单 worker 下 37 项 Playwright Chromium 流程和 14 项 Rust 测试；`pnpm test:perf` 两项与 `pnpm release:check` 同时通过。Inspector 批量编辑与人工定时命令均保持“无变化无历史”，同名资源替换不制造空历史，全局偏好与工作区模式不进入 bundle/dirty/history。各门禁范围见 `implementation-status.md` 的 Current verification。
+当前环境最近一次验证为 31 个 Vitest 文件、218 项 TypeScript 测试、单 worker 下 38 项 Playwright Chromium 流程和 14 项 Rust 测试；`pnpm test:perf` 两项与 `pnpm release:check` 同时通过。Inspector 批量编辑与人工定时命令均保持“无变化无历史”，同名资源替换不制造空历史，全局偏好与工作区模式不进入 bundle/dirty/history。各门禁范围见 `implementation-status.md` 的 Current verification。

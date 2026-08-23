@@ -12,6 +12,7 @@ import {
 } from "../src/core/perspective";
 import { parseRationalInput, rationalToNumber } from "../src/core/rational";
 import { DEFAULT_TRACK_SPEED, TRACK_VISUAL_LENGTH_US } from "../src/core/visualTiming";
+import { waitForSceneReady } from "./helpers/scene-ready";
 
 function rationalInputNumber(value: string): number {
   return rationalToNumber(parseRationalInput(value));
@@ -617,6 +618,7 @@ test("blocks delete and undo shortcuts while playback is active", async ({ page 
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
 
   const viewport = page.getByTestId("perspective-editor");
+  await waitForSceneReady(viewport);
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
   const layout = createPerspectiveLayout(box!.width, box!.height);
@@ -691,7 +693,7 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await expect(page.locator(".timeline-timing-tools")).toBeHidden();
 
   const viewport = page.getByTestId("perspective-editor");
-  await expect(viewport.locator("canvas")).toBeVisible();
+  await waitForSceneReady(viewport);
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
   const width = box?.width ?? 800;

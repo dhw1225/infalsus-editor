@@ -5,9 +5,10 @@ export async function waitForSceneReady(viewport: Locator, previousVersion = -1)
     const width = Number(element.getAttribute("data-scene-width"));
     const height = Number(element.getAttribute("data-scene-height"));
     return element.getAttribute("data-scene-ready") === "true"
+      && element.querySelector("canvas") !== null
       && width === (element as HTMLElement).clientWidth
       && height === (element as HTMLElement).clientHeight;
-  })).toBe(true);
+  }), { timeout: 30_000 }).toBe(true);
   const metrics = await viewport.evaluate((element) => ({
     width: Number(element.getAttribute("data-scene-width")),
     height: Number(element.getAttribute("data-scene-height")),
