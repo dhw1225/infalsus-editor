@@ -37,6 +37,8 @@ function storeSkyArea(
 describe("command history", () => {
   beforeEach(() => {
     useEditorStore.getState().createProject("minimal", "", "Store Test");
+    useEditorStore.getState().setSkySnapEnabled(true);
+    useEditorStore.getState().setSkySnapDenominator(64);
     useEditorStore.getState().setTool("tap");
   });
 
@@ -463,6 +465,137 @@ describe("command history", () => {
     expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "flick-properties", width: rationalFromFloat(2) })).toBe(false);
   });
 
+  it("keeps horizontal SKY snap settings as session-only preferences", () => {
+    const state = useEditorStore.getState();
+    state.markSaved();
+    const bundleBefore = state.bundle;
+    const historyLength = state.past.length;
+
+    expect(state.skySnapEnabled).toBe(true);
+    expect(state.skySnapDenominator).toBe(64);
+    state.setSkySnapEnabled(false);
+    state.setSkySnapDenominator(32);
+    expect(useEditorStore.getState().skySnapEnabled).toBe(false);
+    expect(useEditorStore.getState().skySnapDenominator).toBe(32);
+    state.setSkySnapDenominator(79);
+
+    const updated = useEditorStore.getState();
+    expect(updated.skySnapDenominator).toBe(64);
+    expect(updated.bundle).toBe(bundleBefore);
+    expect(updated.past).toHaveLength(historyLength);
+    expect(updated.dirty).toBe(false);
+  });
+
+  it("uses the selected denominator for Flick and SkyArea placement", () => {
+    const state = useEditorStore.getState();
+    state.setSkySnapDenominator(32);
+    state.markSaved();
+    const historyLength = state.past.length;
+
+    state.setTool("flick-left");
+    const flickId = state.addAt(100_000, 0.37)!;
+    state.setTool("sky-area");
+    const skyAreaId = state.addAt(300_000, 0.41)!;
+
+    const chart = useEditorStore.getState().bundle!.charts.minimal!;
+    const flick = chart.notes.find((note) => note.id === flickId);
+    const skyArea = chart.notes.find((note) => note.id === skyAreaId);
+    expect(flick?.type).toBe("flick");
+    if (flick?.type === "flick") {
+      expect(flick.center.denominator).toBe(32);
+      expect(flick.width.denominator).toBe(32);
+    }
+    expect(skyArea?.type).toBe("field");
+    if (skyArea?.type === "field") {
+      for (const segment of skyArea.segments) {
+        expect(segment.start.center.denominator).toBe(32);
+        expect(segment.start.width.denominator).toBe(32);
+        expect(segment.end.center.denominator).toBe(32);
+        expect(segment.end.width.denominator).toBe(32);
+      }
+    }
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 2);
+    expect(useEditorStore.getState().dirty).toBe(true);
+  });
+
+  it("uses the gesture snapshot for fixed-grid resize and whole-SKY movement", () => {
+    const state = useEditorStore.getState();
+    state.execute("准备水平对齐手势", (draft) => {
+      draft.charts.minimal!.notes.push(
+        {
+          id: "grid-flick",
+          type: "flick",
+          timeUs: 100_000,
+          center: rational(39, 79),
+          width: rational(19, 79),
+          direction: "left",
+        },
+        storeSkyArea("grid-field", [
+          storeSkySegment(
+            "grid-segment-a",
+            200_000,
+            300_000,
+            storeSkyPoint([39, 79], [19, 79]),
+            storeSkyPoint([1, 2], [1, 4]),
+          ),
+          storeSkySegment(
+            "grid-segment-b",
+            300_000,
+            450_000,
+            storeSkyPoint([1, 2], [1, 4]),
+            storeSkyPoint([3, 5], [1, 5]),
+          ),
+        ]),
+      );
+    });
+    const historyBeforeResize = useEditorStore.getState().past.length;
+    state.setSelection(["grid-flick"]);
+    expect(state.beginNoteEdit("调整固定水平网格")).toBe(true);
+    for (const requestedEdge of [0.2, 0.200_1, 0.201]) {
+      state.previewSkyResize("grid-flick", "left", requestedEdge);
+      const current = useEditorStore.getState().bundle!.charts.minimal!.notes
+        .find((note) => note.id === "grid-flick");
+      expect(current?.type).toBe("flick");
+      if (current?.type === "flick") {
+        expect(current.center.denominator).toBe(64);
+        expect(current.width.denominator).toBe(64);
+        expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
+          .filter((issue) => issue.objectId === "grid-flick")).toEqual([]);
+      }
+    }
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyBeforeResize + 1);
+    const resized = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "grid-flick");
+    state.undo();
+    const restored = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "grid-flick");
+    expect(restored).toMatchObject({ center: rational(39, 79), width: rational(19, 79) });
+    state.redo();
+    expect(useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "grid-flick")).toEqual(resized);
+
+    state.setSelection(["grid-field"]);
+    const historyBeforeMove = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("移动固定水平网格")).toBe(true);
+    state.previewSelectionMove(0, 0.17);
+    const moved = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "grid-field");
+    expect(moved?.type).toBe("field");
+    if (moved?.type === "field") {
+      for (const segment of moved.segments) {
+        expect(segment.start.center.denominator).toBe(64);
+        expect(segment.start.width.denominator).toBe(64);
+        expect(segment.end.center.denominator).toBe(64);
+        expect(segment.end.width.denominator).toBe(64);
+      }
+      expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
+        .filter((issue) => issue.objectId === "grid-field")).toEqual([]);
+    }
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyBeforeMove + 1);
+  });
+
   it("keeps normalized track speed as a session-only preference", () => {
     useEditorStore.getState().setTrackSpeed(7.26);
     expect(useEditorStore.getState().trackSpeed).toBe(7.3);
@@ -510,6 +643,7 @@ describe("command history", () => {
     useEditorStore.getState().execute("设置 BPM", (draft) => {
       draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;
     });
+    useEditorStore.getState().setSkySnapEnabled(false);
     useEditorStore.getState().setTool("sky-area");
     const noteId = useEditorStore.getState().addAt(0, 0.5)!;
     useEditorStore.getState().appendSkyAreaSegment(noteId);
@@ -772,6 +906,7 @@ describe("command history", () => {
   });
 
   it("moves an entire SkyArea while preserving durations and resizes only one endpoint", () => {
+    useEditorStore.getState().setSkySnapEnabled(false);
     useEditorStore.getState().setTool("sky-area");
     const noteId = useEditorStore.getState().addAt(0, 0.5)!;
     const segmentId = useEditorStore.getState().appendSkyAreaSegment(noteId)!;
@@ -799,6 +934,7 @@ describe("command history", () => {
   });
 
   it("keeps Flick and SkyArea boundary gestures valid and commits each gesture once", () => {
+    useEditorStore.getState().setSkySnapEnabled(false);
     useEditorStore.getState().execute("准备 SKY 边界精度回归", (draft) => {
       draft.charts.minimal!.notes.push(
         {

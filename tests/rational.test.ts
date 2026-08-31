@@ -6,6 +6,7 @@ import {
   parseRationalInput,
   rational,
   rationalEquals,
+  rationalWithDenominator,
   subtractRational,
 } from "../src/core";
 
@@ -42,6 +43,18 @@ describe("Rational text input", () => {
     for (const input of ["", "1/0", "1/2/3", "Infinity", "NaN", "1e-3", "9007199254740992"]) {
       expect(() => parseRationalInput(input), input).toThrow();
     }
+  });
+});
+
+describe("fixed-denominator Rational values", () => {
+  it("preserves an intentional denominator without changing canonical math", () => {
+    const value = rationalWithDenominator(32, 64);
+
+    expect(value).toEqual({ numerator: 32, denominator: 64 });
+    expect(rationalEquals(value, rational(1, 2))).toBe(true);
+    expect(compareRational(value, rational(1, 2))).toBe(0);
+    expect(() => rationalWithDenominator(1, 0)).toThrow(/positive/);
+    expect(() => rationalWithDenominator(1, -2)).toThrow(/positive/);
   });
 });
 

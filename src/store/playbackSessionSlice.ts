@@ -1,8 +1,10 @@
 import {
+  DEFAULT_SKY_HORIZONTAL_DENOMINATOR,
   DEFAULT_TRACK_SPEED,
   adjacentTimelineObject,
   createId,
   normalizePlaybackRate,
+  normalizeSkyHorizontalDenominator,
   normalizeTrackSpeed,
   tempoSourceAt,
   TimingMap,
@@ -23,6 +25,8 @@ import { playbackPositionUs } from "./playbackPositionStore";
 export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (set, get) => ({
   snapSubdivision: 4,
   snapEnabled: true,
+  skySnapEnabled: true,
+  skySnapDenominator: DEFAULT_SKY_HORIZONTAL_DENOMINATOR,
   showGroundGrid: true,
   showSkyGrid: false,
   timelineView: undefined,
@@ -40,6 +44,10 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   playing: false,
   setSnapSubdivision: (snapSubdivision) => set({ snapSubdivision }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
+  setSkySnapEnabled: (skySnapEnabled) => set({ skySnapEnabled }),
+  setSkySnapDenominator: (skySnapDenominator) => set({
+    skySnapDenominator: normalizeSkyHorizontalDenominator(skySnapDenominator),
+  }),
   setShowGroundGrid: (showGroundGrid) => set({ showGroundGrid }),
   setShowSkyGrid: (showSkyGrid) => set({ showSkyGrid }),
   setTimelineView: (timelineView) => set((state) => {

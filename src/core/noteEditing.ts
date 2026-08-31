@@ -5,15 +5,26 @@ import {
   rationalFromFloat,
   RATIONAL_FLOAT_RESOLUTION,
   rationalToNumber,
+  rationalWithDenominator,
   subtractRational,
 } from "./rational";
 import type { FlickNote, SkyAreaNote, SkyAreaPoint, NoteV1, Rational } from "./types";
 
 const SKY_MIN_WIDTH = 0.01;
 export const SKY_COORDINATE_RESOLUTION = RATIONAL_FLOAT_RESOLUTION;
+export const SKY_HORIZONTAL_DENOMINATORS = [16, 32, 64, 128] as const;
+export type SkyHorizontalDenominator = typeof SKY_HORIZONTAL_DENOMINATORS[number];
+export const DEFAULT_SKY_HORIZONTAL_DENOMINATOR: SkyHorizontalDenominator = 64;
 const SKY_CENTER_RESOLUTION = SKY_COORDINATE_RESOLUTION * 2;
 const ZERO_RATIONAL = rational(0);
 const ONE_RATIONAL = rational(1);
+
+export function normalizeSkyHorizontalDenominator(value: number): SkyHorizontalDenominator {
+  const rounded = Math.round(value);
+  return SKY_HORIZONTAL_DENOMINATORS.includes(rounded as SkyHorizontalDenominator)
+    ? rounded as SkyHorizontalDenominator
+    : DEFAULT_SKY_HORIZONTAL_DENOMINATOR;
+}
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
@@ -232,6 +243,101 @@ function skyPointFromUnits(leftUnits: number, rightUnits: number): SkyAreaPoint 
   };
 }
 
+function roundFractionToInteger(numerator: bigint, denominator: bigint): bigint {
+  if (denominator <= 0n) throw new Error("Rational denominator must be positive");
+  if (numerator >= 0n) return (2n * numerator + denominator) / (2n * denominator);
+  return -((2n * -numerator + denominator) / (2n * denominator));
+}
+
+function roundRationalToInteger(value: Rational, scale: number): bigint {
+  const normalized = normalizedParts(value);
+  return roundFractionToInteger(
+    normalized.numerator * BigInt(scale),
+    normalized.denominator,
+  );
+}
+
+function clampBigInt(value: bigint, minimum: bigint, maximum: bigint): bigint {
+  return value < minimum ? minimum : value > maximum ? maximum : value;
+}
+
+function absBigInt(value: bigint): bigint {
+  return value < 0n ? -value : value;
+}
+
+function gridUnitWithMatchingEndpointParity(
+  requested: bigint,
+  fixed: bigint,
+  minimum: bigint,
+  maximum: bigint,
+): bigint {
+  const clamped = clampBigInt(requested, minimum, maximum);
+  if ((clamped + fixed) % 2n === 0n) return clamped;
+  const lower = clamped - 1n;
+  const upper = clamped + 1n;
+  const lowerValid = lower >= minimum;
+  const upperValid = upper <= maximum;
+  if (!lowerValid) return upperValid ? upper : clamped;
+  if (!upperValid) return lower;
+  return absBigInt(requested - lower) <= absBigInt(requested - upper) ? lower : upper;
+}
+
+function minimumSkyWidthUnits(minimumWidth: number, denominator: SkyHorizontalDenominator): bigint {
+  const safeMinimumWidth = Number.isFinite(minimumWidth)
+    ? clamp(minimumWidth, Number.EPSILON, 1)
+    : SKY_MIN_WIDTH;
+  return BigInt(clamp(Math.ceil(safeMinimumWidth * denominator), 1, denominator));
+}
+
+function skyPointFromGridValues(
+  centerUnits: bigint,
+  widthUnits: bigint,
+  denominator: SkyHorizontalDenominator,
+  minimumWidth: number,
+): SkyAreaPoint {
+  const denominatorUnits = BigInt(denominator);
+  const minimumWidthValue = minimumSkyWidthUnits(minimumWidth, denominator);
+  const width = clampBigInt(widthUnits, minimumWidthValue, denominatorUnits);
+  const minimumCenter = ceilDivision(width, 2n);
+  const maximumCenter = floorDivision(2n * denominatorUnits - width, 2n);
+  const center = clampBigInt(centerUnits, minimumCenter, maximumCenter);
+  return {
+    center: rationalWithDenominator(Number(center), denominator),
+    width: rationalWithDenominator(Number(width), denominator),
+  };
+}
+
+/** Quantizes a SKY point while retaining the selected native denominator. */
+export function snapSkyPointToDenominator(
+  point: SkyAreaPoint,
+  denominator: number,
+  minimumWidth = SKY_MIN_WIDTH,
+): SkyAreaPoint {
+  const grid = normalizeSkyHorizontalDenominator(denominator);
+  return skyPointFromGridValues(
+    roundRationalToInteger(point.center, grid),
+    roundRationalToInteger(point.width, grid),
+    grid,
+    minimumWidth,
+  );
+}
+
+function skyPointFromGridBounds(
+  leftUnits: bigint,
+  rightUnits: bigint,
+  denominator: SkyHorizontalDenominator,
+  minimumWidth: number,
+): SkyAreaPoint {
+  const left = leftUnits < 0n ? 0n : leftUnits > BigInt(denominator) ? BigInt(denominator) : leftUnits;
+  const right = rightUnits < left ? left : rightUnits > BigInt(denominator) ? BigInt(denominator) : rightUnits;
+  return skyPointFromGridValues(
+    roundFractionToInteger(left + right, 2n),
+    right - left,
+    denominator,
+    minimumWidth,
+  );
+}
+
 export function skyPointFromBounds(left: number, right: number): SkyAreaPoint {
   if (!Number.isFinite(left) || !Number.isFinite(right)) {
     throw new Error("SKY boundaries must be finite");
@@ -284,8 +390,40 @@ export function clampedSkyTranslation(
 export function clampedSkyPointTranslation(
   points: readonly SkyAreaPoint[],
   requestedDelta: number,
+  horizontalDenominator?: number,
 ): number {
   if (points.length === 0 || !Number.isFinite(requestedDelta)) return 0;
+  if (horizontalDenominator !== undefined) {
+    const grid = normalizeSkyHorizontalDenominator(horizontalDenominator);
+    const requestedDeltaUnits = Math.round(requestedDelta * grid);
+    if (!Number.isSafeInteger(requestedDeltaUnits)) return 0;
+    const denominatorUnits = BigInt(grid);
+    let minimumDeltaUnits: bigint | undefined;
+    let maximumDeltaUnits: bigint | undefined;
+    for (const point of points) {
+      const snapped = snapSkyPointToDenominator(point, grid);
+      const center = BigInt(snapped.center.numerator);
+      const width = BigInt(snapped.width.numerator);
+      const minimumCenter = ceilDivision(width, 2n);
+      const maximumCenter = floorDivision(2n * denominatorUnits - width, 2n);
+      const pointMinimum = minimumCenter - center;
+      const pointMaximum = maximumCenter - center;
+      minimumDeltaUnits = minimumDeltaUnits === undefined
+        || pointMinimum > minimumDeltaUnits ? pointMinimum : minimumDeltaUnits;
+      maximumDeltaUnits = maximumDeltaUnits === undefined
+        || pointMaximum < maximumDeltaUnits ? pointMaximum : maximumDeltaUnits;
+    }
+    if (minimumDeltaUnits === undefined
+      || maximumDeltaUnits === undefined
+      || minimumDeltaUnits > maximumDeltaUnits) return 0;
+    const requestedUnits = BigInt(requestedDeltaUnits);
+    const clampedUnits = requestedUnits < minimumDeltaUnits
+      ? minimumDeltaUnits
+      : requestedUnits > maximumDeltaUnits ? maximumDeltaUnits : requestedUnits;
+    const safeMaximum = BigInt(Number.MAX_SAFE_INTEGER);
+    if (clampedUnits < -safeMaximum || clampedUnits > safeMaximum) return 0;
+    return Number(clampedUnits) / grid;
+  }
   const requestedDeltaUnits = Math.round(requestedDelta * SKY_CENTER_RESOLUTION);
   if (!Number.isSafeInteger(requestedDeltaUnits)) return 0;
   const scale = BigInt(SKY_CENTER_RESOLUTION);
@@ -333,6 +471,24 @@ export function translatedSkyCenter(center: Rational, delta: number): Rational {
   return addRational(center, rational(deltaUnits, SKY_CENTER_RESOLUTION));
 }
 
+/** Translates a SKY point on a shared fixed-denominator horizontal grid. */
+export function translatedSkyPoint(
+  point: SkyAreaPoint,
+  delta: number,
+  denominator: number,
+): SkyAreaPoint {
+  const grid = normalizeSkyHorizontalDenominator(denominator);
+  const snapped = snapSkyPointToDenominator(point, grid);
+  const deltaUnits = Math.round(delta * grid);
+  if (!Number.isSafeInteger(deltaUnits)) return snapped;
+  return skyPointFromGridValues(
+    BigInt(snapped.center.numerator) + BigInt(deltaUnits),
+    BigInt(snapped.width.numerator),
+    grid,
+    SKY_MIN_WIDTH,
+  );
+}
+
 export function noteSkyBounds(note: FlickNote | SkyAreaNote): SkyBounds[] {
   if (note.type === "flick") return [skyBounds(note.center, note.width)];
   return note.segments.flatMap((segment) => [
@@ -351,7 +507,51 @@ export function resizeSkyPoint(
   edge: "left" | "right",
   requestedEdge: number,
   minimumWidth = SKY_MIN_WIDTH,
+  horizontalDenominator?: number,
 ): SkyAreaPoint {
+  if (horizontalDenominator !== undefined) {
+    const grid = normalizeSkyHorizontalDenominator(horizontalDenominator);
+    const snapped = snapSkyPointToDenominator(point, grid, minimumWidth);
+    if (!Number.isFinite(requestedEdge)) return snapped;
+    const center = BigInt(snapped.center.numerator);
+    const width = BigInt(snapped.width.numerator);
+    const minimumWidthValue = minimumSkyWidthUnits(minimumWidth, grid);
+    const requestedUnits = BigInt(Math.round(clamp(requestedEdge, 0, 1) * grid));
+    if (edge === "left") {
+      const fixedUnits = clampBigInt(
+        roundFractionToInteger(2n * center + width, 2n),
+        minimumWidthValue,
+        BigInt(grid),
+      );
+      const movingUnits = clampBigInt(
+        gridUnitWithMatchingEndpointParity(
+          requestedUnits,
+          fixedUnits,
+          0n,
+          fixedUnits - minimumWidthValue,
+        ),
+        0n,
+        fixedUnits - minimumWidthValue,
+      );
+      return skyPointFromGridBounds(movingUnits, fixedUnits, grid, minimumWidth);
+    }
+    const fixedUnits = clampBigInt(
+      roundFractionToInteger(2n * center - width, 2n),
+      0n,
+      BigInt(grid) - minimumWidthValue,
+    );
+    const movingUnits = clampBigInt(
+      gridUnitWithMatchingEndpointParity(
+        requestedUnits,
+        fixedUnits,
+        fixedUnits + minimumWidthValue,
+        BigInt(grid),
+      ),
+      fixedUnits + minimumWidthValue,
+      BigInt(grid),
+    );
+    return skyPointFromGridBounds(fixedUnits, movingUnits, grid, minimumWidth);
+  }
   const bounds = skyBounds(point.center, point.width);
   const safeMinimumWidth = clamp(minimumWidth, Number.EPSILON, 1);
   const minimumWidthUnits = clamp(

@@ -8,7 +8,7 @@ test("startup hands focus to the editor before menu interaction", async ({ page 
   await dialog.locator(".dialog-actions .primary").click();
 
   const playback = page.getByRole("textbox", { name: "播放倍率" });
-  const subdivision = page.locator(".secondary-controls select");
+  const subdivision = page.locator(".secondary-controls label").filter({ hasText: "分音" }).locator("select");
   await expect(page.locator(".app-shell")).toBeVisible();
   await expect(page.locator(".topbar")).toBeFocused();
 

@@ -7,6 +7,7 @@ import {
   isSkyAreaNote,
   noteSkyPoints,
   selectionHorizontalMode,
+  translatedSkyPoint,
   translatedSkyCenter,
   type ChartV1,
   type ControlEvent,
@@ -110,6 +111,7 @@ export function selectionHorizontalDeltas(
   notes: readonly NoteV1[],
   events: readonly ControlEvent[],
   requestedDelta: number,
+  skyDenominator?: number,
 ): { groundDelta: number; skyDelta: number } {
   const groundNotes = notes.filter(
     (note): note is GroundNote => note.type === "tap" || note.type === "hold",
@@ -126,7 +128,7 @@ export function selectionHorizontalDeltas(
       ? clampedGroundTranslation(groundNotes, requestedDelta, laneEvents.map((event) => event.lane))
       : 0,
     skyDelta: horizontalMode === "sky" && skyNotes.length > 0
-      ? clampedSkyPointTranslation(skyNotes.flatMap(noteSkyPoints), requestedDelta)
+      ? clampedSkyPointTranslation(skyNotes.flatMap(noteSkyPoints), requestedDelta, skyDenominator)
       : 0,
   };
 }
@@ -136,17 +138,32 @@ export function translateNote(
   deltaTimeUs: number,
   groundDelta: number,
   skyDelta: number,
+  skyDenominator?: number,
 ): void {
   shiftNoteTime(note, deltaTimeUs);
   if (groundDelta === 0 && skyDelta === 0) return;
   if (note.type === "tap" || note.type === "hold") {
     note.laneStart += groundDelta;
   } else if (note.type === "flick") {
-    note.center = translatedSkyCenter(note.center, skyDelta);
+    if (skyDenominator === undefined) {
+      note.center = translatedSkyCenter(note.center, skyDelta);
+    } else {
+      const translated = translatedSkyPoint(
+        { center: note.center, width: note.width },
+        skyDelta,
+        skyDenominator,
+      );
+      note.center = translated.center;
+      note.width = translated.width;
+    }
   } else {
     for (const segment of note.segments) {
-      segment.start.center = translatedSkyCenter(segment.start.center, skyDelta);
-      segment.end.center = translatedSkyCenter(segment.end.center, skyDelta);
+      segment.start = skyDenominator === undefined
+        ? { ...segment.start, center: translatedSkyCenter(segment.start.center, skyDelta) }
+        : translatedSkyPoint(segment.start, skyDelta, skyDenominator);
+      segment.end = skyDenominator === undefined
+        ? { ...segment.end, center: translatedSkyCenter(segment.end.center, skyDelta) }
+        : translatedSkyPoint(segment.end, skyDelta, skyDenominator);
     }
   }
 }

@@ -9,6 +9,7 @@ import type {
   NoteV1,
   ProjectBundleV1,
   Rational,
+  SkyHorizontalDenominator,
   TimelineObject,
   TimelineView,
   Tool,
@@ -133,6 +134,8 @@ export interface SelectionSlice {
 export interface PlaybackSessionSlice {
   snapSubdivision: number;
   snapEnabled: boolean;
+  skySnapEnabled: boolean;
+  skySnapDenominator: SkyHorizontalDenominator;
   showGroundGrid: boolean;
   showSkyGrid: boolean;
   timelineView?: TimelineView;
@@ -150,6 +153,8 @@ export interface PlaybackSessionSlice {
   playing: boolean;
   setSnapSubdivision: (value: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
+  setSkySnapEnabled: (enabled: boolean) => void;
+  setSkySnapDenominator: (value: number) => void;
   setShowGroundGrid: (showGroundGrid: boolean) => void;
   setShowSkyGrid: (showSkyGrid: boolean) => void;
   setTimelineView: (view?: TimelineView) => void;

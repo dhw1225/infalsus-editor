@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_SKY_HORIZONTAL_DENOMINATOR,
+  SKY_HORIZONTAL_DENOMINATORS,
   clampedSkyPointTranslation,
   clampedSkyTranslation,
   clampedGroundTranslation,
   groundNotesOverlap,
   legalGroundLaneStart,
   mirroredNote,
+  normalizeSkyHorizontalDenominator,
   quantizedSkyCenter,
   rectangleIntersectsPolygon,
   rational,
@@ -14,8 +17,10 @@ import {
   rationalToNumber,
   resizeSkyPoint,
   skyPointBoundsWithinTrack,
+  snapSkyPointToDenominator,
   subtractRational,
   translatedSkyCenter,
+  translatedSkyPoint,
 } from "../src/core";
 
 function expectExactEdge(
@@ -33,7 +38,92 @@ function expectExactEdge(
   expect(edgeNumerator).toBe(BigInt(expected) * edgeDenominator);
 }
 
+function exactEdge(
+  point: { center: { numerator: number; denominator: number }; width: { numerator: number; denominator: number } },
+  edge: "left" | "right",
+) {
+  return rational(
+    2 * point.center.numerator * point.width.denominator
+      + (edge === "right" ? 1 : -1) * point.width.numerator * point.center.denominator,
+    2 * point.center.denominator * point.width.denominator,
+  );
+}
+
+function expectFixedDenominator(
+  point: { center: { denominator: number }; width: { denominator: number } },
+  denominator: number,
+) {
+  expect(point.center.denominator).toBe(denominator);
+  expect(point.width.denominator).toBe(denominator);
+}
+
 describe("note editing geometry", () => {
+  it("normalizes the supported horizontal denominators", () => {
+    expect(SKY_HORIZONTAL_DENOMINATORS).toEqual([16, 32, 64, 128]);
+    expect(DEFAULT_SKY_HORIZONTAL_DENOMINATOR).toBe(64);
+    for (const denominator of SKY_HORIZONTAL_DENOMINATORS) {
+      expect(normalizeSkyHorizontalDenominator(denominator)).toBe(denominator);
+    }
+    expect(normalizeSkyHorizontalDenominator(79)).toBe(64);
+    expect(normalizeSkyHorizontalDenominator(Number.NaN)).toBe(64);
+  });
+
+  it("quantizes SKY centre and width while retaining the selected denominator", () => {
+    const aligned = snapSkyPointToDenominator({
+      center: rational(39, 79),
+      width: rational(19, 79),
+    }, 64);
+
+    expect(aligned).toEqual({
+      center: { numerator: 32, denominator: 64 },
+      width: { numerator: 15, denominator: 64 },
+    });
+    expectFixedDenominator(aligned, 64);
+    expect(skyPointBoundsWithinTrack(aligned)).toBe(true);
+  });
+
+  it("rebuilds both SKY resize edges from a stable snapshot", () => {
+    const source = {
+      center: rational(39, 79),
+      width: rational(19, 79),
+    };
+    const leftResizes = [0.2, 0.200_1, 0.201].map((requestedEdge) => (
+      resizeSkyPoint(source, "left", requestedEdge, undefined, 64)
+    ));
+    const rightResizes = [0.8, 0.800_1, 0.801].map((requestedEdge) => (
+      resizeSkyPoint(source, "right", requestedEdge, undefined, 64)
+    ));
+
+    expect(leftResizes[0]).toEqual(leftResizes[1]);
+    expect(leftResizes[1]).toEqual(leftResizes[2]);
+    expect(rightResizes[0]).toEqual(rightResizes[1]);
+    expect(rightResizes[1]).toEqual(rightResizes[2]);
+    for (const resized of [...leftResizes, ...rightResizes]) {
+      expectFixedDenominator(resized, 64);
+      expect(skyPointBoundsWithinTrack(resized)).toBe(true);
+    }
+    expect(rationalEquals(exactEdge(leftResizes[0], "right"), rational(5, 8))).toBe(true);
+    expect(rationalEquals(exactEdge(rightResizes[0], "left"), rational(25, 64))).toBe(true);
+  });
+
+  it("moves SKY points on the shared denominator grid without changing snapped widths", () => {
+    const points = [
+      { center: rational(39, 79), width: rational(19, 79) },
+      { center: rational(1, 2), width: rational(1, 4) },
+    ];
+    const delta = clampedSkyPointTranslation(points, 0.17, 64);
+    const moved = points.map((point) => translatedSkyPoint(point, delta, 64));
+    const repeated = points.map((point) => translatedSkyPoint(point, delta, 64));
+
+    expect(Number.isInteger(delta * 64)).toBe(true);
+    expect(moved).toEqual(repeated);
+    moved.forEach((point, index) => {
+      expectFixedDenominator(point, 64);
+      expect(point.width).toEqual(snapSkyPointToDenominator(points[index], 64).width);
+      expect(skyPointBoundsWithinTrack(point)).toBe(true);
+    });
+  });
+
   it("keeps ground notes in legal side and multi-lane ranges", () => {
     expect(legalGroundLaneStart(-3, 1)).toBe(0);
     expect(legalGroundLaneStart(8, 1)).toBe(5);

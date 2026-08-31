@@ -4,6 +4,7 @@ import {
   DIFFICULTIES,
   DIFFICULTY_LABELS,
   parsePlaybackRateInput,
+  SKY_HORIZONTAL_DENOMINATORS,
   snapSubdivisionLabel,
   type Difficulty,
 } from "../core";
@@ -189,9 +190,13 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
     setShowSkyGrid: editor.setShowSkyGrid,
     setSnapEnabled: editor.setSnapEnabled,
     setSnapSubdivision: editor.setSnapSubdivision,
+    setSkySnapDenominator: editor.setSkySnapDenominator,
+    setSkySnapEnabled: editor.setSkySnapEnabled,
     setTrackSpeed: editor.setTrackSpeed,
     showGroundGrid: editor.showGroundGrid,
     showSkyGrid: editor.showSkyGrid,
+    skySnapDenominator: editor.skySnapDenominator,
+    skySnapEnabled: editor.skySnapEnabled,
     snapEnabled: editor.snapEnabled,
     snapSubdivision: editor.snapSubdivision,
     trackSpeed: editor.trackSpeed,
@@ -302,6 +307,8 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
           <div className="secondary-controls">
             <label>分音<select value={state.snapSubdivision} onChange={(event) => state.setSnapSubdivision(Number(event.target.value))}>{SNAP_SUBDIVISIONS.map((subdivision) => <option key={subdivision} value={subdivision}>{snapSubdivisionLabel(subdivision)}</option>)}</select></label>
             <label className="toggle-label"><input type="checkbox" checked={state.snapEnabled} onChange={(event) => state.setSnapEnabled(event.target.checked)} />吸附</label>
+            <label>水平分母<select aria-label="水平分母" value={state.skySnapDenominator} onChange={(event) => state.setSkySnapDenominator(Number(event.target.value))}>{SKY_HORIZONTAL_DENOMINATORS.map((denominator) => <option key={denominator} value={denominator}>{denominator}</option>)}</select></label>
+            <label className="toggle-label"><input type="checkbox" aria-label="水平对齐" checked={state.skySnapEnabled} onChange={(event) => state.setSkySnapEnabled(event.target.checked)} />水平对齐</label>
             <label className="track-speed-control">谱面流速<input className="range" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed} onChange={(event) => state.setTrackSpeed(Number(event.target.value))} /><span>{state.trackSpeed.toFixed(1)}</span></label>
             <div className="grid-toggle-group" role="group" aria-label="平面网格">
               <Button compact className={`grid-toggle ground ${state.showGroundGrid ? "active" : ""}`} aria-pressed={state.showGroundGrid} title={state.showGroundGrid ? "隐藏 GROUND 分音网格" : "显示 GROUND 分音网格"} onClick={() => state.setShowGroundGrid(!state.showGroundGrid)}>GROUND 网格</Button>

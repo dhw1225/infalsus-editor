@@ -17,6 +17,7 @@ import {
   projectBundleSchema,
   resizeSkyPoint,
   selectionHorizontalMode,
+  snapSkyPointToDenominator,
   TimingMap,
   type ChartV1,
   type ControlEvent,
@@ -296,6 +297,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const { tool, activeDifficulty } = state;
     const sourceChart = chartOf(state.bundle, activeDifficulty);
     const defaultDurationUs = new TimingMap(sourceChart).durationUsForBeats(timeUs, 1);
+    const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
     const targetLane = Math.round(laneOrPosition);
     const laneEventEnabled = tool === "lane"
       ? !laneVisibleAt(sourceChart.events, targetLane, timeUs)
@@ -326,19 +328,32 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         case "flick-left":
         case "flick-right": {
           const width = rationalFromFloat(0.18);
+          const point = skyDenominator === undefined
+            ? { center: quantizedSkyCenter(laneOrPosition, width), width }
+            : snapSkyPointToDenominator(
+              { center: quantizedSkyCenter(laneOrPosition, width), width },
+              skyDenominator,
+            );
           chart.notes.push({
             id,
             type: "flick",
             timeUs,
-            center: quantizedSkyCenter(laneOrPosition, width),
-            width,
+            center: point.center,
+            width: point.width,
             direction: tool === "flick-left" ? "left" : "right",
           });
           break;
         }
         case "sky-area": {
           const center = Math.min(0.8, Math.max(0.2, laneOrPosition));
-          chart.notes.push(createSkyAreaNote(id, timeUs, defaultDurationUs, center));
+          const skyArea = createSkyAreaNote(id, timeUs, defaultDurationUs, center);
+          if (skyDenominator !== undefined) {
+            for (const segment of skyArea.segments) {
+              segment.start = snapSkyPointToDenominator(segment.start, skyDenominator);
+              segment.end = snapSkyPointToDenominator(segment.end, skyDenominator);
+            }
+          }
+          chart.notes.push(skyArea);
           break;
         }
         case "tempo":
@@ -501,17 +516,29 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const sourceEvents = sourceChart.events.filter((event) => selected.has(event.id));
     if (sourceNotes.length + sourceEvents.length === 0) return state;
     const safeDeltaTimeUs = Math.round(deltaTimeUs);
+    const skyDenominator = state.skySnapEnabled
+      && Number.isFinite(horizontalDelta)
+      && Math.round(horizontalDelta * state.skySnapDenominator) !== 0
+      ? state.skySnapDenominator
+      : undefined;
     const { groundDelta, skyDelta } = selectionHorizontalDeltas(
       sourceNotes,
       sourceEvents,
       horizontalDelta,
+      skyDenominator,
     );
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
       const chart = draft.charts[gesture.activeDifficulty];
       if (!chart) return;
       for (const target of chart.notes) {
         if (!selected.has(target.id)) continue;
-        translateNote(target as unknown as NoteV1, safeDeltaTimeUs, groundDelta, skyDelta);
+        translateNote(
+          target as unknown as NoteV1,
+          safeDeltaTimeUs,
+          groundDelta,
+          skyDelta,
+          skyDenominator,
+        );
       }
       for (const target of chart.events) {
         if (!selected.has(target.id)) continue;
@@ -537,6 +564,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
   previewSkyResize: (noteId, edge, requestedEdge, segmentId, endpoint) => set((state) => {
     const gesture = state.noteEditGesture;
     if (!gesture) return state;
+    const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
     const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
     if (!source || (source.type !== "flick" && !isSkyAreaNote(source))) return state;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
@@ -547,6 +575,8 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
           { center: source.center, width: source.width },
           edge,
           requestedEdge,
+          undefined,
+          skyDenominator,
         );
         target.center = resized.center;
         target.width = resized.width;
@@ -556,7 +586,13 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       const sourceSegment = source.segments.find((segment) => segment.id === segmentId);
       const targetSegment = target.segments.find((segment) => segment.id === segmentId);
       if (!sourceSegment || !targetSegment) return;
-      targetSegment[endpoint] = resizeSkyPoint(sourceSegment[endpoint], edge, requestedEdge);
+      targetSegment[endpoint] = resizeSkyPoint(
+        sourceSegment[endpoint],
+        edge,
+        requestedEdge,
+        undefined,
+        skyDenominator,
+      );
     });
     return {
       bundle,

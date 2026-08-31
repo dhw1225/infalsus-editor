@@ -51,6 +51,24 @@ export function rational(numerator: number, denominator = 1): Rational {
   };
 }
 
+/**
+ * Creates a Rational with an intentional, non-reduced denominator.
+ *
+ * Most chart math should continue to use rational, which canonicalizes
+ * values. Interactive horizontal SKY snapping is the exception: the native
+ * position/width pair needs to retain the selected authoring denominator.
+ */
+export function rationalWithDenominator(numerator: number, denominator = 1): Rational {
+  if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator)) {
+    throw new Error("Rational values must be safe integers");
+  }
+  if (denominator <= 0) throw new Error("Rational denominator must be positive");
+  return {
+    numerator,
+    denominator,
+  };
+}
+
 export function rationalFromFloat(value: number, resolution = RATIONAL_FLOAT_RESOLUTION): Rational {
   if (!Number.isFinite(value)) throw new Error("Rational source must be finite");
   return rational(Math.round(value * resolution), resolution);

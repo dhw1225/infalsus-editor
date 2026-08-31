@@ -7,6 +7,7 @@ import {
   parsePortableProject,
   parseProjectBundle,
   rational,
+  rationalWithDenominator,
   serializePortableProject,
   stringifyProjectBundle,
   validateChart,
@@ -238,6 +239,45 @@ describe("native chart text", () => {
       "lane(120,1,2)",
       "skyarea(400,2,4,1,3,4,1,1,2,600)",
     ]);
+  });
+
+  it("exports fixed-denominator SKY pairs through the existing native format", () => {
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    chart.notes.push(
+      {
+        id: "fixed-flick",
+        type: "flick",
+        timeUs: 0,
+        center: rationalWithDenominator(32, 64),
+        width: rationalWithDenominator(15, 64),
+        direction: "left",
+      },
+      {
+        id: "fixed-field",
+        type: "field",
+        nativeGroupId: 3,
+        segments: [{
+          id: "fixed-segment",
+          startUs: 100_000,
+          endUs: 200_000,
+          start: {
+            center: rationalWithDenominator(32, 64),
+            width: rationalWithDenominator(15, 64),
+          },
+          end: {
+            center: rationalWithDenominator(40, 64),
+            width: rationalWithDenominator(16, 64),
+          },
+          leftEasing: "linear",
+          rightEasing: "linear",
+        }],
+      },
+    );
+
+    const exported = exportNativeChart(chart);
+    expect(exported.text).toContain("flick(0,32,64,15,16)");
+    expect(exported.text).toContain("skyarea(100,32,64,15,40,64,16,0,0,100,3)");
+    expect(parseNativeChart(exported.text).chart.notes).toHaveLength(2);
   });
 
   it("preserves native rows whose fixed-point values or tails exceed safe integers", () => {
