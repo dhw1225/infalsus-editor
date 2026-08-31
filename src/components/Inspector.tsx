@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  canMergeSkyAreas,
   compareRational,
   formatRationalDisplay,
   formatBeatCount,
@@ -839,7 +840,7 @@ function MultiSelectionInspector({
           </label>
         </>
       )}
-      <p className="multi-selection-note">SkyArea 几何和控制事件参数暂不支持批量修改。</p>
+      <p className="multi-selection-note">SkyArea 几何和控制事件参数暂不支持批量修改；符合条件的相邻 SkyArea 可在上方合并。</p>
     </div>
   );
 }
@@ -921,8 +922,10 @@ export function Inspector() {
   const mirrorSelected = useEditorStore((state) => state.mirrorSelected);
   const copySelected = useEditorStore((state) => state.copySelected);
   const cutSelected = useEditorStore((state) => state.cutSelected);
+  const mergeSelectedSkyAreas = useEditorStore((state) => state.mergeSelectedSkyAreas);
   const deleteSelected = useEditorStore((state) => state.deleteSelected);
   const playing = useEditorStore((state) => state.playing);
+  const noteEditGesture = useEditorStore((state) => state.noteEditGesture);
   const tool = useEditorStore((state) => state.tool);
   if (!bundle || !difficulty) return null;
   const chart = activeChart({ bundle, activeDifficulty: difficulty });
@@ -932,6 +935,9 @@ export function Inspector() {
   const selectedNote = selectedIds.length === 1 ? selectedNotes[0] : undefined;
   const selectedEvent = selectedIds.length === 1 ? selectedEvents[0] : undefined;
   const multipleSelected = selectedIds.length > 1;
+  const selectedSkyAreas = selectedNotes.filter((note): note is SkyAreaNote => isSkyAreaNote(note));
+  const allSelectedSkyAreas = selectedIds.length > 1 && selectedSkyAreas.length === selectedIds.length;
+  const canMerge = allSelectedSkyAreas && canMergeSkyAreas(selectedSkyAreas);
   const canMirror = !playing && selectedNotes.length > 0 && selectedEvents.length === 0
     && selectedNotes.length === selectedIds.length;
   const issues = validateChart(chart);
@@ -945,6 +951,14 @@ export function Inspector() {
           <button type="button" onClick={copySelected} title="Ctrl+C">复制</button>
           <button type="button" onClick={cutSelected} disabled={playing} title="Ctrl+X">剪切</button>
           <button type="button" onClick={mirrorSelected} disabled={!canMirror} title="左右镜像 (M)">左右镜像</button>
+          {allSelectedSkyAreas && (
+            <button
+              type="button"
+              onClick={mergeSelectedSkyAreas}
+              disabled={playing || Boolean(noteEditGesture) || !canMerge}
+              title={canMerge ? "合并时间连续且水平相接的 SkyArea" : "只能合并时间首尾相接且水平范围相交的 SkyArea"}
+            >合并 SkyArea</button>
+          )}
           <button type="button" onClick={deleteSelected}>删除</button>
         </div>
       )}

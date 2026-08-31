@@ -52,6 +52,12 @@ function pulsedWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
   return buffer;
 }
 
+const mergeableSkyAreaChart = [
+  "chart(120,4)",
+  "skyarea(0,30,100,20,30,100,20,0,0,500,1)",
+  "skyarea(500,50,100,20,50,100,20,0,0,500,2)",
+].join("\n");
+
 const TAURI_CSP = "default-src 'self' customprotocol: asset:; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'";
 
 async function installTauriCsp(page: Page): Promise<void> {
@@ -278,6 +284,44 @@ test("initializes the perspective preview under the Tauri CSP", async ({ page })
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.5) });
   await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+});
+
+test("merges selected contiguous SkyAreas from the Inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "导入原生谱面" }).click();
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: "Mergeable SkyAreas.spc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(mergeableSkyAreaChart, "utf8"),
+  });
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await waitForSceneReady(viewport);
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+
+  await viewport.click({ position: skyPoint(layout, 0.3, 0.12) });
+  await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
+  await waitForSceneReady(viewport);
+  await page.keyboard.down("Control");
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.45) });
+  await page.keyboard.up("Control");
+  await expect(page.getByText("已选择 2 个对象", { exact: true })).toBeVisible();
+  const mergeButton = page.getByRole("button", { name: "合并 SkyArea", exact: true });
+  await expect(mergeButton).toBeEnabled();
+
+  await mergeButton.click();
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
+  await expect(page.locator(".segment-tabs button")).toHaveCount(2);
+  await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
 });
 
 test("falls back to Canvas when WebGL is unavailable for a dense native chart", async ({ page }) => {

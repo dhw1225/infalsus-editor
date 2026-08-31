@@ -1,5 +1,6 @@
 import { produceWithPatches, type Draft } from "immer";
 import {
+  canMergeSkyAreas,
   compareRational,
   createId,
   createSkyAreaNote,
@@ -8,6 +9,7 @@ import {
   laneVisibleAt,
   mirroredNote,
   objectIdsInTimeRange,
+  orderSkyAreasForMerge,
   quantizedSkyCenter,
   rational,
   rationalEquals,
@@ -20,6 +22,7 @@ import {
   type ControlEvent,
   type NoteV1,
   type ProjectBundleV1,
+  type SkyAreaNote,
 } from "../core";
 import {
   chartOf,
@@ -725,6 +728,49 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         "镜像包含未知原生 Flick 方向码；该值已转换为镜像后的标准 4/16 方向码，可通过撤销恢复。",
       );
     }
+    return true;
+  },
+
+  mergeSelectedSkyAreas: () => {
+    const state = get();
+    if (state.playing || state.noteEditGesture || !state.bundle || !state.activeDifficulty
+      || state.selectedIds.length < 2) return false;
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) return false;
+    const selected = new Set(state.selectedIds);
+    const selectedNotes = chart.notes.filter((note) => selected.has(note.id));
+    if (selectedNotes.length !== selected.size || selectedNotes.some((note) => !isSkyAreaNote(note))) {
+      set({ statusMessage: "只能合并 SkyArea 对象" });
+      return false;
+    }
+    const skyAreas = selectedNotes.filter((note): note is SkyAreaNote => isSkyAreaNote(note));
+    const ordered = orderSkyAreasForMerge(skyAreas);
+    if (!canMergeSkyAreas(ordered)) {
+      set({ statusMessage: "SkyArea 必须按时间首尾相接，且连接处水平范围相交" });
+      return false;
+    }
+
+    const survivor = ordered[0];
+    const selectedNoteIds = new Set(ordered.map((note) => note.id));
+    const mergedSegments = ordered
+      .flatMap((note) => note.segments.map((segment) => structuredClone(segment)))
+      .sort((left, right) => left.startUs < right.startUs ? -1 : left.startUs > right.startUs ? 1 : 0);
+    const merged: SkyAreaNote = {
+      ...structuredClone(survivor),
+      segments: mergedSegments,
+    };
+    const nextNotes = chart.notes.flatMap((note) => {
+      if (note.id === survivor.id) return [merged];
+      if (selectedNoteIds.has(note.id)) return [];
+      return [note];
+    });
+    const committed = state.execute("合并 SkyArea", (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (!target) return;
+      target.notes = nextNotes as Draft<NoteV1>[];
+    });
+    if (!committed) return false;
+    set({ selectedIds: [survivor.id], activeSkyAreaSegmentId: undefined });
     return true;
   },
 

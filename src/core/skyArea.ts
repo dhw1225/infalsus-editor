@@ -1,6 +1,7 @@
-import { rationalToNumber } from "./rational";
+import { rational, rationalToNumber } from "./rational";
 import { skyPointFromBounds } from "./noteEditing";
-import type { Easing, SkyAreaPoint, SkyAreaSegment } from "./types";
+import { noteEndUs, noteStartUs } from "./types";
+import type { Easing, Rational, SkyAreaNote, SkyAreaPoint, SkyAreaSegment } from "./types";
 
 export const SKY_AREA_BOUNDARY_TOLERANCE = 0.02;
 export const SKY_AREA_SAFE_DURATION_US = 300_000;
@@ -10,6 +11,107 @@ const SKY_AREA_JOIN_EPSILON = 1e-6;
 export interface SkyAreaBoundarySpan {
   left: number;
   right: number;
+}
+
+interface ExactBoundary {
+  numerator: bigint;
+  denominator: bigint;
+}
+
+function exactRationalParts(value: Rational): { numerator: bigint; denominator: bigint } {
+  const normalized = rational(value.numerator, value.denominator);
+  return {
+    numerator: BigInt(normalized.numerator),
+    denominator: BigInt(normalized.denominator),
+  };
+}
+
+function exactSkyBoundarySpan(point: SkyAreaPoint): { left: ExactBoundary; right: ExactBoundary } {
+  const center = exactRationalParts(point.center);
+  const width = exactRationalParts(point.width);
+  const denominator = center.denominator * width.denominator;
+  const centerNumerator = 2n * center.numerator * width.denominator;
+  const widthNumerator = width.numerator * center.denominator;
+  const left = { numerator: centerNumerator - widthNumerator, denominator };
+  const right = { numerator: centerNumerator + widthNumerator, denominator };
+  return compareExactBoundary(left, right) <= 0
+    ? { left, right }
+    : { left: right, right: left };
+}
+
+function compareExactBoundary(left: ExactBoundary, right: ExactBoundary): -1 | 0 | 1 {
+  const leftValue = left.numerator * right.denominator;
+  const rightValue = right.numerator * left.denominator;
+  return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+}
+
+function skyAreaEndpointSpansOverlap(previous: SkyAreaPoint, next: SkyAreaPoint): boolean {
+  const previousSpan = exactSkyBoundarySpan(previous);
+  const nextSpan = exactSkyBoundarySpan(next);
+  const left = compareExactBoundary(previousSpan.left, nextSpan.left) >= 0
+    ? previousSpan.left
+    : nextSpan.left;
+  const right = compareExactBoundary(previousSpan.right, nextSpan.right) <= 0
+    ? previousSpan.right
+    : nextSpan.right;
+  return compareExactBoundary(left, right) <= 0;
+}
+
+function compareInteger(
+  left: SkyAreaNote,
+  right: SkyAreaNote,
+  read: (note: SkyAreaNote) => number,
+): number {
+  const leftValue = read(left);
+  const rightValue = read(right);
+  return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+}
+
+function compareSkyAreaOrder(left: SkyAreaNote, right: SkyAreaNote): number {
+  const startComparison = compareInteger(left, right, noteStartUs);
+  if (startComparison !== 0) return startComparison;
+  const endComparison = compareInteger(left, right, noteEndUs);
+  if (endComparison !== 0) return endComparison;
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+function latestSkyAreaSegment(note: SkyAreaNote): SkyAreaSegment | undefined {
+  return note.segments.reduce<SkyAreaSegment | undefined>(
+    (latest, segment) => !latest || segment.endUs > latest.endUs ? segment : latest,
+    undefined,
+  );
+}
+
+function earliestSkyAreaSegment(note: SkyAreaNote): SkyAreaSegment | undefined {
+  return note.segments.reduce<SkyAreaSegment | undefined>(
+    (earliest, segment) => !earliest || segment.startUs < earliest.startUs ? segment : earliest,
+    undefined,
+  );
+}
+
+/** Returns whether two SkyAreas can be joined without changing either endpoint. */
+export function skyAreaJoinable(previous: SkyAreaNote, next: SkyAreaNote): boolean {
+  if (previous.segments.length === 0 || next.segments.length === 0) return false;
+  if (noteEndUs(previous) !== noteStartUs(next)) return false;
+  const previousSegment = latestSkyAreaSegment(previous);
+  const nextSegment = earliestSkyAreaSegment(next);
+  if (!previousSegment || !nextSegment) return false;
+  return skyAreaEndpointSpansOverlap(previousSegment.end, nextSegment.start);
+}
+
+/** Returns a new chronological order without mutating the selected notes. */
+export function orderSkyAreasForMerge(notes: readonly SkyAreaNote[]): SkyAreaNote[] {
+  return [...notes].sort(compareSkyAreaOrder);
+}
+
+/** Returns whether all selected SkyAreas form one time-contiguous chain. */
+export function canMergeSkyAreas(notes: readonly SkyAreaNote[]): boolean {
+  if (notes.length < 2) return false;
+  const ordered = orderSkyAreasForMerge(notes);
+  for (let index = 1; index < ordered.length; index += 1) {
+    if (!skyAreaJoinable(ordered[index - 1], ordered[index])) return false;
+  }
+  return true;
 }
 
 /**

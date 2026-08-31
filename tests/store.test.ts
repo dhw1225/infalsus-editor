@@ -1,10 +1,38 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createEmptyProject, rational, rationalFromFloat, validateChart } from "../src/core";
+import {
+  createEmptyProject,
+  rational,
+  rationalFromFloat,
+  validateChart,
+  type SkyAreaNote,
+} from "../src/core";
 import { useEditorStore } from "../src/store/editorStore";
 import {
   setPlaybackPositionUs,
   usePlaybackPositionStore,
 } from "../src/store/playbackPositionStore";
+
+function storeSkyPoint(center: [number, number], width: [number, number]) {
+  return { center: rational(center[0], center[1]), width: rational(width[0], width[1]) };
+}
+
+function storeSkySegment(
+  id: string,
+  startUs: number,
+  endUs: number,
+  start: ReturnType<typeof storeSkyPoint>,
+  end = start,
+) {
+  return { id, startUs, endUs, start, end, leftEasing: "linear" as const, rightEasing: "linear" as const };
+}
+
+function storeSkyArea(
+  id: string,
+  segments: ReturnType<typeof storeSkySegment>[],
+  nativeGroupId?: number,
+): SkyAreaNote {
+  return { id, type: "field", segments, nativeGroupId };
+}
 
 describe("command history", () => {
   beforeEach(() => {
@@ -625,6 +653,122 @@ describe("command history", () => {
     const chart = useEditorStore.getState().bundle?.charts.minimal;
     expect(chart?.notes.find((note) => note.id === firstId)).toMatchObject({ timeUs: 400_000 });
     expect(chart?.notes.find((note) => note.id === secondId)).toMatchObject({ timeUs: 500_000 });
+  });
+
+  it("merges selected contiguous SkyAreas as one undoable note", () => {
+    useEditorStore.getState().execute("准备 SkyArea 合并", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "merge-before", type: "tap", timeUs: 0, laneStart: 0, laneSpan: 1 },
+        storeSkyArea("merge-next", [storeSkySegment(
+          "merge-next-segment",
+          200_000,
+          300_000,
+          storeSkyPoint([3, 5], [1, 5]),
+          storeSkyPoint([3, 5], [1, 5]),
+        )], 22),
+        storeSkyArea("merge-first", [
+          storeSkySegment(
+            "merge-first-segment",
+            100_000,
+            200_000,
+            storeSkyPoint([1, 2], [1, 5]),
+            storeSkyPoint([1, 2], [1, 5]),
+          ),
+        ], 11),
+        { id: "merge-after", type: "tap", timeUs: 400_000, laneStart: 5, laneSpan: 1 },
+      );
+    });
+    const historyLength = useEditorStore.getState().past.length;
+    useEditorStore.getState().setSelection(["merge-next", "merge-first"]);
+
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(true);
+    let state = useEditorStore.getState();
+    expect(state.past).toHaveLength(historyLength + 1);
+    expect(state.selectedIds).toEqual(["merge-first"]);
+    expect(state.activeSkyAreaSegmentId).toBeUndefined();
+    expect(state.bundle?.charts.minimal?.notes.map((note) => note.id)).toEqual([
+      "merge-before",
+      "merge-first",
+      "merge-after",
+    ]);
+    const merged = state.bundle?.charts.minimal?.notes.find((note) => note.id === "merge-first");
+    expect(merged).toMatchObject({ id: "merge-first", type: "field", nativeGroupId: 11 });
+    if (merged?.type === "field") {
+      expect(merged.segments.map((segment) => segment.id)).toEqual([
+        "merge-first-segment",
+        "merge-next-segment",
+      ]);
+      expect(merged.segments[0].end).toEqual(storeSkyPoint([1, 2], [1, 5]));
+      expect(merged.segments[1].start).toEqual(storeSkyPoint([3, 5], [1, 5]));
+    }
+
+    useEditorStore.getState().undo();
+    state = useEditorStore.getState();
+    expect(state.bundle?.charts.minimal?.notes.map((note) => note.id)).toEqual([
+      "merge-before",
+      "merge-next",
+      "merge-first",
+      "merge-after",
+    ]);
+    expect(state.selectedIds).toEqual([]);
+
+    useEditorStore.getState().redo();
+    state = useEditorStore.getState();
+    expect(state.bundle?.charts.minimal?.notes.map((note) => note.id)).toEqual([
+      "merge-before",
+      "merge-first",
+      "merge-after",
+    ]);
+    expect(state.bundle?.charts.minimal?.notes.find((note) => note.id === "merge-first"))
+      .toMatchObject({ nativeGroupId: 11 });
+  });
+
+  it("rejects invalid, mixed, playing, and in-progress SkyArea merges without history", () => {
+    useEditorStore.getState().execute("准备无效 SkyArea 合并", (draft) => {
+      draft.charts.minimal!.notes.push(
+        storeSkyArea("invalid-first", [storeSkySegment(
+          "invalid-first-segment",
+          0,
+          100_000,
+          storeSkyPoint([1, 2], [1, 5]),
+        )]),
+        storeSkyArea("invalid-gap", [storeSkySegment(
+          "invalid-gap-segment",
+          100_001,
+          200_000,
+          storeSkyPoint([1, 2], [1, 5]),
+        )]),
+        { id: "invalid-tap", type: "tap", timeUs: 300_000, laneStart: 2, laneSpan: 1 },
+      );
+    });
+    useEditorStore.getState().setSelection(["invalid-first", "invalid-gap"]);
+    const before = useEditorStore.getState().bundle;
+    const historyLength = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(false);
+    expect(useEditorStore.getState().bundle).toBe(before);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+
+    useEditorStore.getState().setSelection(["invalid-first", "invalid-tap"]);
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(false);
+    expect(useEditorStore.getState().bundle).toBe(before);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+
+    useEditorStore.getState().setSelection(["invalid-first"]);
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(false);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+
+    useEditorStore.getState().setSelection(["invalid-first", "invalid-gap"]);
+    useEditorStore.getState().setPlaying(true);
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(false);
+    expect(useEditorStore.getState().bundle).toBe(before);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+    useEditorStore.getState().setPlaying(false);
+
+    expect(useEditorStore.getState().beginNoteEdit("阻止 SkyArea 合并")).toBe(true);
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(false);
+    expect(useEditorStore.getState().bundle).toBe(before);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+    useEditorStore.getState().cancelNoteEdit();
   });
 
   it("moves an entire SkyArea while preserving durations and resizes only one endpoint", () => {
