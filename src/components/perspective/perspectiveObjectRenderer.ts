@@ -11,6 +11,8 @@ import {
   rationalToNumber,
   skyAreaBoundsAt,
   skyAreaJoinSpans,
+  skyAreaRenderEndUs,
+  skyAreaTimesConnected,
   skyPoint,
   type ChartV1,
   type ControlEventFocus,
@@ -20,6 +22,7 @@ import {
   type PerspectivePoint,
   type SkyAreaNote,
   type SkyAreaSegment,
+  type TimingMap,
 } from "../../core";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
 import {
@@ -47,6 +50,7 @@ interface PerspectiveObjectRendererOptions {
   activeSkyAreaSegmentId?: string;
   currentTimeUs: number;
   visibleEndUs: number;
+  timing: TimingMap;
   depthFor: (timeUs: number) => number;
   registerSelectionShape: (id: string, polygon: PerspectivePoint[]) => void;
   bindNoteInteraction: (
@@ -96,6 +100,7 @@ export function renderPerspectiveObjects(
     renderDurationHandle,
     renderWidthHandle,
     selected,
+    timing,
     visibleEndUs,
   } = options;
   const THEME = layers.palette;
@@ -341,8 +346,11 @@ export function renderPerspectiveObjects(
       renderFlick(note);
     } else {
       for (const [segmentIndex, segment] of note.segments.entries()) {
+        const previous = note.segments[segmentIndex - 1];
+        const next = note.segments[segmentIndex + 1];
+        const visualEndUs = skyAreaRenderEndUs(segment.endUs, next?.startUs, timing);
         const startUs = Math.max(currentTimeUs, segment.startUs);
-        const endUs = Math.min(visibleEndUs, segment.endUs);
+        const endUs = Math.min(visibleEndUs, visualEndUs);
         if (endUs <= startUs) continue;
         const leftPoints: PerspectivePoint[] = [];
         const rightPoints: PerspectivePoint[] = [];
@@ -384,12 +392,12 @@ export function renderPerspectiveObjects(
           line(node.detail, [leftPoints[sampleIndex], rightPoints[sampleIndex]])
             .stroke({ color: THEME.skyAreaEdge, alpha: 0.18, width: 1 });
         }
-        const previous = note.segments[segmentIndex - 1];
-        const next = note.segments[segmentIndex + 1];
         const clippedStart = startUs > segment.startUs;
-        const clippedEnd = endUs < segment.endUs;
-        const connectedToPrevious = previous?.endUs === segment.startUs;
-        const connectedToNext = next?.startUs === segment.endUs;
+        const clippedEnd = endUs < visualEndUs;
+        const connectedToPrevious = previous !== undefined
+          && skyAreaTimesConnected(previous.endUs, segment.startUs, timing);
+        const connectedToNext = next !== undefined
+          && skyAreaTimesConnected(segment.endUs, next.startUs, timing);
         if (clippedStart || !connectedToPrevious) {
           drawSkyAreaEndpoint(node.detail, leftPoints[0], rightPoints[0]);
         } else if (previous) {

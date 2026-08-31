@@ -937,7 +937,8 @@ export function Inspector() {
   const multipleSelected = selectedIds.length > 1;
   const selectedSkyAreas = selectedNotes.filter((note): note is SkyAreaNote => isSkyAreaNote(note));
   const allSelectedSkyAreas = selectedIds.length > 1 && selectedSkyAreas.length === selectedIds.length;
-  const canMerge = allSelectedSkyAreas && canMergeSkyAreas(selectedSkyAreas);
+  const timing = new TimingMap(chart);
+  const canMerge = allSelectedSkyAreas && canMergeSkyAreas(selectedSkyAreas, timing);
   const canMirror = !playing && selectedNotes.length > 0 && selectedEvents.length === 0
     && selectedNotes.length === selectedIds.length;
   const issues = validateChart(chart);
@@ -956,7 +957,7 @@ export function Inspector() {
               type="button"
               onClick={mergeSelectedSkyAreas}
               disabled={playing || Boolean(noteEditGesture) || !canMerge}
-              title={canMerge ? "合并时间连续且水平相接的 SkyArea" : "只能合并时间首尾相接且水平范围相交的 SkyArea"}
+              title={canMerge ? "合并时间在当前 BPM 连接容差内且水平相接的 SkyArea" : "只能合并时间在当前 BPM 连接容差内且水平范围相交的 SkyArea"}
             >合并 SkyArea</button>
           )}
           <button type="button" onClick={deleteSelected}>删除</button>

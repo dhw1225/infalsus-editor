@@ -781,8 +781,9 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     }
     const skyAreas = selectedNotes.filter((note): note is SkyAreaNote => isSkyAreaNote(note));
     const ordered = orderSkyAreasForMerge(skyAreas);
-    if (!canMergeSkyAreas(ordered)) {
-      set({ statusMessage: "SkyArea 必须按时间首尾相接，且连接处水平范围相交" });
+    const timing = new TimingMap(chart);
+    if (!canMergeSkyAreas(ordered, timing)) {
+      set({ statusMessage: "SkyArea 必须按时间连接容差相连，且连接处水平范围相交" });
       return false;
     }
 

@@ -1,5 +1,6 @@
 import {
   rationalToNumber,
+  skyAreaRenderEndUs,
   selectWaveformLevel,
   timelineSecondTicks,
   timelineSkySegmentBoundsAt,
@@ -220,7 +221,7 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
   if (!detailedMarkers) {
     drawDensityMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus);
   } else {
-    drawDetailedMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus);
+    drawDetailedMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus, timing);
   }
 
   if (loopRange) {
@@ -334,6 +335,7 @@ function drawDetailedMarkers(
   view: TimelineView,
   surfaceWidth: number,
   controlEventFocus: ControlEventFocus,
+  timing: TimingMap,
 ): void {
   const drawingOrder = [
     ...visibleObjects.filter((object) => !isSkyTimelineObject(object)),
@@ -358,7 +360,7 @@ function drawDetailedMarkers(
       context.globalAlpha = selected.has(object.id) ? 1 : 0.72;
       context.strokeRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
     } else if (object.kind === "sky-area") {
-      drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, startX, endX, vertical, objectHeight);
+      drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, startX, endX, vertical, objectHeight, timing);
     } else if (object.kind === "flick") {
       const radius = Math.max(4, Math.min(7, objectHeight / 2 + (selected.has(object.id) ? 1 : 0)));
       const color = timelineFlickColor(object.direction ?? "right");
@@ -407,6 +409,7 @@ function drawSkyArea(
   endX: number,
   vertical: { top: number; bottom: number },
   objectHeight: number,
+  timing: TimingMap,
 ): void {
   const segments = object.skySegments ?? [];
   if (segments.length === 0) {
@@ -415,15 +418,16 @@ function drawSkyArea(
     context.strokeRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
     return;
   }
-  for (const segment of segments) {
+  for (const [segmentIndex, segment] of segments.entries()) {
+    const visualEndUs = skyAreaRenderEndUs(segment.endUs, segments[segmentIndex + 1]?.startUs, timing);
     const segmentStartX = timelineXAtTime(segment.startUs, view, surfaceWidth);
-    const segmentEndX = timelineXAtTime(segment.endUs, view, surfaceWidth);
+    const segmentEndX = timelineXAtTime(visualEndUs, view, surfaceWidth);
     const sampleCount = Math.max(4, Math.min(32, Math.ceil(Math.abs(segmentEndX - segmentStartX) / 10)));
     const leftPoints: Array<{ x: number; y: number }> = [];
     const rightPoints: Array<{ x: number; y: number }> = [];
     for (let sample = 0; sample <= sampleCount; sample += 1) {
       const progress = sample / sampleCount;
-      const timeUs = segment.startUs + (segment.endUs - segment.startUs) * progress;
+      const timeUs = segment.startUs + (visualEndUs - segment.startUs) * progress;
       const bounds = timelineSkySegmentBoundsAt(segment, progress);
       const x = timelineXAtTime(timeUs, view, surfaceWidth);
       leftPoints.push({ x, y: skyCoordinateY(bounds.left) + 0.5 });

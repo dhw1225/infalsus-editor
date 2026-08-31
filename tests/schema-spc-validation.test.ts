@@ -309,6 +309,44 @@ describe("native chart text", () => {
       expect.stringContaining("Lane time"),
     ]));
   });
+
+  it("keeps a tolerance bridge out of native SkyArea output", () => {
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    const point = { center: rational(1, 2), width: rational(1, 5) };
+    chart.notes.push({
+      id: "native-tolerance-field",
+      type: "field",
+      nativeGroupId: 3,
+      segments: [
+        {
+          id: "native-tolerance-first",
+          startUs: 0,
+          endUs: 100_000,
+          start: point,
+          end: point,
+          leftEasing: "linear",
+          rightEasing: "linear",
+        },
+        {
+          id: "native-tolerance-next",
+          startUs: 102_000,
+          endUs: 202_000,
+          start: point,
+          end: point,
+          leftEasing: "linear",
+          rightEasing: "linear",
+        },
+      ],
+    });
+
+    const exported = exportNativeChart(chart);
+    expect(exported.text).toContain("skyarea(0,5,10,2,5,10,2,0,0,100,3)");
+    expect(exported.text).toContain("skyarea(102,5,10,2,5,10,2,0,0,100,3)");
+    const reparsed = parseNativeChart(exported.text).chart;
+    const field = reparsed.notes.find((note) => note.type === "field");
+    expect(field?.type === "field" && field.segments.map(({ startUs, endUs }) => [startUs, endUs]))
+      .toEqual([[0, 100_000], [102_000, 202_000]]);
+  });
 });
 
 describe("portable native project envelope", () => {
@@ -379,6 +417,49 @@ describe("portable native project envelope", () => {
 });
 
 describe("chart validation", () => {
+  it("uses the BPM-aware SkyArea connection tolerance without changing source times", () => {
+    const project = createEmptyProject("minimal");
+    const chart = project.charts.minimal!;
+    const point = { center: rational(1, 2), width: rational(1, 4) };
+    chart.notes.push({
+      id: "tolerant-field",
+      type: "field",
+      segments: [
+        {
+          id: "tolerant-first",
+          startUs: 0,
+          endUs: 100_000,
+          start: point,
+          end: point,
+          leftEasing: "linear",
+          rightEasing: "linear",
+        },
+        {
+          id: "tolerant-next",
+          startUs: 102_000,
+          endUs: 202_000,
+          start: point,
+          end: point,
+          leftEasing: "linear",
+          rightEasing: "linear",
+        },
+      ],
+    });
+
+    const gapIssues = () => validateChart(chart).filter((issue) => issue.code === "sky-area.gap");
+    expect(gapIssues()).toHaveLength(0);
+    chart.notes[0].type === "field" && (chart.notes[0].segments[1].startUs = 102_001);
+    expect(gapIssues()).toHaveLength(1);
+
+    chart.baseTiming.bpmMicro = 300_000_000;
+    chart.notes[0].type === "field" && (chart.notes[0].segments[1].startUs = 101_000);
+    expect(gapIssues()).toHaveLength(0);
+    chart.notes[0].type === "field" && (chart.notes[0].segments[1].startUs = 101_001);
+    expect(gapIssues()).toHaveLength(1);
+    expect(chart.notes[0].type === "field" && chart.notes[0].segments.map(({ startUs, endUs }) => [startUs, endUs]))
+      .toEqual([[0, 100_000], [101_001, 202_000]]);
+  });
+
   it("accepts exact SKY boundary contact and rejects a truly out-of-range Rational", () => {
     const chart = createEmptyProject("forbidden").charts.forbidden!;
     chart.notes.push(

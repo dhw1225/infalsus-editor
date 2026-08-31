@@ -1,5 +1,7 @@
 import { compareRational, rational } from "./rational";
 import { skyPointBoundsWithinTrack } from "./noteEditing";
+import { skyAreaTimesConnected } from "./skyArea";
+import { TimingMap } from "./timing";
 import { isSkyAreaNote } from "./types";
 import type {
   ChartV1,
@@ -40,7 +42,7 @@ function validateSkyAreaSegment(segment: SkyAreaSegment, groupId: string): Valid
   return issues;
 }
 
-function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
+function validateNote(note: NoteV1, chart: ChartV1, timing: TimingMap): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   if (note.type === "tap" || note.type === "hold") {
     const laneEnd = note.laneStart + note.laneSpan - 1;
@@ -86,8 +88,8 @@ function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
     note.segments.forEach((segment, index) => {
       issues.push(...validateSkyAreaSegment(segment, note.id));
       const previous = note.segments[index - 1];
-      if (previous && Math.abs(previous.endUs - segment.startUs) > 2_000) {
-        issues.push({ severity: "warning", code: "sky-area.gap", message: "同组 SkyArea 分段之间存在超过 2 ms 的时间间隙。", objectId: note.id });
+      if (previous && !skyAreaTimesConnected(previous.endUs, segment.startUs, timing)) {
+        issues.push({ severity: "warning", code: "sky-area.gap", message: "同组 SkyArea 分段之间存在超过当前 BPM 连接容差的时间偏差。", objectId: note.id });
       }
     });
   }
@@ -96,6 +98,7 @@ function validateNote(note: NoteV1, chart: ChartV1): ValidationIssue[] {
 
 export function validateChart(chart: ChartV1): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
+  const timing = new TimingMap(chart);
   if (chart.baseTiming.beats.numerator <= 0 || chart.baseTiming.beats.denominator <= 0) {
     issues.push({ severity: "error", code: "timing.beats", message: "Chart beats must be positive" });
   }
@@ -106,7 +109,7 @@ export function validateChart(chart: ChartV1): ValidationIssue[] {
     }
     ids.add(item.id);
   }
-  for (const note of chart.notes) issues.push(...validateNote(note, chart));
+  for (const note of chart.notes) issues.push(...validateNote(note, chart, timing));
   const groundNotes = chart.notes.filter(
     (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
   );

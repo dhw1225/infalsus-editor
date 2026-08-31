@@ -748,6 +748,58 @@ describe("command history", () => {
     expect(useEditorStore.getState().dirty).toBe(false);
   });
 
+  it("keeps sub-millisecond SkyArea tail previews exact across repeated moves", () => {
+    const state = useEditorStore.getState();
+    state.setSkySnapEnabled(false);
+    state.execute("准备微秒级 SkyArea 时长", (draft) => {
+      draft.charts.minimal!.notes.push(storeSkyArea("micro-tail", [
+        storeSkySegment(
+          "micro-first",
+          123_457,
+          571_499,
+          storeSkyPoint([1, 2], [1, 5]),
+        ),
+        storeSkySegment(
+          "micro-second",
+          571_499,
+          1_000_003,
+          storeSkyPoint([1, 2], [1, 5]),
+        ),
+      ]));
+    });
+    state.setSelection(["micro-tail"], "micro-first");
+    const originalTimes = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "micro-tail");
+    if (!originalTimes || originalTimes.type !== "field") throw new Error("Expected microsecond SkyArea");
+    const original = originalTimes.segments.map(({ startUs, endUs }) => [startUs, endUs]);
+    const historyLength = useEditorStore.getState().past.length;
+
+    expect(state.beginNoteEdit("调整微秒级 SkyArea 时长")).toBe(true);
+    state.previewSkyAreaSegmentEnd("micro-tail", "micro-first", 571_500.49);
+    state.previewSkyAreaSegmentEnd("micro-tail", "micro-first", 571_501.51);
+    state.commitNoteEdit();
+
+    let chart = useEditorStore.getState().bundle!.charts.minimal!;
+    let skyArea = chart.notes.find((note) => note.id === "micro-tail");
+    if (!skyArea || skyArea.type !== "field") throw new Error("Expected microsecond SkyArea");
+    expect(skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+      [123_457, 571_502],
+      [571_502, 1_000_006],
+    ]);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength + 1);
+
+    useEditorStore.getState().undo();
+    chart = useEditorStore.getState().bundle!.charts.minimal!;
+    skyArea = chart.notes.find((note) => note.id === "micro-tail");
+    expect(skyArea?.type === "field" && skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs]))
+      .toEqual(original);
+    useEditorStore.getState().redo();
+    chart = useEditorStore.getState().bundle!.charts.minimal!;
+    skyArea = chart.notes.find((note) => note.id === "micro-tail");
+    expect(skyArea?.type === "field" && skyArea.segments.map(({ startUs, endUs }) => [startUs, endUs]))
+      .toEqual([[123_457, 571_502], [571_502, 1_000_006]]);
+  });
+
   it("coalesces a note gesture into one undo entry and restores it on cancel", () => {
     const noteId = useEditorStore.getState().addAt(250_000, 2)!;
     const historyLength = useEditorStore.getState().past.length;
@@ -789,14 +841,14 @@ describe("command history", () => {
     expect(chart?.notes.find((note) => note.id === secondId)).toMatchObject({ timeUs: 500_000 });
   });
 
-  it("merges selected contiguous SkyAreas as one undoable note", () => {
+  it("merges selected near-contiguous SkyAreas as one undoable note", () => {
     useEditorStore.getState().execute("准备 SkyArea 合并", (draft) => {
       draft.charts.minimal!.notes.push(
         { id: "merge-before", type: "tap", timeUs: 0, laneStart: 0, laneSpan: 1 },
         storeSkyArea("merge-next", [storeSkySegment(
           "merge-next-segment",
-          200_000,
-          300_000,
+          202_000,
+          302_000,
           storeSkyPoint([3, 5], [1, 5]),
           storeSkyPoint([3, 5], [1, 5]),
         )], 22),
@@ -831,6 +883,10 @@ describe("command history", () => {
       expect(merged.segments.map((segment) => segment.id)).toEqual([
         "merge-first-segment",
         "merge-next-segment",
+      ]);
+      expect(merged.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+        [100_000, 200_000],
+        [202_000, 302_000],
       ]);
       expect(merged.segments[0].end).toEqual(storeSkyPoint([1, 2], [1, 5]));
       expect(merged.segments[1].start).toEqual(storeSkyPoint([3, 5], [1, 5]));
@@ -868,7 +924,7 @@ describe("command history", () => {
         )]),
         storeSkyArea("invalid-gap", [storeSkySegment(
           "invalid-gap-segment",
-          100_001,
+          102_001,
           200_000,
           storeSkyPoint([1, 2], [1, 5]),
         )]),
@@ -903,6 +959,61 @@ describe("command history", () => {
     expect(useEditorStore.getState().bundle).toBe(before);
     expect(useEditorStore.getState().past).toHaveLength(historyLength);
     useEditorStore.getState().cancelNoteEdit();
+  });
+
+  it("uses the high-BPM one-millisecond tolerance without rewriting source times", () => {
+    const state = useEditorStore.getState();
+    state.execute("准备高 BPM SkyArea 容差", (draft) => {
+      const chart = draft.charts.minimal!;
+      chart.baseTiming.bpmMicro = 300_000_000;
+      chart.notes.push(
+        storeSkyArea("high-reject-first", [storeSkySegment(
+          "high-reject-first-segment",
+          0,
+          100_000,
+          storeSkyPoint([1, 2], [1, 5]),
+        )]),
+        storeSkyArea("high-reject-next", [storeSkySegment(
+          "high-reject-next-segment",
+          101_001,
+          201_001,
+          storeSkyPoint([1, 2], [1, 5]),
+        )]),
+        storeSkyArea("high-accept-first", [storeSkySegment(
+          "high-accept-first-segment",
+          300_000,
+          400_000,
+          storeSkyPoint([1, 2], [1, 5]),
+        )]),
+        storeSkyArea("high-accept-next", [storeSkySegment(
+          "high-accept-next-segment",
+          401_000,
+          501_000,
+          storeSkyPoint([1, 2], [1, 5]),
+        )]),
+      );
+    });
+
+    state.setSelection(["high-reject-first", "high-reject-next"]);
+    const beforeRejected = useEditorStore.getState().bundle;
+    const rejectedHistory = useEditorStore.getState().past.length;
+    expect(state.mergeSelectedSkyAreas()).toBe(false);
+    expect(useEditorStore.getState().bundle).toBe(beforeRejected);
+    expect(useEditorStore.getState().past).toHaveLength(rejectedHistory);
+
+    state.setSelection(["high-accept-first", "high-accept-next"]);
+    const acceptedHistory = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().mergeSelectedSkyAreas()).toBe(true);
+    const merged = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "high-accept-first");
+    expect(merged?.type).toBe("field");
+    if (merged?.type === "field") {
+      expect(merged.segments.map(({ startUs, endUs }) => [startUs, endUs])).toEqual([
+        [300_000, 400_000],
+        [401_000, 501_000],
+      ]);
+    }
+    expect(useEditorStore.getState().past).toHaveLength(acceptedHistory + 1);
   });
 
   it("moves an entire SkyArea while preserving durations and resizes only one endpoint", () => {

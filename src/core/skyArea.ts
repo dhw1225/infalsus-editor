@@ -13,6 +13,10 @@ export interface SkyAreaBoundarySpan {
   right: number;
 }
 
+export interface SkyAreaTimingTolerance {
+  beatSnapToleranceUs(startUs: number, endUs?: number): number;
+}
+
 interface ExactBoundary {
   numerator: bigint;
   denominator: bigint;
@@ -89,10 +93,44 @@ function earliestSkyAreaSegment(note: SkyAreaNote): SkyAreaSegment | undefined {
   );
 }
 
+export function skyAreaTimeToleranceUs(
+  timing: SkyAreaTimingTolerance,
+  previousEndUs: number,
+  nextStartUs: number,
+): number {
+  return timing.beatSnapToleranceUs(previousEndUs, nextStartUs);
+}
+
+export function skyAreaTimesConnected(
+  previousEndUs: number,
+  nextStartUs: number,
+  timing: SkyAreaTimingTolerance,
+): boolean {
+  const differenceUs = Math.abs(previousEndUs - nextStartUs);
+  return Number.isFinite(differenceUs)
+    && differenceUs <= skyAreaTimeToleranceUs(timing, previousEndUs, nextStartUs);
+}
+
+/** Returns the visual end time after bridging one permitted microsecond-scale gap. */
+export function skyAreaRenderEndUs(
+  segmentEndUs: number,
+  nextStartUs: number | undefined,
+  timing: SkyAreaTimingTolerance,
+): number {
+  if (nextStartUs === undefined || !skyAreaTimesConnected(segmentEndUs, nextStartUs, timing)) {
+    return segmentEndUs;
+  }
+  return Math.max(segmentEndUs, nextStartUs);
+}
+
 /** Returns whether two SkyAreas can be joined without changing either endpoint. */
-export function skyAreaJoinable(previous: SkyAreaNote, next: SkyAreaNote): boolean {
+export function skyAreaJoinable(
+  previous: SkyAreaNote,
+  next: SkyAreaNote,
+  timing: SkyAreaTimingTolerance,
+): boolean {
   if (previous.segments.length === 0 || next.segments.length === 0) return false;
-  if (noteEndUs(previous) !== noteStartUs(next)) return false;
+  if (!skyAreaTimesConnected(noteEndUs(previous), noteStartUs(next), timing)) return false;
   const previousSegment = latestSkyAreaSegment(previous);
   const nextSegment = earliestSkyAreaSegment(next);
   if (!previousSegment || !nextSegment) return false;
@@ -104,12 +142,15 @@ export function orderSkyAreasForMerge(notes: readonly SkyAreaNote[]): SkyAreaNot
   return [...notes].sort(compareSkyAreaOrder);
 }
 
-/** Returns whether all selected SkyAreas form one time-contiguous chain. */
-export function canMergeSkyAreas(notes: readonly SkyAreaNote[]): boolean {
+/** Returns whether all selected SkyAreas form one time-connected chain. */
+export function canMergeSkyAreas(
+  notes: readonly SkyAreaNote[],
+  timing: SkyAreaTimingTolerance,
+): boolean {
   if (notes.length < 2) return false;
   const ordered = orderSkyAreasForMerge(notes);
   for (let index = 1; index < ordered.length; index += 1) {
-    if (!skyAreaJoinable(ordered[index - 1], ordered[index])) return false;
+    if (!skyAreaJoinable(ordered[index - 1], ordered[index], timing)) return false;
   }
   return true;
 }

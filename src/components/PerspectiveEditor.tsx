@@ -405,6 +405,7 @@ export function PerspectiveEditor({
       activeSkyAreaSegmentId,
       currentTimeUs,
       visibleEndUs,
+      timing,
       depthFor,
       registerSelectionShape,
       bindNoteInteraction,

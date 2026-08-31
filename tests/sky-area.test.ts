@@ -2,16 +2,21 @@ import { describe, expect, it } from "vitest";
 import {
   applyEasing,
   canMergeSkyAreas,
+  createEmptyChart,
   SKY_AREA_BOUNDARY_TOLERANCE,
   skyAreaJoinable,
   skyAreaJoinSpans,
   skyAreaBoundsAt,
   skyAreaPointAt,
+  skyAreaRenderEndUs,
+  skyAreaTimeToleranceUs,
+  skyAreaTimesConnected,
   initialSkyAreaSafetyState,
   orderSkyAreasForMerge,
   rational,
   rationalToNumber,
   skyPointBoundsWithinTrack,
+  TimingMap,
   updateSkyAreaSafety,
   type SkyAreaNote,
   type SkyAreaSegment,
@@ -44,6 +49,8 @@ function skySegment(
 function skyArea(id: string, segments: SkyAreaSegment[]): SkyAreaNote {
   return { id, type: "field", segments };
 }
+
+const lowBpmTiming = new TimingMap(createEmptyChart("minimal", 120));
 
 describe("SkyArea interpolation and safety", () => {
   it("implements all three native easing curves", () => {
@@ -100,6 +107,74 @@ describe("SkyArea interpolation and safety", () => {
 });
 
 describe("SkyArea merge eligibility", () => {
+  it("uses inclusive BPM-aware microsecond tolerances and bridges only allowed render gaps", () => {
+    const highBpmTiming = new TimingMap(createEmptyChart("minimal", 300));
+    expect(skyAreaTimeToleranceUs(lowBpmTiming, 100_000, 102_000)).toBe(2_000);
+    expect(skyAreaTimesConnected(100_000, 102_000, lowBpmTiming)).toBe(true);
+    expect(skyAreaTimesConnected(100_000, 102_001, lowBpmTiming)).toBe(false);
+    expect(skyAreaTimesConnected(100_000, 98_000, lowBpmTiming)).toBe(true);
+    expect(skyAreaTimesConnected(100_000, 97_999, lowBpmTiming)).toBe(false);
+    expect(skyAreaRenderEndUs(100_000, 102_000, lowBpmTiming)).toBe(102_000);
+    expect(skyAreaRenderEndUs(100_000, 102_001, lowBpmTiming)).toBe(100_000);
+    expect(skyAreaRenderEndUs(100_000, 98_000, lowBpmTiming)).toBe(100_000);
+
+    expect(skyAreaTimeToleranceUs(highBpmTiming, 100_000, 101_000)).toBe(1_000);
+    expect(skyAreaTimesConnected(100_000, 101_000, highBpmTiming)).toBe(true);
+    expect(skyAreaTimesConnected(100_000, 101_001, highBpmTiming)).toBe(false);
+
+    const chart = createEmptyChart("minimal", 120);
+    chart.events.push({
+      id: "fast-tempo",
+      type: "tempo",
+      timeUs: 100_500,
+      bpmMicro: 300_000_000,
+      beats: { numerator: 4, denominator: 1 },
+    });
+    const crossingTiming = new TimingMap(chart);
+    expect(skyAreaTimeToleranceUs(crossingTiming, 100_000, 102_000)).toBe(1_000);
+    expect(skyAreaTimesConnected(100_000, 101_000, crossingTiming)).toBe(true);
+    expect(skyAreaTimesConnected(100_000, 101_001, crossingTiming)).toBe(false);
+  });
+
+  it("applies the same tolerance to SkyArea joins for gaps and overlaps", () => {
+    const previous = skyArea("previous", [skySegment(
+      "previous-segment",
+      0,
+      100_000,
+      skyPoint([1, 2], [1, 5]),
+    )]);
+    const lowGap = skyArea("low-gap", [skySegment(
+      "low-gap-segment",
+      102_000,
+      202_000,
+      skyPoint([1, 2], [1, 5]),
+    )]);
+    const lowOverlap = skyArea("low-overlap", [skySegment(
+      "low-overlap-segment",
+      98_000,
+      198_000,
+      skyPoint([1, 2], [1, 5]),
+    )]);
+    expect(skyAreaJoinable(previous, lowGap, lowBpmTiming)).toBe(true);
+    expect(skyAreaJoinable(previous, lowOverlap, lowBpmTiming)).toBe(true);
+
+    const highBpmTiming = new TimingMap(createEmptyChart("minimal", 300));
+    const highGap = skyArea("high-gap", [skySegment(
+      "high-gap-segment",
+      101_000,
+      201_000,
+      skyPoint([1, 2], [1, 5]),
+    )]);
+    const highTooFar = skyArea("high-too-far", [skySegment(
+      "high-too-far-segment",
+      101_001,
+      201_001,
+      skyPoint([1, 2], [1, 5]),
+    )]);
+    expect(skyAreaJoinable(previous, highGap, highBpmTiming)).toBe(true);
+    expect(skyAreaJoinable(previous, highTooFar, highBpmTiming)).toBe(false);
+  });
+
   it("accepts exactly contiguous notes with a horizontal overlap", () => {
     const previous = skyArea("previous", [skySegment(
       "previous-segment",
@@ -116,8 +191,8 @@ describe("SkyArea merge eligibility", () => {
       skyPoint([3, 5], [1, 5]),
     )]);
 
-    expect(skyAreaJoinable(previous, next)).toBe(true);
-    expect(canMergeSkyAreas([previous, next])).toBe(true);
+    expect(skyAreaJoinable(previous, next, lowBpmTiming)).toBe(true);
+    expect(canMergeSkyAreas([previous, next], lowBpmTiming)).toBe(true);
   });
 
   it("accepts a single-point horizontal contact at the join", () => {
@@ -136,31 +211,31 @@ describe("SkyArea merge eligibility", () => {
       skyPoint([1, 2], [1, 5]),
     )]);
 
-    expect(skyAreaJoinable(previous, next)).toBe(true);
+    expect(skyAreaJoinable(previous, next, lowBpmTiming)).toBe(true);
   });
 
   it("rejects a time gap or overlap", () => {
     const previous = skyArea("previous", [skySegment(
       "previous-segment",
       0,
-      100,
+      100_000,
       skyPoint([1, 2], [1, 5]),
     )]);
     const gap = skyArea("gap", [skySegment(
       "gap-segment",
-      101,
-      200,
+      102_001,
+      200_000,
       skyPoint([1, 2], [1, 5]),
     )]);
     const overlap = skyArea("overlap", [skySegment(
       "overlap-segment",
-      99,
-      200,
+      97_999,
+      200_000,
       skyPoint([1, 2], [1, 5]),
     )]);
 
-    expect(skyAreaJoinable(previous, gap)).toBe(false);
-    expect(skyAreaJoinable(previous, overlap)).toBe(false);
+    expect(skyAreaJoinable(previous, gap, lowBpmTiming)).toBe(false);
+    expect(skyAreaJoinable(previous, overlap, lowBpmTiming)).toBe(false);
   });
 
   it("rejects completely separated horizontal spans", () => {
@@ -177,8 +252,8 @@ describe("SkyArea merge eligibility", () => {
       skyPoint([4, 5], [1, 10]),
     )]);
 
-    expect(skyAreaJoinable(previous, next)).toBe(false);
-    expect(canMergeSkyAreas([previous, next])).toBe(false);
+    expect(skyAreaJoinable(previous, next, lowBpmTiming)).toBe(false);
+    expect(canMergeSkyAreas([previous, next], lowBpmTiming)).toBe(false);
   });
 
   it("uses outer segments and is independent of selection order", () => {
@@ -193,6 +268,6 @@ describe("SkyArea merge eligibility", () => {
 
     expect(orderSkyAreasForMerge([next, previous]).map((note) => note.id))
       .toEqual(["previous", "next"]);
-    expect(canMergeSkyAreas([next, previous])).toBe(true);
+    expect(canMergeSkyAreas([next, previous], lowBpmTiming)).toBe(true);
   });
 });

@@ -2,10 +2,10 @@
 
 验证分为三层：
 
-- Vitest 覆盖 v2 schema、native 文本解析/导出、chart/bpm/track/lane/tap/hold/flick/skyarea 命令、BPM 至少两位小数且 micro-BPM 无损往返、Rational 分数/小数精确解析、BigInt 精确比较与 128 分母紧凑显示、SKY 闭区间边界重建、SkyArea 相邻合并的精确时间/水平接触判定及 Store 合并/撤销/拒绝路径、旧漂移数据拖宽规范化、四类 SkyArea 端点手柄共用路径、非有限小数宽度的整组选区移动与边缘放置、整数毫秒/安全整数/尾部加法边界、未知行保留、Windows 直接子文件与大小写冲突、便携 chart 集合完全匹配、16/64 MiB 浏览器限制、FIFO 写入及失败恢复、autosave 存储异常、独立音频 load/play generation、规范化 seek、播放中定位到解码尾部的同步结束、连续 seek/倍率/循环更新的 latest-request-wins 重启、播放/手势历史保护，以及原有波形、瞬态、Tap Tempo、时间轴、Perspective、循环时钟、按键音/节拍器和 1k/10k/30k 压力覆盖。视觉新增覆盖固定侧轨坡度、完整 CSS→Pixi palette、场景主题隔离、确定性纹样/uniform、可见时间边界、池上限与销毁、Canvas fallback、辉光分辨率和当前时间草稿同步。
+- Vitest 覆盖 v2 schema、native 文本解析/导出、chart/bpm/track/lane/tap/hold/flick/skyarea 命令、BPM 至少两位小数且 micro-BPM 无损往返、Rational 分数/小数精确解析、BigInt 精确比较与 128 分母紧凑显示、SKY 闭区间边界重建、SkyArea 相邻合并的低/高 BPM 微秒连接容差（≤2 ms/≤1 ms）、水平接触判定及 Store 合并/撤销/拒绝路径、渲染桥接与校验提示、重复尾段预览不累计毫秒四舍五入、旧漂移数据拖宽规范化、四类 SkyArea 端点手柄共用路径、非有限小数宽度的整组选区移动与边缘放置、整数毫秒/安全整数/尾部加法边界、未知行保留、Windows 直接子文件与大小写冲突、便携 chart 集合完全匹配、16/64 MiB 浏览器限制、FIFO 写入及失败恢复、autosave 存储异常、独立音频 load/play generation、规范化 seek、播放中定位到解码尾部的同步结束、连续 seek/倍率/循环更新的 latest-request-wins 重启、播放/手势历史保护，以及原有波形、瞬态、Tap Tempo、时间轴、Perspective、循环时钟、按键音/节拍器和 1k/10k/30k 压力覆盖。视觉新增覆盖固定侧轨坡度、完整 CSS→Pixi palette、场景主题隔离、确定性纹样/uniform、可见时间边界、池上限与销毁、Canvas fallback、辉光分辨率和当前时间草稿同步。
 - 性能回归额外验证逐帧播放位置不会通知低频 editor store，并对 1k、10k、30k 合成对象运行循环按键音压力测试。测试通过属性访问计数约束每 25 ms 窗口只能访问二分命中的局部事件与活动持久区间，避免用易受机器波动影响的严格墙钟阈值判断算法复杂度。
-- Playwright 使用仓库内合成 `.spc`、带已知脉冲的 WAV 和原创最小图片覆盖既有完整编辑流程，并额外验证独立相邻 SkyArea 的 Ctrl 多选与 Inspector 手动合并保留两段、同名音频替换不会停在解码状态、播放中导入曲绘会先暂停并保存新引用、透视区滚轮与判定线拖动同步运输游标且吸附开启时会在 Beat 0 偏移后回到方向最近网格线、`Shift+wheel` 按整拍移动、−5 s 边界不越界，后续选择/框选/循环/倍率/人工定时/曲绘导入不回跳、贴住 SKY 左右边界的长 Flick 与 SkyArea 在连续拖宽、提交、撤销和重做期间始终无越界校验、播放中定位到音频尾部会同步恢复暂停按钮、文本输入 Ctrl+Z 不触发全局历史、当前时间 Enter/blur 提交与 Escape 取消、播放中 Delete/Undo 不修改选区或谱面、脏工程便携导入的取消/确认，以及解析失败不破坏已载入音频和播放能力。
-- 水平对齐回归覆盖 16/32/64/128 分母规范化、默认开启的会话设置、Flick/SkyArea 放置、整体拖动、端点从手势快照稳定重建、边界与最小宽度约束、关闭后的精细编辑、Inspector 精确输入例外、固定共同分母导出，以及 1024/960 宽度下的 `水平对齐`/`水平分母` 控件和无横向溢出；新增流程统一先等待 `waitForSceneReady`。
+- Playwright 使用仓库内合成 `.spc`、带已知脉冲的 WAV 和原创最小图片覆盖既有完整编辑流程，并额外验证低 BPM 下带 1 ms 间隙及高 BPM 下 1 ms/2 ms 边界的 SkyArea Ctrl 多选与 Inspector 手动合并保留原始分段、同名音频替换不会停在解码状态、播放中导入曲绘会先暂停并保存新引用、透视区滚轮与判定线拖动同步运输游标且吸附开启时会在 Beat 0 偏移后回到方向最近网格线、`Shift+wheel` 按整拍移动、−5 s 边界不越界，后续选择/框选/循环/倍率/人工定时/曲绘导入不回跳、贴住 SKY 左右边界的长 Flick 与 SkyArea 在连续拖宽、提交、撤销和重做期间始终无越界校验、播放中定位到音频尾部会同步恢复暂停按钮、文本输入 Ctrl+Z 不触发全局历史、当前时间 Enter/blur 提交与 Escape 取消、播放中 Delete/Undo 不修改选区或谱面、脏工程便携导入的取消/确认，以及解析失败不破坏已载入音频和播放能力。
+- 水平对齐回归覆盖 16/32/64/128 分母规范化、默认开启的会话设置、Flick/SkyArea 放置、整体拖动、端点从手势快照稳定重建、边界与最小宽度约束、关闭后的精细编辑、Inspector 精确输入例外、固定共同分母导出，以及 1024/960 宽度下的 `水平对齐`/`水平分母` 控件和无横向溢出；SkyArea 连接回归覆盖 BPM 相关的 2 ms/1 ms 容差、透视图/时间轴渲染桥接、校验提示和原始微秒时间保留；新增流程统一先等待 `waitForSceneReady`。
 - `pnpm test:perf` 在 Vite 开发构建中启用 React Profiler、Canvas 与 Pixi 计时探针。普通播放必须只提交 Perspective、DOM 播放头和时间读数，Inspector、工具栏静态区、工程操作区及时间轴 Canvas 保持零提交；连续跟随要求时间轴 Canvas 重画 P95 小于 8 ms、每秒累计占用小于 250 ms。10k 混合谱的 Pixi scene-update P95 必须小于 8 ms、超过 20 ms 的样本低于 1%、预热后 scene-update 与 GPU submit 均不得出现 50 ms 样本；1k/30k seek、resize、循环和工程切换还要求显示节点、Mesh、滤镜、纹理及 RenderTexture 数量有界且在切换后可回收。探针默认关闭，不进入生产运行路径。
 - Cargo 测试验证全新工程目录创建、按 manifest 加载、`.spc` 明文原子保存、音频/曲绘资源冲突与覆盖、路径遍历防护、Windows 保留名/大小写冲突、manifest/payload 集合一致、canonical 越界和文本大小限制。
 - AppData 测试覆盖版本化偏好 schema、浏览器/桌面 adapter、固定 IPC kind、写入失败后的 FIFO 恢复、一次性 localStorage 迁移、复读校验、损坏目标不覆盖、1/64 MiB 限制和并发原子写入；日志只允许固定事件描述，不包含谱面正文或资源内容。
@@ -23,11 +23,10 @@ Playwright 还覆盖 F10/模式公告、编辑与沉浸切换时选择/历史/�
 pnpm test
 pnpm build
 pnpm exec playwright test --workers=1
-pnpm exec playwright test --workers=1
 pnpm test:perf
 pnpm release:check
 pnpm release:smoke
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-当前环境本次验证为 31 个 Vitest 文件、234 项 TypeScript 测试、单 worker 下 40 项 Playwright Chromium 流程；Rust 本次未运行，因为当前环境的 `cargo` 不在 PATH 中。Inspector 批量编辑、SkyArea 合并与人工定时命令均保持“无变化无历史”，同名资源替换不制造空历史，全局偏好与工作区模式不进入 bundle/dirty/history。各门禁范围见 `implementation-status.md` 的 Current verification。
+当前环境本次验证为 31 个 Vitest 文件、240 项 TypeScript 测试、单 worker 下 41 项 Playwright Chromium 流程；Rust 本次未运行，因为当前环境的 `cargo` 不在 PATH 中。Inspector 批量编辑、SkyArea 合并与人工定时命令均保持“无变化无历史”，同名资源替换不制造空历史，全局偏好与工作区模式不进入 bundle/dirty/history；SkyArea 的连接容差只用于合并、渲染和校验，原始微秒时间仍保持不变。各门禁范围见 `implementation-status.md` 的 Current verification。

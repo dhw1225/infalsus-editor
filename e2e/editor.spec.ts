@@ -60,7 +60,14 @@ function pulsedWav(durationSeconds = 1, sampleRate = 8_000): Buffer {
 const mergeableSkyAreaChart = [
   "chart(120,4)",
   "skyarea(0,30,100,20,30,100,20,0,0,500,1)",
-  "skyarea(500,50,100,20,50,100,20,0,0,500,2)",
+  "skyarea(501,50,100,20,50,100,20,0,0,500,2)",
+].join("\n");
+
+const highBpmSkyAreaChart = [
+  "chart(300,4)",
+  "skyarea(0,30,100,20,30,100,20,0,0,500,1)",
+  "skyarea(501,50,100,20,50,100,20,0,0,500,2)",
+  "skyarea(1003,70,100,20,70,100,20,0,0,500,3)",
 ].join("\n");
 
 const TAURI_CSP = "default-src 'self' customprotocol: asset:; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; script-src 'self'";
@@ -291,7 +298,7 @@ test("initializes the perspective preview under the Tauri CSP", async ({ page })
   await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
 });
 
-test("merges selected contiguous SkyAreas from the Inspector", async ({ page }) => {
+test("merges selected near-contiguous SkyAreas from the Inspector", async ({ page }) => {
   await page.setViewportSize({ width: 1_440, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: "导入原生谱面" }).click();
@@ -327,6 +334,61 @@ test("merges selected contiguous SkyAreas from the Inspector", async ({ page }) 
   await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
   await expect(page.locator(".segment-tabs button")).toHaveCount(2);
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
+});
+
+test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({ page }) => {
+  await page.setViewportSize({ width: 1_440, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "导入原生谱面" }).click();
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: "High BPM SkyAreas.spc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(highBpmSkyAreaChart, "utf8"),
+  });
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(page.getByText("3 notes", { exact: true })).toBeVisible();
+  await waitForSceneReady(viewport);
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const depthForMilliseconds = (milliseconds: number) => (
+    milliseconds * 1_000 * DEFAULT_TRACK_SPEED / TRACK_VISUAL_LENGTH_US
+  );
+
+  await viewport.click({ position: skyPoint(layout, 0.3, depthForMilliseconds(250)) });
+  await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
+  await viewport.click({
+    position: skyPoint(layout, 0.5, depthForMilliseconds(751)),
+    modifiers: ["Control"],
+  });
+  await viewport.click({
+    position: skyPoint(layout, 0.7, depthForMilliseconds(1253)),
+    modifiers: ["Control"],
+  });
+  await expect(page.getByText("已选择 3 个对象", { exact: true })).toBeVisible();
+  const mergeButton = page.getByRole("button", { name: "合并 SkyArea", exact: true });
+  await expect(mergeButton).toBeDisabled();
+
+  await viewport.click({ position: { x: 5, y: 5 } });
+  await expect(mergeButton).toHaveCount(0);
+  await viewport.click({
+    position: skyPoint(layout, 0.3, depthForMilliseconds(250)),
+  });
+  await viewport.click({
+    position: skyPoint(layout, 0.5, depthForMilliseconds(751)),
+    modifiers: ["Control"],
+  });
+  await expect(page.getByText("已选择 2 个对象", { exact: true })).toBeVisible();
+  const pairMergeButton = page.getByRole("button", { name: "合并 SkyArea", exact: true });
+  await expect(pairMergeButton).toBeEnabled();
+  await pairMergeButton.click();
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
 });
 
 test("aligns SKY placement and gestures to the selected horizontal denominator", async ({ page }) => {
