@@ -406,7 +406,17 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   const horizontalDenominator = page.getByLabel("水平分母");
   await expect(horizontalSnap).toBeChecked();
   await expect(horizontalDenominator).toHaveValue("64");
+  await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-lines", "65");
+  await horizontalDenominator.selectOption("32");
+  await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-lines", "33");
   await horizontalDenominator.selectOption("64");
+  const skyTimingGrid = page.getByRole("button", { name: "SKY 网格", exact: true });
+  await skyTimingGrid.click();
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "true");
+  await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-lines", "65");
+  await skyTimingGrid.click();
+  await expect(viewport).toHaveAttribute("data-sky-grid-visible", "false");
   expect(await page.locator(".topbar").evaluate((element) => (
     element.scrollWidth <= element.clientWidth
   ))).toBe(true);
@@ -415,7 +425,7 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   expect(box).not.toBeNull();
   const layout = createPerspectiveLayout(box!.width, box!.height);
   await page.getByText("右 Flick", { exact: true }).click();
-  await viewport.click({ position: skyPoint(layout, 0.4, 0.4) });
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.4) });
   await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
 
   const flickCenter = page.getByText("中心", { exact: true }).locator("..").locator("input");
@@ -432,7 +442,7 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
     .toBe("ew-resize");
   await page.mouse.down();
-  for (const targetRatio of [0.62, 0.621, 0.622]) {
+  for (const targetRatio of [0.625, 0.626, 0.627]) {
     const target = skyPoint(layout, targetRatio, flickDepth);
     await page.mouse.move(box!.x + target.x, box!.y + target.y);
     await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
@@ -440,6 +450,19 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   await page.mouse.up();
   expectHorizontalGridValue(await flickCenter.inputValue(), 64);
   expectHorizontalGridValue(await flickWidth.inputValue(), 64);
+  expect(rationalInputNumber(await flickCenter.inputValue())).toBe(initialCenter);
+  expect(rationalInputNumber(await flickWidth.inputValue())).toBe(0.25);
+
+  const leftHandle = skyPoint(layout, initialCenter - 0.125, flickDepth);
+  await viewport.hover({ position: leftHandle });
+  await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
+    .toBe("ew-resize");
+  await page.mouse.down();
+  const leftTarget = skyPoint(layout, 0.375, flickDepth);
+  await page.mouse.move(box!.x + leftTarget.x, box!.y + leftTarget.y);
+  await page.mouse.up();
+  expect(rationalInputNumber(await flickCenter.inputValue())).toBe(initialCenter);
+  expect(rationalInputNumber(await flickWidth.inputValue())).toBe(0.25);
 
   const movedCenter = rationalInputNumber(await flickCenter.inputValue());
   const movedDepth = Number(await flickTime.inputValue()) * 1_000
@@ -457,11 +480,30 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
   const skyAreaStartCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
   const skyAreaStartWidth = page.getByText("起点宽度", { exact: true }).locator("..").locator("input");
+  const skyAreaStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
   expectHorizontalGridValue(await skyAreaStartCenter.inputValue(), 64);
   expectHorizontalGridValue(await skyAreaStartWidth.inputValue(), 64);
+  const skyAreaInitialCenter = rationalInputNumber(await skyAreaStartCenter.inputValue());
+  const skyAreaInitialWidth = rationalInputNumber(await skyAreaStartWidth.inputValue());
+  const skyAreaDepth = Number(await skyAreaStartTime.inputValue()) * 1_000
+    / Number(await viewport.getAttribute("data-visible-end-us"));
+  await viewport.hover({
+    position: skyPoint(layout, skyAreaInitialCenter + skyAreaInitialWidth / 2, skyAreaDepth),
+  });
+  await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
+    .toBe("ew-resize");
+  await page.mouse.down();
+  const skyAreaResizeTarget = skyPoint(layout, skyAreaInitialCenter + 12 / 64, skyAreaDepth);
+  await page.mouse.move(box!.x + skyAreaResizeTarget.x, box!.y + skyAreaResizeTarget.y);
+  await page.mouse.up();
+  await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
+  expect(rationalInputNumber(await skyAreaStartCenter.inputValue())).toBe(skyAreaInitialCenter);
+  expect(rationalInputNumber(await skyAreaStartWidth.inputValue())).toBe(3 / 8);
 
   await horizontalSnap.uncheck();
   await expect(horizontalSnap).not.toBeChecked();
+  await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-visible", "false");
+  await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-lines", "0");
   await skyAreaStartCenter.fill("1/3");
   await skyAreaStartCenter.press("Enter");
   await expect(skyAreaStartCenter).toHaveValue("1/3");
@@ -506,7 +548,7 @@ test("normalizes native-millisecond duration displays without rewriting untouche
     .fill("105");
 
   const viewport = page.getByTestId("perspective-editor");
-  await expect(viewport.locator("canvas")).toBeVisible();
+  await waitForSceneReady(viewport);
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
   const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
@@ -1023,13 +1065,14 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + widerEdge.x, (box?.y ?? 0) + widerEdge.y, { steps: 5 });
   await page.mouse.up();
+  expect(rationalInputNumber(await flickCenterInput.inputValue())).toBe(flickCenter);
   expect(rationalInputNumber(
     await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue(),
   ))
     .toBeGreaterThan(oldWidth);
 });
 
-test("keeps Flick and SkyArea edge-aligned while resizing at SKY boundaries", async ({ page }) => {
+test("keeps Flick and SkyArea valid while resizing at SKY boundaries", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
   await page.getByRole("dialog").getByLabel("工程名").fill("SKY Boundary Precision Test");

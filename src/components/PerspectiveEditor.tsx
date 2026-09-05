@@ -37,6 +37,7 @@ import { PerspectiveSelectionRegistry } from "./perspective/perspectiveSelection
 import {
   renderJudgementLines,
   renderLaneOffShadows,
+  renderSkyHorizontalGrid,
   renderStaticTrack,
   renderSurfaceHighlights,
   renderTimingGrid,
@@ -96,6 +97,8 @@ export function PerspectiveEditor({
   const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
+  const skySnapEnabled = useEditorStore((state) => state.skySnapEnabled);
+  const skySnapDenominator = useEditorStore((state) => state.skySnapDenominator);
   const showGroundGrid = useEditorStore((state) => state.showGroundGrid);
   const showSkyGrid = useEditorStore((state) => state.showSkyGrid);
   const controlEventFocus = useEditorStore((state) => state.controlEventFocus);
@@ -134,12 +137,22 @@ export function PerspectiveEditor({
     const readyGeneration = ++sceneReadyGenerationRef.current;
     hostRef.current?.setAttribute("data-scene-ready", "false");
     clearLayer(layers.surfaceHighlight);
+    clearLayer(layers.skyHorizontalGrid);
     clearLayer(layers.grid);
     clearLayer(layers.events);
     clearLayer(layers.overlay);
     const width = app.screen.width;
     const height = app.screen.height;
     const layout = createPerspectiveLayout(width, height);
+    const pointerEdit = pointerEditRef.current;
+    const skyEditActive = pointerEdit?.kind === "resize"
+      || (pointerEdit?.kind === "move" && pointerEdit.layer === "sky");
+    const horizontalGridLines = renderSkyHorizontalGrid(
+      layers,
+      layout,
+      skySnapEnabled ? skySnapDenominator : undefined,
+      skyEditActive,
+    );
     const selected = new Set(selectedIds);
     const selectedNotes = selectedIds
       .map((id) => notesById.get(id))
@@ -330,7 +343,7 @@ export function PerspectiveEditor({
             onSelectionIntent();
             const state = useEditorStore.getState();
             state.setSelection([note.id], segmentId);
-            if (!state.beginNoteEdit(`调整 ${isSkyAreaNote(note) ? "SkyArea" : "Flick"} 宽度`)) return;
+            if (!state.beginNoteEdit(`调整 ${isSkyAreaNote(note) ? "SkyArea 对称" : "Flick 对称"} 宽度`)) return;
             pointerEditRef.current = {
               kind: "resize",
               noteId: note.id,
@@ -514,6 +527,8 @@ export function PerspectiveEditor({
     );
     hostRef.current?.setAttribute("data-ground-grid-visible", String(showGroundGrid));
     hostRef.current?.setAttribute("data-sky-grid-visible", String(showSkyGrid));
+    hostRef.current?.setAttribute("data-sky-horizontal-grid-visible", String(skySnapEnabled));
+    hostRef.current?.setAttribute("data-sky-horizontal-grid-lines", String(horizontalGridLines));
     hostRef.current?.setAttribute("data-control-event-focus", controlEventFocus);
     hostRef.current?.setAttribute("data-visible-control-events", String(renderedChart.events.length));
     hostRef.current?.setAttribute(
@@ -571,6 +586,8 @@ export function PerspectiveEditor({
     hoveredId,
     onSelectionIntent,
     rendererReady,
+    skySnapDenominator,
+    skySnapEnabled,
     showGroundGrid,
     showSkyGrid,
     selectedIds,

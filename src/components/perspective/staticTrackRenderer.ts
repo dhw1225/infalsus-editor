@@ -6,6 +6,7 @@ import {
   groundLaneCoordinatePoint,
   rationalToNumber,
   skyJudgementPoint,
+  skyHorizontalGuides,
   skyPoint,
   type DisabledLaneInterval,
   type PerspectivePoint,
@@ -499,9 +500,6 @@ export function renderStaticTrack(
   layers.track.addChild(skyMotifs);
 
   const skyLattice = acquireGraphics(layers.track);
-  for (const ratio of [0.25, 0.5, 0.75]) {
-    line(skyLattice, [skyPoint(layout, ratio, 0), skyPoint(layout, ratio, 1)]);
-  }
   for (const depth of [0.18, 0.38, 0.62, 0.82]) {
     line(skyLattice, [skyPoint(layout, 0, depth), skyPoint(layout, 1, depth)]);
   }
@@ -603,6 +601,41 @@ export function renderLaneOffShadows(
       .stroke({ color: theme.laneDim, alpha: 0.42, width: 1 });
   }
   layers.grid.addChild(hiddenLanes);
+}
+
+export function renderSkyHorizontalGrid(
+  layers: EditorLayers,
+  layout: ReturnType<typeof createPerspectiveLayout>,
+  horizontalDenominator: number | undefined,
+  active: boolean,
+): number {
+  if (horizontalDenominator === undefined) return 0;
+  const theme = layers.palette;
+  const guides = skyHorizontalGuides(horizontalDenominator);
+  const minorGrid = acquireGraphics(layers.skyHorizontalGrid);
+  const majorGrid = acquireGraphics(layers.skyHorizontalGrid);
+  const centerGrid = acquireGraphics(layers.skyHorizontalGrid);
+  for (const guide of guides) {
+    const target = guide.emphasis === "minor"
+      ? minorGrid
+      : guide.emphasis === "major" ? majorGrid : centerGrid;
+    line(target, [
+      skyPoint(layout, guide.ratio, 0),
+      skyPoint(layout, guide.ratio, 1),
+    ]);
+  }
+  minorGrid
+    .stroke({
+      color: theme.skyEdge,
+      alpha: active ? 0.09 : 0.035,
+      width: active ? 0.8 : 0.6,
+    });
+  majorGrid.stroke({ color: theme.skyEdge, alpha: 0.14, width: 1 });
+  centerGrid.stroke({ color: theme.skyEdge, alpha: 0.18, width: 1.15 });
+  minorGrid.eventMode = "none";
+  majorGrid.eventMode = "none";
+  centerGrid.eventMode = "none";
+  return guides.length;
 }
 
 export function renderTimingGrid(

@@ -25,6 +25,7 @@ export interface EditorLayers {
   trackGlow: Container;
   track: Container;
   surfaceHighlight: Container;
+  skyHorizontalGrid: Container;
   grid: Container;
   bodies: Container;
   skyArea: Container;
@@ -118,6 +119,7 @@ export function createEditorLayers(
     trackGlow: new Container(),
     track: new Container(),
     surfaceHighlight: new Container(),
+    skyHorizontalGrid: new Container(),
     grid: new Container(),
     bodies: new Container(),
     skyArea: new Container(),
@@ -134,6 +136,7 @@ export function addEditorLayers(stage: Container, layers: EditorLayers): void {
     layers.trackGlow,
     layers.track,
     layers.surfaceHighlight,
+    layers.skyHorizontalGrid,
     layers.grid,
     layers.bodies,
     layers.skyArea,
@@ -155,6 +158,7 @@ export function destroyManagedFilters(layers: EditorLayers): void {
     layers.trackGlow,
     layers.track,
     layers.surfaceHighlight,
+    layers.skyHorizontalGrid,
     layers.grid,
     layers.events,
     layers.overlay,

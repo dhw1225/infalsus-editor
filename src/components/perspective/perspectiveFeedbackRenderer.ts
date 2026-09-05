@@ -40,7 +40,7 @@ export function renderWidthHandle(
     options.note.id,
     "width-handle",
     context.layers.edit,
-    "宽度手柄",
+    "对称宽度手柄",
   );
   node.body.roundRect(point.x - 2.5, point.y - 8, 5, 16, 2.5)
     .fill({ color: theme.selected, alpha: 0.96 })

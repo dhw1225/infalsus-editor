@@ -15,7 +15,7 @@ import {
   rationalEquals,
   rationalFromFloat,
   projectBundleSchema,
-  resizeSkyPoint,
+  resizeSkyWidthSymmetric,
   selectionHorizontalMode,
   snapSkyPointToDenominator,
   TimingMap,
@@ -571,7 +571,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
       if (!target || target.type !== source.type) return;
       if (target.type === "flick" && source.type === "flick") {
-        const resized = resizeSkyPoint(
+        const resized = resizeSkyWidthSymmetric(
           { center: source.center, width: source.width },
           edge,
           requestedEdge,
@@ -586,7 +586,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       const sourceSegment = source.segments.find((segment) => segment.id === segmentId);
       const targetSegment = target.segments.find((segment) => segment.id === segmentId);
       if (!sourceSegment || !targetSegment) return;
-      targetSegment[endpoint] = resizeSkyPoint(
+      targetSegment[endpoint] = resizeSkyWidthSymmetric(
         sourceSegment[endpoint],
         edge,
         requestedEdge,

@@ -19,11 +19,32 @@ const SKY_CENTER_RESOLUTION = SKY_COORDINATE_RESOLUTION * 2;
 const ZERO_RATIONAL = rational(0);
 const ONE_RATIONAL = rational(1);
 
+export type SkyHorizontalGuideEmphasis = "minor" | "major" | "center";
+
+export interface SkyHorizontalGuide {
+  ratio: number;
+  emphasis: SkyHorizontalGuideEmphasis;
+}
+
 export function normalizeSkyHorizontalDenominator(value: number): SkyHorizontalDenominator {
   const rounded = Math.round(value);
   return SKY_HORIZONTAL_DENOMINATORS.includes(rounded as SkyHorizontalDenominator)
     ? rounded as SkyHorizontalDenominator
     : DEFAULT_SKY_HORIZONTAL_DENOMINATOR;
+}
+
+/** Returns the closed horizontal SKY grid, including its boundary lines. */
+export function skyHorizontalGuides(denominator: number): SkyHorizontalGuide[] {
+  const grid = normalizeSkyHorizontalDenominator(denominator);
+  const quarter = grid / 4;
+  return Array.from({ length: grid + 1 }, (_, index) => ({
+    ratio: index / grid,
+    emphasis: index === grid / 2
+      ? "center" as const
+      : index % quarter === 0
+        ? "major" as const
+        : "minor" as const,
+  }));
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {
@@ -582,4 +603,81 @@ export function resizeSkyPoint(
     SKY_COORDINATE_RESOLUTION,
   );
   return skyPointFromUnits(fixedUnits, movingUnits);
+}
+
+/** Resizes a SKY point around a fixed centre; the selected edge only chooses the drag side. */
+export function resizeSkyWidthSymmetric(
+  point: SkyAreaPoint,
+  edge: "left" | "right",
+  requestedEdge: number,
+  minimumWidth = SKY_MIN_WIDTH,
+  horizontalDenominator?: number,
+): SkyAreaPoint {
+  const safeMinimumWidth = Number.isFinite(minimumWidth)
+    ? clamp(minimumWidth, Number.EPSILON, 1)
+    : SKY_MIN_WIDTH;
+
+  if (horizontalDenominator !== undefined) {
+    const grid = normalizeSkyHorizontalDenominator(horizontalDenominator);
+    const snapped = snapSkyPointToDenominator(point, grid, safeMinimumWidth);
+    if (!Number.isFinite(requestedEdge)) return snapped;
+
+    const denominatorUnits = BigInt(grid);
+    const centerUnits = BigInt(snapped.center.numerator);
+    const center = Number(centerUnits) / grid;
+    const pointer = clamp(requestedEdge, 0, 1);
+    const distance = edge === "left"
+      ? Math.max(0, center - pointer)
+      : Math.max(0, pointer - center);
+    const requestedWidthUnits = BigInt(Math.round(distance * 2 * grid));
+    const maximumWidthUnits = 2n * (
+      centerUnits < denominatorUnits - centerUnits
+        ? centerUnits
+        : denominatorUnits - centerUnits
+    );
+    const minimumWidthUnitsValue = minimumSkyWidthUnits(safeMinimumWidth, grid);
+    const widthUnits = clampBigInt(
+      requestedWidthUnits,
+      minimumWidthUnitsValue,
+      maximumWidthUnits,
+    );
+    return skyPointFromGridValues(centerUnits, widthUnits, grid, safeMinimumWidth);
+  }
+
+  if (!Number.isFinite(requestedEdge)) return point;
+  let centerValue = rationalToNumber(point.center);
+  if (!Number.isFinite(centerValue)) return point;
+  centerValue = clamp(centerValue, 0, 1);
+  let center = point.center;
+  const minimumWidthUnitsValue = clamp(
+    Math.ceil(safeMinimumWidth * SKY_COORDINATE_RESOLUTION),
+    1,
+    SKY_COORDINATE_RESOLUTION,
+  );
+  let maximumWidthUnits = Math.floor(
+    2 * Math.min(centerValue, 1 - centerValue) * SKY_COORDINATE_RESOLUTION,
+  );
+  if (maximumWidthUnits < minimumWidthUnitsValue) {
+    center = quantizedSkyCenter(
+      centerValue,
+      rational(minimumWidthUnitsValue, SKY_COORDINATE_RESOLUTION),
+    );
+    centerValue = rationalToNumber(center);
+    maximumWidthUnits = Math.floor(
+      2 * Math.min(centerValue, 1 - centerValue) * SKY_COORDINATE_RESOLUTION,
+    );
+  }
+  const pointer = clamp(requestedEdge, 0, 1);
+  const distance = edge === "left"
+    ? Math.max(0, centerValue - pointer)
+    : Math.max(0, pointer - centerValue);
+  const widthUnits = clamp(
+    Math.round(distance * 2 * SKY_COORDINATE_RESOLUTION),
+    minimumWidthUnitsValue,
+    Math.max(minimumWidthUnitsValue, maximumWidthUnits),
+  );
+  return {
+    center,
+    width: rational(widthUnits, SKY_COORDINATE_RESOLUTION),
+  };
 }

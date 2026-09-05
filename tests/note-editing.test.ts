@@ -16,6 +16,8 @@ import {
   rationalFromFloat,
   rationalToNumber,
   resizeSkyPoint,
+  resizeSkyWidthSymmetric,
+  skyHorizontalGuides,
   skyPointBoundsWithinTrack,
   snapSkyPointToDenominator,
   subtractRational,
@@ -80,6 +82,81 @@ describe("note editing geometry", () => {
     });
     expectFixedDenominator(aligned, 64);
     expect(skyPointBoundsWithinTrack(aligned)).toBe(true);
+  });
+
+  it("builds a horizontal SKY guide for every selected denominator unit", () => {
+    for (const denominator of SKY_HORIZONTAL_DENOMINATORS) {
+      const guides = skyHorizontalGuides(denominator);
+      expect(guides).toHaveLength(denominator + 1);
+      expect(guides[0]).toEqual({ ratio: 0, emphasis: "major" });
+      expect(guides[denominator / 4]).toEqual({ ratio: 0.25, emphasis: "major" });
+      expect(guides[denominator / 2]).toEqual({ ratio: 0.5, emphasis: "center" });
+      expect(guides[denominator * 3 / 4]).toEqual({ ratio: 0.75, emphasis: "major" });
+      expect(guides[denominator]).toEqual({ ratio: 1, emphasis: "major" });
+      expect(guides.filter((guide) => guide.emphasis === "minor")).toHaveLength(denominator - 4);
+    }
+    expect(skyHorizontalGuides(79)).toEqual(skyHorizontalGuides(64));
+  });
+
+  it("resizes Flick and SkyArea widths symmetrically around fixed centres", () => {
+    const source = { center: rational(1, 2), width: rationalFromFloat(0.18) };
+    for (const denominator of SKY_HORIZONTAL_DENOMINATORS) {
+      const left = resizeSkyWidthSymmetric(source, "left", 0.375, undefined, denominator);
+      const right = resizeSkyWidthSymmetric(source, "right", 0.625, undefined, denominator);
+      for (const resized of [left, right]) {
+        expect(rationalToNumber(resized.center)).toBe(0.5);
+        expect(rationalToNumber(resized.width)).toBe(0.25);
+        expect(resized.center.denominator).toBe(denominator);
+        expect(resized.width.denominator).toBe(denominator);
+        expect(rationalEquals(exactEdge(resized, "left"), rational(3, 8))).toBe(true);
+        expect(rationalEquals(exactEdge(resized, "right"), rational(5, 8))).toBe(true);
+        expect(skyPointBoundsWithinTrack(resized)).toBe(true);
+      }
+      expect(rationalEquals(
+        subtractRational(left.center, right.center),
+        rational(0),
+      )).toBe(true);
+      expect(rationalEquals(left.width, right.width)).toBe(true);
+    }
+  });
+
+  it("rebuilds symmetric Flick/SkyArea width from the gesture snapshot", () => {
+    const source = { center: rational(1, 2), width: rationalFromFloat(0.18) };
+    const resizes = [0.624, 0.6241, 0.6242].map((requestedEdge) => (
+      resizeSkyWidthSymmetric(source, "right", requestedEdge, undefined, 64)
+    ));
+    expect(resizes[0]).toEqual(resizes[1]);
+    expect(resizes[1]).toEqual(resizes[2]);
+    expect(resizes[0]).toMatchObject({
+      center: { numerator: 32, denominator: 64 },
+      width: { numerator: 16, denominator: 64 },
+    });
+  });
+
+  it("clamps symmetric Flick/SkyArea width to the minimum and SKY boundaries", () => {
+    const source = { center: rational(1, 2), width: rationalFromFloat(0.18) };
+    const minimum = resizeSkyWidthSymmetric(source, "right", 0.500001, undefined, 64);
+    expect(minimum).toMatchObject({
+      center: { numerator: 32, denominator: 64 },
+      width: { numerator: 1, denominator: 64 },
+    });
+    expect(skyPointBoundsWithinTrack(minimum)).toBe(true);
+
+    const maximum = resizeSkyWidthSymmetric(source, "right", 1, undefined, 64);
+    expect(rationalToNumber(maximum.center)).toBe(0.5);
+    expect(rationalToNumber(maximum.width)).toBe(1);
+    expect(skyPointBoundsWithinTrack(maximum)).toBe(true);
+
+    const crossed = resizeSkyWidthSymmetric(source, "right", 0.4, undefined, 64);
+    expect(crossed).toEqual(minimum);
+  });
+
+  it("keeps a non-aligned SKY centre exact while changing only its width", () => {
+    const source = { center: rational(123, 256), width: rationalFromFloat(0.18) };
+    const resized = resizeSkyWidthSymmetric(source, "right", 123 / 256 + 0.125);
+    expect(resized.center).toEqual(source.center);
+    expect(rationalToNumber(resized.width)).toBeCloseTo(0.25);
+    expect(skyPointBoundsWithinTrack(resized)).toBe(true);
   });
 
   it("rebuilds both SKY resize edges from a stable snapshot", () => {

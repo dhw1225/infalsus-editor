@@ -3,6 +3,7 @@ import {
   createEmptyProject,
   rational,
   rationalFromFloat,
+  rationalToNumber,
   validateChart,
   type SkyAreaNote,
 } from "../src/core";
@@ -518,7 +519,7 @@ describe("command history", () => {
     expect(useEditorStore.getState().dirty).toBe(true);
   });
 
-  it("uses the gesture snapshot for fixed-grid resize and whole-SKY movement", () => {
+  it("uses the gesture snapshot for symmetric fixed-grid resize and whole-SKY movement", () => {
     const state = useEditorStore.getState();
     state.execute("准备水平对齐手势", (draft) => {
       draft.charts.minimal!.notes.push(
@@ -576,6 +577,28 @@ describe("command history", () => {
       .find((note) => note.id === "grid-flick")).toEqual(resized);
 
     state.setSelection(["grid-field"]);
+    const fieldBeforeResize = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "grid-field");
+    if (!fieldBeforeResize || fieldBeforeResize.type !== "field") throw new Error("Expected grid SkyArea");
+    const fieldResizeEnd = structuredClone(fieldBeforeResize.segments[0].end);
+    const historyBeforeFieldResize = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("调整固定水平网格 SkyArea 对称宽度")).toBe(true);
+    for (const requestedEdge of [0.624, 0.625, 0.626]) {
+      state.previewSkyResize("grid-field", "right", requestedEdge, "grid-segment-a", "start");
+    }
+    const resizedField = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "grid-field");
+    expect(resizedField?.type).toBe("field");
+    if (resizedField?.type === "field") {
+      expect(resizedField.segments[0].start.center).toEqual({ numerator: 32, denominator: 64 });
+      expect(resizedField.segments[0].start.width).toEqual({ numerator: 16, denominator: 64 });
+      expect(resizedField.segments[0].end).toEqual(fieldResizeEnd);
+      expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
+        .filter((issue) => issue.objectId === "grid-field")).toEqual([]);
+    }
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyBeforeFieldResize + 1);
+
     const historyBeforeMove = useEditorStore.getState().past.length;
     expect(state.beginNoteEdit("移动固定水平网格")).toBe(true);
     state.previewSelectionMove(0, 0.17);
@@ -1016,7 +1039,7 @@ describe("command history", () => {
     expect(useEditorStore.getState().past).toHaveLength(acceptedHistory + 1);
   });
 
-  it("moves an entire SkyArea while preserving durations and resizes only one endpoint", () => {
+  it("moves an entire SkyArea while preserving durations and resizes one endpoint symmetrically", () => {
     useEditorStore.getState().setSkySnapEnabled(false);
     useEditorStore.getState().setTool("sky-area");
     const noteId = useEditorStore.getState().addAt(0, 0.5)!;
@@ -1034,14 +1057,26 @@ describe("command history", () => {
     expect(skyArea.segments[1].startUs).toBe(250_000 + durations[0]);
     expect(skyArea.segments[0].start.center).toEqual({ numerator: 7, denominator: 8 });
 
-    const unchanged = structuredClone(skyArea.segments[0].end);
+    const startBeforeResize = structuredClone(skyArea.segments[1].start);
+    const unchanged = structuredClone(skyArea.segments[1].end);
+    const unchangedPreviousEndpoint = structuredClone(skyArea.segments[0].end);
     expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 宽度")).toBe(true);
-    useEditorStore.getState().previewSkyResize(noteId, "left", 0.25, segmentId, "start");
+    useEditorStore.getState().previewSkyResize(noteId, "left", 0.8, segmentId, "start");
     useEditorStore.getState().commitNoteEdit();
     skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
     if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
-    expect(skyArea.segments[0].end).toEqual(unchanged);
-    expect(skyArea.segments[1].start.center).not.toEqual(skyArea.segments[0].end.center);
+    expect(skyArea.segments[1].start.center).toEqual(startBeforeResize.center);
+    expect(rationalToNumber(skyArea.segments[1].start.width)).toBeCloseTo(0.15);
+    expect(
+      rationalToNumber(skyArea.segments[1].start.center)
+      - rationalToNumber(skyArea.segments[1].start.width) / 2,
+    ).toBeCloseTo(0.8);
+    expect(
+      rationalToNumber(skyArea.segments[1].start.center)
+      + rationalToNumber(skyArea.segments[1].start.width) / 2,
+    ).toBeCloseTo(0.95);
+    expect(skyArea.segments[1].end).toEqual(unchanged);
+    expect(skyArea.segments[0].end).toEqual(unchangedPreviousEndpoint);
   });
 
   it("keeps Flick and SkyArea boundary gestures valid and commits each gesture once", () => {
@@ -1119,6 +1154,7 @@ describe("command history", () => {
       const untouchedEndpoint = resize.endpoint === "start"
         ? structuredClone(fieldBefore.segments[0].end)
         : structuredClone(fieldBefore.segments[0].start);
+      const resizedEndpointBefore = structuredClone(fieldBefore.segments[0][resize.endpoint]);
       expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 宽度")).toBe(true);
       useEditorStore.getState().previewSkyResize(
         "boundary-field",
@@ -1131,6 +1167,9 @@ describe("command history", () => {
       expect(validateChart(chart).filter((issue) => issue.objectId === "boundary-field")).toEqual([]);
       const fieldAfter = chart.notes.find((note) => note.id === "boundary-field");
       if (!fieldAfter || fieldAfter.type !== "field") throw new Error("Expected boundary SkyArea");
+      const resizedEndpoint = fieldAfter.segments[0][resize.endpoint];
+      expect(resizedEndpoint.center).toEqual(resizedEndpointBefore.center);
+      expect(rationalToNumber(resizedEndpoint.width)).toBeGreaterThanOrEqual(0.01);
       expect(resize.endpoint === "start" ? fieldAfter.segments[0].end : fieldAfter.segments[0].start)
         .toEqual(untouchedEndpoint);
       useEditorStore.getState().commitNoteEdit();
