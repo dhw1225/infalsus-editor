@@ -122,6 +122,19 @@ function directionFromCode(code: number): FlickDirection {
   return code === 16 ? "left" : "right";
 }
 
+/**
+ * Select the native direction code from the edited semantic direction.
+ *
+ * Native imports retain undocumented codes so an untouched chart can round-trip
+ * without silently losing source data. Once the editor's semantic direction no
+ * longer agrees with that code, the canonical documented code must win.
+ */
+export function nativeFlickDirectionCode(direction: FlickDirection, nativeCode?: number): number {
+  return nativeCode !== undefined && directionFromCode(nativeCode) === direction
+    ? nativeCode
+    : direction === "left" ? 16 : 4;
+}
+
 function timeMsToUs(value: number, label: string): number {
   if (!Number.isInteger(value)) {
     throw new Error(`${label} must be an integer number of milliseconds`);
@@ -458,7 +471,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
       );
     } else if (note.type === "flick") {
       const [position, denominator, width] = commonNativePair(note.center, note.width);
-      const code = note.nativeCode ?? (note.direction === "left" ? 16 : 4);
+      const code = nativeFlickDirectionCode(note.direction, note.nativeCode);
       if (code !== 4 && code !== 16) {
         warnings.push(`Flick direction code ${code} is not documented; it was preserved in native output`);
       }

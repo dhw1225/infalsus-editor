@@ -9,14 +9,14 @@
 | `chart(bpm,beats)`                             | `baseTiming.bpmMicro` + Rational `beats` | 支持；`beats` 精确保留十进制语义                         |
 | `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                 |
 | `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                     |
-| `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告                  |
+| `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告；导出以编辑后的 direction 为准 |
 | `skyarea(...,shape_l,shape_r,length,group_id)` | 一个内部 `SkyAreaSegment`               | 支持；持久化 DTO 仍使用 `type: "field"`；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
 | `bpm(timeMs,bpm,beats)`                        | `TempoEvent`                             | 支持；三参数格式                                         |
 | `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率                                               |
 | `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                        |
 | 其他命令、无法解析或无法表达的行               | `chart.native.unknownLines`              | 原文保留并产生警告                                       |
 
-原生文本没有难度、曲名、定数、音频引用或 offset。欢迎页导入时由对话框提供难度/定数并从文件名初始化曲名；offset 进入 manifest，lane visibility 通过原生 `lane(...)` 写入 `.spc`。manifest 中的 `laneVisibility` 仅作为旧工程兼容镜像。
+原生文本没有难度、曲名、定数、音频引用或 offset。欢迎页导入时由对话框提供难度/定数并从文件名初始化曲名；offset 进入 manifest，lane visibility 通过原生 `lane(...)` 写入 `.spc`。manifest 中的 `laneVisibility` 仅作为旧工程兼容镜像。桌面打开工程时，manifest 只提供 `.spc` 文件引用，谱面几何和方向始终从磁盘上的原生文本重新解析。
 
 ## 精度
 
@@ -26,4 +26,4 @@ SkyArea 的内部编辑表示仍是中心/宽度，但插值语义是先计算�
 
 ## 损失策略
 
-UTF-8 文本中的未知命令、参数数量错误、未知 SkyArea shape 或其他不能表达的行都不会被静默丢弃。解析结果携带警告，并保存原始行；导出时将其追加到文本末尾。无法解码的非 UTF-8 文件会在进入解析器前被明确拒绝。原始保留行可能不是游戏可接受的命令，因此导出警告必须由调用方展示。
+UTF-8 文本中的未知命令、参数数量错误、未知 SkyArea shape 或其他不能表达的行都不会被静默丢弃。解析结果携带警告，并保存原始行；导出时将其追加到文本末尾。Flick 的未知方向码在 direction 语义未改变时继续保留；用户改变方向后使用规范码 `16` 或 `4`，避免旧原生码覆盖编辑结果。无法解码的非 UTF-8 文件会在进入解析器前被明确拒绝。原始保留行可能不是游戏可接受的命令，因此导出警告必须由调用方展示。

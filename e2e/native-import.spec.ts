@@ -11,6 +11,14 @@ const syntheticNativeChart = [
   "track(1200,1.25)",
 ].join("\n");
 
+const flickDirectionRoundTripChart = [
+  "chart(170,4)",
+  "flick(124507,23,32,14,4)",
+  "flick(124616,51,64,18,4)",
+  "flick(124725,51,64,18,4)",
+  "flick(124835,51,64,18,4)",
+].join("\n");
+
 const richSkyAreaChart = [
   "chart(120,4)",
   "hold(400,2,2,1800)",
@@ -65,6 +73,52 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
   await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "每小节拍数" }).locator("input"))
     .toHaveValue("1/2");
+});
+
+test("round-trips edited native Flick directions through portable save and reopen", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "导入原生谱面" }).click();
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: "Flick Direction Round Trip.spc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(flickDirectionRoundTripChart, "utf8"),
+  });
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
+  const nextObject = page.getByRole("button", { name: "下一个对象" });
+  const direction = () => page.locator(".inspector-panel .field-row").filter({ hasText: "方向" }).locator("select");
+
+  await nextObject.click();
+  await expect(direction()).toHaveValue("right");
+  await nextObject.click();
+  await direction().selectOption("left");
+  await nextObject.click();
+  await expect(direction()).toHaveValue("right");
+  await nextObject.click();
+  await direction().selectOption("left");
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: /^保存/ }).click();
+  const download = await downloadPromise;
+  const projectPath = await download.path();
+  expect(projectPath).not.toBeNull();
+  const portable = JSON.parse(await readFile(projectPath!, "utf8"));
+  expect(portable.charts.forbidden).toContain("flick(124507,23,32,14,4)");
+  expect(portable.charts.forbidden).toContain("flick(124616,51,64,18,16)");
+  expect(portable.charts.forbidden).toContain("flick(124725,51,64,18,4)");
+  expect(portable.charts.forbidden).toContain("flick(124835,51,64,18,16)");
+
+  await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(projectPath!);
+  await nextObject.click();
+  await expect(direction()).toHaveValue("right");
+  await nextObject.click();
+  await expect(direction()).toHaveValue("left");
+  await nextObject.click();
+  await expect(direction()).toHaveValue("right");
+  await nextObject.click();
+  await expect(direction()).toHaveValue("left");
 });
 
 test("shows an explicit unsupported-file message for hashed sam input", async ({ page }) => {

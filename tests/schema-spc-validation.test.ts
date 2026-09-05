@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   createEmptyProject,
   exportNativeChart,
+  nativeFlickDirectionCode,
+  parseDesktopProjectSource,
   parseNativeChart,
   parseNativeProject,
   parsePortableProject,
@@ -144,6 +146,53 @@ describe("native chart text", () => {
     });
   });
 
+  it("exports edited Flick directions instead of stale imported native codes", () => {
+    const source = [
+      "chart(170,4)",
+      "hold(124507,5,1,327)",
+      "flick(124507,23,32,14,4)",
+      "flick(124616,51,64,18,4)",
+      "flick(124725,51,64,18,4)",
+      "flick(124835,51,64,18,4)",
+    ].join("\n");
+    const parsed = parseNativeChart(source);
+    expect(parsed.warnings).toEqual([]);
+    const flicks = parsed.chart.notes.filter((note) => note.type === "flick");
+    expect(flicks).toHaveLength(4);
+    for (const index of [1, 3]) {
+      const flick = flicks[index];
+      if (!flick || flick.type !== "flick") throw new Error("Expected Flick note");
+      flick.direction = "left";
+    }
+
+    const exported = exportNativeChart(parsed.chart);
+    expect(exported.text).toContain("flick(124507,23,32,14,4)");
+    expect(exported.text).toContain("flick(124616,51,64,18,16)");
+    expect(exported.text).toContain("flick(124725,51,64,18,4)");
+    expect(exported.text).toContain("flick(124835,51,64,18,16)");
+    expect(parseNativeChart(exported.text).chart.notes
+      .filter((note) => note.type === "flick")
+      .map((note) => note.type === "flick" ? note.direction : undefined))
+      .toEqual(["right", "left", "right", "left"]);
+  });
+
+  it("preserves unknown native direction codes only while their inferred direction remains", () => {
+    expect(nativeFlickDirectionCode("right", 99)).toBe(99);
+    expect(nativeFlickDirectionCode("left", 99)).toBe(16);
+    expect(nativeFlickDirectionCode("left", 16)).toBe(16);
+    expect(nativeFlickDirectionCode("right", 16)).toBe(4);
+
+    const parsed = parseNativeChart("chart(170,4)\nflick(100,16,32,8,99)");
+    expect(parsed.warnings).toEqual([
+      "Flick direction code 99 is not documented; inferred as right",
+    ]);
+    const flick = parsed.chart.notes[0];
+    if (!flick || flick.type !== "flick") throw new Error("Expected Flick note");
+    expect(exportNativeChart(parsed.chart).text).toContain("flick(100,2,4,1,99)");
+    flick.direction = "left";
+    expect(exportNativeChart(parsed.chart).text).toContain("flick(100,2,4,1,16)");
+  });
+
   it("exports exact decimal beats and reparses native text", () => {
     const first = parseNativeChart(synthetic).chart;
     const exported = exportNativeChart(first);
@@ -239,6 +288,29 @@ describe("native chart text", () => {
       "lane(120,1,2)",
       "skyarea(400,2,4,1,3,4,1,1,2,600)",
     ]);
+  });
+
+  it("reparses the current native source for desktop and portable project loading", () => {
+    const project = createEmptyProject("forbidden", "10", "Native source priority");
+    const source = "chart(170,4)\nflick(124616,51,64,18,4)";
+    const editedSource = "chart(170,4)\nflick(124616,51,64,18,16)";
+    const manifestJson = JSON.stringify(project.manifest);
+
+    const desktopBefore = parseDesktopProjectSource({
+      manifestJson,
+      charts: [{ difficulty: "forbidden", relativePath: "forbidden.spc", text: source }],
+    }).bundle;
+    const desktopAfter = parseDesktopProjectSource({
+      manifestJson,
+      charts: [{ difficulty: "forbidden", relativePath: "forbidden.spc", text: editedSource }],
+    }).bundle;
+    expect(desktopBefore.charts.forbidden?.notes[0]).toMatchObject({ direction: "right" });
+    expect(desktopAfter.charts.forbidden?.notes[0]).toMatchObject({ direction: "left" });
+
+    const portable = JSON.parse(serializePortableProject(desktopBefore).text);
+    portable.charts.forbidden = editedSource;
+    const portableAfter = parsePortableProject(portable).bundle;
+    expect(portableAfter.charts.forbidden?.notes[0]).toMatchObject({ direction: "left" });
   });
 
   it("exports fixed-denominator SKY pairs through the existing native format", () => {

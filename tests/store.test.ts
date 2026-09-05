@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   createEmptyProject,
+  exportNativeChart,
   rational,
   rationalFromFloat,
   rationalToNumber,
@@ -96,6 +97,80 @@ describe("command history", () => {
     const id = useEditorStore.getState().addAt(250_000, 3);
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(useEditorStore.getState().selectedIds).toEqual([id]);
+  });
+
+  it("keeps Flick direction edits authoritative through Inspector history and native export", () => {
+    const state = useEditorStore.getState();
+    state.execute("准备原生 Flick 方向", (draft) => {
+      draft.charts.minimal!.notes.push(
+        {
+          id: "imported-flick-a",
+          type: "flick",
+          timeUs: 124_616_000,
+          center: rational(51, 64),
+          width: rational(18, 64),
+          direction: "right",
+          nativeCode: 4,
+        },
+        {
+          id: "imported-flick-b",
+          type: "flick",
+          timeUs: 124_835_000,
+          center: rational(51, 64),
+          width: rational(18, 64),
+          direction: "left",
+          nativeCode: 16,
+        },
+        { id: "untouched-ground", type: "tap", timeUs: 200_000, laneStart: 2, laneSpan: 1 },
+      );
+    });
+
+    const before = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "imported-flick-a");
+    if (!before || before.type !== "flick") throw new Error("Expected imported Flick");
+    const beforeCenter = structuredClone(before.center);
+    const beforeWidth = structuredClone(before.width);
+    const beforeTime = before.timeUs;
+    const beforeOther = structuredClone(useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "untouched-ground"));
+
+    state.setSelection(["imported-flick-a"]);
+    state.updateNote("imported-flick-a", (target) => {
+      if (target.type === "flick") target.direction = "left";
+    });
+    let chart = useEditorStore.getState().bundle!.charts.minimal!;
+    let edited = chart.notes.find((note) => note.id === "imported-flick-a");
+    expect(edited).toMatchObject({
+      type: "flick",
+      timeUs: beforeTime,
+      center: beforeCenter,
+      width: beforeWidth,
+      direction: "left",
+      nativeCode: 4,
+    });
+    expect(chart.notes.find((note) => note.id === "untouched-ground")).toEqual(beforeOther);
+    expect(exportNativeChart(chart).text).toContain("flick(124616,51,64,18,16)");
+
+    useEditorStore.getState().undo();
+    edited = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "imported-flick-a");
+    expect(edited).toMatchObject({ direction: "right", nativeCode: 4 });
+    useEditorStore.getState().redo();
+    edited = useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === "imported-flick-a");
+    expect(edited).toMatchObject({ direction: "left", nativeCode: 4 });
+
+    useEditorStore.getState().setSelection(["imported-flick-a", "imported-flick-b"]);
+    const historyBeforeBatch = useEditorStore.getState().past.length;
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({
+      kind: "flick-properties",
+      direction: "right",
+    })).toBe(true);
+    chart = useEditorStore.getState().bundle!.charts.minimal!;
+    expect(useEditorStore.getState().past).toHaveLength(historyBeforeBatch + 1);
+    expect(chart.notes.filter((note) => note.type === "flick").map((note) => note.direction))
+      .toEqual(["right", "right"]);
+    expect(exportNativeChart(chart).text).toContain("flick(124835,51,64,18,4)");
   });
 
   it("does not clear newer edits when an older asynchronous save snapshot finishes", () => {
