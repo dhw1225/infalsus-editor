@@ -55,8 +55,8 @@ Manifest 与单个原生谱面文本各限制为 16 MiB；浏览器便携 envelo
 每个 `.spc` 是 UTF-8 明文。原生文件不包含曲名、难度、定数、音频或图片引用。
 
 ```text
-chart(170.00,4)
-bpm(1000,200.00,0.5)
+chart(170.00,4.00)
+bpm(1000,200.00,0.50)
 track(1200,1.25)
 lane(1300,2,0)
 tap(1500,1,3)
@@ -67,7 +67,7 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
 
 参数约定：
 
-- `chart(bpm,beats)` 保存基础 BPM 和每小节的原生 `beats`；`bpm(timeMs,bpm,beats)` 保存同样的节拍字段。导出 BPM 至少带两位小数（`170 → 170.00`、`170.5 → 170.50`），百分位之后的合法精度如 `170.125` 原样保留。十进制 `beats` 会在 TypeScript 中按十进制 token 转成精确 Rational，例如 `0.5 = 1/2`；导出时若分母无法由有限十进制表示，会警告并输出有限精度近似。
+- `chart(bpm,beats)` 保存基础 BPM 和每小节的原生 `beats`；`bpm(timeMs,bpm,beats)` 保存同样的节拍字段。导出 BPM 至少带两位小数（`170 → 170.00`、`170.5 → 170.50`），百分位之后的合法 BPM 精度如 `170.125` 原样保留。十进制 `beats` 会在 TypeScript 中按十进制 token 转成精确 Rational，例如 `0.5 = 1/2`；导出时始终恰好保留两位小数并按常规四舍五入（`4 → 4.00`、`0.5 → 0.50`、`4.125 → 4.13`），无法精确表示为百分之一时会警告并输出舍入后的值。
 - 原生时间和时长必须是整数毫秒。内部和 manifest 扩展使用安全整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并产生警告。
 - `lane(timeMs,laneIndex,enabled)` 的轨道索引为 `0–5`，`enabled` 为 `0` 或 `1`；状态从事件时间起持续到该轨道的下一条 lane 事件。
 - `tap(timeMs,width,key)` 的第二个参数是宽度，第三个是起始轨道/按键；`hold(timeMs,key,width,lengthMs)` 的顺序不同，长度仍是毫秒。
@@ -93,7 +93,7 @@ skyarea(4000,16,32,8,20,32,8,1,2,600,0)
   "schemaVersion": 2,
   "format": "infalsus-portable-v2",
   "manifest": { "...": "同上" },
-  "charts": { "ultimate": "chart(170.00,4)\n...\n" }
+  "charts": { "ultimate": "chart(170.00,4.00)\n...\n" }
 }
 ```
 

@@ -54,7 +54,7 @@ project-folder/
 
 `project.ifproj.json` 是 v2 manifest。原生 `.spc` 没有曲名、难度、定数或资源引用，这些信息由 manifest 或导入对话框提供。桌面端选择父目录后创建全新的工程子目录；资源导入会把音频或曲绘原子复制到该目录并完整保存工程。浏览器便携工程是包含 manifest 与原生谱面文本的 `infalsus-portable-v2` JSON envelope，不嵌入二进制资源。旧 JSON 谱面格式不迁移。
 
-原生文本的主要命令为 `chart(bpm,beats)`、`bpm(timeMs,bpm,beats)`、`track(timeMs,multiplier)`、`lane(timeMs,laneIndex,enabled)`、`tap(timeMs,width,key)`、`hold(timeMs,key,width,lengthMs)`、`flick(...)` 和 `skyarea(...)`。原生时间和时长使用整数毫秒读写，内部仍持久化为整数微秒；`chart`/`bpm` 的 BPM 导出至少带两位小数，`beats` 支持 `0.5` 等非整数十进制。
+原生文本的主要命令为 `chart(bpm,beats)`、`bpm(timeMs,bpm,beats)`、`track(timeMs,multiplier)`、`lane(timeMs,laneIndex,enabled)`、`tap(timeMs,width,key)`、`hold(timeMs,key,width,lengthMs)`、`flick(...)` 和 `skyarea(...)`。原生时间和时长使用整数毫秒读写，内部仍持久化为整数微秒；`chart`/`bpm` 的 BPM 导出至少带两位小数，`beats` 在解析时保留精确 Rational，导出始终恰好两位小数并按常规四舍五入（例如 `4.125` 导出为 `4.13`），输入仍支持 `0.5` 等非整数十进制。
 
 规范细节见 [`docs/chart-format.md`](docs/chart-format.md) 与 [`docs/spc-compatibility.md`](docs/spc-compatibility.md)。
 

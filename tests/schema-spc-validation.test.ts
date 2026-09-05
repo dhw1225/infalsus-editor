@@ -197,10 +197,10 @@ describe("native chart text", () => {
     const first = parseNativeChart(synthetic).chart;
     const exported = exportNativeChart(first);
     expect(exported.warnings).toEqual([]);
-    expect(exported.text).toContain("chart(170.00,0.5)");
-    expect(exported.text).toContain("bpm(1000,200.00,3)");
-    expect(exported.text).toContain("bpm(1200,210.00,4)");
-    expect(exported.text).toContain("bpm(1400,220.00,7)");
+    expect(exported.text).toContain("chart(170.00,0.50)");
+    expect(exported.text).toContain("bpm(1000,200.00,3.00)");
+    expect(exported.text).toContain("bpm(1200,210.00,4.00)");
+    expect(exported.text).toContain("bpm(1400,220.00,7.00)");
     expect(exported.text).toContain("lane(1500,2,0)");
     expect(exported.text).toContain("tap(100,2,3)");
 
@@ -211,7 +211,7 @@ describe("native chart text", () => {
     expect(second.notes.map((note) => note.type)).toEqual(first.notes.map((note) => note.type));
   });
 
-  it("writes native BPM with at least two decimals without losing micro-BPM precision", () => {
+  it("writes BPM precision and beats with exactly two decimals", () => {
     const chart = createEmptyProject("minimal").charts.minimal!;
     chart.baseTiming.bpmMicro = 170_000_000;
     chart.events.push(
@@ -238,15 +238,44 @@ describe("native chart text", () => {
     );
 
     const exported = exportNativeChart(chart);
-    expect(exported.text).toContain("chart(170.00,4)");
-    expect(exported.text).toContain("bpm(1000,170.50,4)");
-    expect(exported.text).toContain("bpm(2000,170.125,4)");
+    expect(exported.text).toContain("chart(170.00,4.00)");
+    expect(exported.text).toContain("bpm(1000,170.50,4.00)");
+    expect(exported.text).toContain("bpm(2000,170.125,4.00)");
     expect(exported.text).toContain("track(3000,1.5)");
 
     const reparsed = parseNativeChart(exported.text).chart;
     expect(reparsed.baseTiming.bpmMicro).toBe(chart.baseTiming.bpmMicro);
     expect(reparsed.events.filter((event) => event.type === "tempo").map((event) => event.bpmMicro))
       .toEqual([170_500_000, 170_125_000]);
+  });
+
+  it("rounds native beats to exactly two decimals and accepts padded input", () => {
+    const parsed = parseNativeChart([
+      "chart(170,4.125)",
+      "bpm(1000,200,4.124)",
+      "bpm(2000,200,4.25)",
+    ].join("\n"));
+    const exported = exportNativeChart(parsed.chart);
+
+    expect(exported.text).toContain("chart(170.00,4.13)");
+    expect(exported.text).toContain("bpm(1000,200.00,4.12)");
+    expect(exported.text).toContain("bpm(2000,200.00,4.25)");
+    expect(exported.warnings).toContain(
+      "Tempo beats 1031/250 is not exactly representable as a native decimal; rounded to 4.12",
+    );
+    expect(exported.warnings).toContain(
+      "Chart beats 33/8 is not exactly representable as a native decimal; rounded to 4.13",
+    );
+
+    const reparsed = parseNativeChart(exported.text).chart;
+    expect(reparsed.baseTiming.beats).toEqual(rational(413, 100));
+    expect(reparsed.events.filter((event) => event.type === "tempo").map((event) => event.beats))
+      .toEqual([rational(103, 25), rational(17, 4)]);
+
+    const paddedInput = parseNativeChart("chart(170,4.00)\nbpm(1000,200,0.50)").chart;
+    expect(paddedInput.baseTiming.beats).toEqual(rational(4));
+    expect(paddedInput.events.filter((event) => event.type === "tempo").map((event) => event.beats))
+      .toEqual([rational(1, 2)]);
   });
 
   it("preserves unknown, malformed, and unsupported rows with warnings", () => {

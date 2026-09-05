@@ -6,7 +6,7 @@
 
 | 原生命令                                       | 内部模型                                 | 状态                                                     |
 | ---------------------------------------------- | ---------------------------------------- | -------------------------------------------------------- |
-| `chart(bpm,beats)`                             | `baseTiming.bpmMicro` + Rational `beats` | 支持；`beats` 精确保留十进制语义                         |
+| `chart(bpm,beats)`                             | `baseTiming.bpmMicro` + Rational `beats` | 支持；解析时精确保留十进制语义，导出固定两位小数       |
 | `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                 |
 | `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                     |
 | `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告；导出以编辑后的 direction 为准 |
@@ -20,7 +20,7 @@
 
 ## 精度
 
-文本时间和时长按整数毫秒读取，内部转为整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并报告警告。BPM 与 Track 倍率使用百万分之一固定点。`chart` 与 `bpm` 的 BPM 导出至少保留两位小数，同时保留百分位之后的有效精度；该格式规则不影响 `track`、解析器或内部 micro-BPM。`beats` 的 decimal token 直接转换为约分后的 Rational，因此 `0.5`、`3`、`4`、`7` 不会经过浮点丢失。
+文本时间和时长按整数毫秒读取，内部转为整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并报告警告。BPM 与 Track 倍率使用百万分之一固定点。`chart` 与 `bpm` 的 BPM 导出至少保留两位小数，同时保留百分位之后的有效精度；该格式规则不影响 `track`、解析器或内部 micro-BPM。`beats` 的 decimal token 直接转换为约分后的 Rational，因此 `0.5`、`3`、`4`、`7` 不会经过浮点丢失；导出时 `beats` 始终固定为两位小数并按常规四舍五入，无法精确表示为百分之一时报告精度损失警告。
 
 SkyArea 的内部编辑表示仍是中心/宽度，但插值语义是先计算左右边界，再分别应用 `shape_l` 与 `shape_r`，最后重建中心和宽度。这样可以表达非对称边界运动。
 

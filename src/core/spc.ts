@@ -1,5 +1,5 @@
 import { createEmptyChart, createId } from "./defaults";
-import { rational, rationalToNumber } from "./rational";
+import { rational, rationalEquals } from "./rational";
 import { bpmNumberToMicro } from "./timing";
 import type {
   ChartV1,
@@ -179,14 +179,28 @@ function bpmMicroToNativeDecimal(value: number): string {
   return fractionalDigits >= 2 ? decimal : decimal.padEnd(decimal.length + 2 - fractionalDigits, "0");
 }
 
-function nativeRationalDecimal(value: Rational): { text: string; exact: boolean } {
-  const numeric = rationalToNumber(value);
-  const text = numeric.toFixed(9).replace(/(?:\.0+|(\.\d*?[1-9])0+)$/, "$1");
+function nativeBeatsDecimal(value: Rational): { text: string; exact: boolean } {
+  const numerator = BigInt(value.numerator);
+  const denominator = BigInt(value.denominator);
+  const sign = numerator < 0n ? "-" : "";
+  const absoluteNumerator = numerator < 0n ? -numerator : numerator;
+  const scaledNumerator = absoluteNumerator * 100n;
+  let roundedHundredths = scaledNumerator / denominator;
+  const remainder = scaledNumerator % denominator;
+
+  if (remainder * 2n >= denominator) {
+    roundedHundredths += 1n;
+  }
+
+  const wholePart = roundedHundredths / 100n;
+  const fractionalPart = String(roundedHundredths % 100n).padStart(2, "0");
+  const text = `${sign}${wholePart}.${fractionalPart}`;
+
   try {
     const parsed = parseNativeRational(text);
     return {
       text,
-      exact: parsed.numerator === value.numerator && parsed.denominator === value.denominator,
+      exact: rationalEquals(parsed, value),
     };
   } catch {
     return { text, exact: false };
@@ -494,7 +508,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
 
   for (const event of chart.events) {
     if (event.type === "tempo") {
-      const beats = nativeRationalDecimal(event.beats);
+      const beats = nativeBeatsDecimal(event.beats);
       if (!beats.exact) warnings.push(`Tempo beats ${event.beats.numerator}/${event.beats.denominator} is not exactly representable as a native decimal; rounded to ${beats.text}`);
       add(
         event.timeUs,
@@ -513,7 +527,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
     }
   }
 
-  const baseBeats = nativeRationalDecimal(chart.baseTiming.beats);
+  const baseBeats = nativeBeatsDecimal(chart.baseTiming.beats);
   if (!baseBeats.exact) warnings.push(`Chart beats ${chart.baseTiming.beats.numerator}/${chart.baseTiming.beats.denominator} is not exactly representable as a native decimal; rounded to ${baseBeats.text}`);
   entries.sort((left, right) => left.timeUs - right.timeUs || left.order - right.order);
   const lines = [
