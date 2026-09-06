@@ -129,6 +129,7 @@ export interface SelectionSlice {
   pasteClipboard: () => boolean;
   mirrorSelected: () => boolean;
   mergeSelectedSkyAreas: () => boolean;
+  splitSelectedSkyArea: () => boolean;
   deleteSelected: () => void;
 }
 

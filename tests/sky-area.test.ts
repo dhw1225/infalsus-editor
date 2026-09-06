@@ -15,6 +15,7 @@ import {
   orderSkyAreasForMerge,
   rational,
   rationalToNumber,
+  splitSkyAreaAtSegment,
   skyPointBoundsWithinTrack,
   TimingMap,
   updateSkyAreaSafety,
@@ -269,5 +270,36 @@ describe("SkyArea merge eligibility", () => {
     expect(orderSkyAreasForMerge([next, previous]).map((note) => note.id))
       .toEqual(["previous", "next"]);
     expect(canMergeSkyAreas([next, previous], lowBpmTiming)).toBe(true);
+  });
+
+  it("splits before the selected segment without changing segment data", () => {
+    const source = skyArea("chain", [
+      skySegment("first", 0, 100, skyPoint([1, 2], [1, 5])),
+      {
+        ...skySegment("second", 100, 250, skyPoint([1, 3], [1, 4]), skyPoint([2, 3], [1, 4])),
+        leftEasing: "ease-in",
+        rightEasing: "ease-out",
+      },
+      skySegment("third", 250, 400, skyPoint([2, 3], [1, 4])),
+    ]);
+    source.nativeGroupId = 12;
+
+    const result = splitSkyAreaAtSegment(source, "second", "new-chain");
+    expect(result).toBeDefined();
+    expect(result?.before).toEqual({
+      ...source,
+      segments: [source.segments[0]],
+    });
+    expect(result?.after).toEqual({
+      ...source,
+      id: "new-chain",
+      nativeGroupId: undefined,
+      segments: [source.segments[1], source.segments[2]],
+    });
+    expect(source.segments).toHaveLength(3);
+    expect(splitSkyAreaAtSegment(source, "first", "unused")).toBeUndefined();
+    expect(splitSkyAreaAtSegment(source, "missing", "unused")).toBeUndefined();
+    expect(splitSkyAreaAtSegment({ ...source, segments: [source.segments[0]] }, "first", "unused"))
+      .toBeUndefined();
   });
 });

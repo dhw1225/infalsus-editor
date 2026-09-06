@@ -19,6 +19,7 @@ import {
   resizeSkyWidthSymmetric,
   selectionHorizontalMode,
   snapSkyPointToDenominator,
+  splitSkyAreaAtSegment,
   TimingMap,
   type ChartV1,
   type ControlEvent,
@@ -792,6 +793,60 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         "镜像包含未知原生 Flick 方向码；该值已转换为镜像后的标准 4/16 方向码，可通过撤销恢复。",
       );
     }
+    return true;
+  },
+
+  splitSelectedSkyArea: () => {
+    const state = get();
+    if (state.playing) {
+      set({ statusMessage: "播放中无法拆分 SkyArea" });
+      return false;
+    }
+    if (state.noteEditGesture) {
+      set({ statusMessage: "当前编辑手势完成前无法拆分 SkyArea" });
+      return false;
+    }
+    if (!state.bundle || !state.activeDifficulty || state.selectedIds.length !== 1) {
+      set({ statusMessage: "请选择一个多段 SkyArea 后再拆分" });
+      return false;
+    }
+    const chart = state.bundle.charts[state.activeDifficulty];
+    if (!chart) {
+      set({ statusMessage: "当前难度没有可拆分的谱面" });
+      return false;
+    }
+    const note = chart.notes.find((item) => item.id === state.selectedIds[0]);
+    if (!note || !isSkyAreaNote(note) || note.segments.length <= 1) {
+      set({ statusMessage: "只有包含多个分段的 SkyArea 可以拆分" });
+      return false;
+    }
+    const segmentId = state.activeSkyAreaSegmentId;
+    const segmentIndex = segmentId === undefined
+      ? -1
+      : note.segments.findIndex((segment) => segment.id === segmentId);
+    if (segmentIndex <= 0) {
+      set({ statusMessage: "请选择第二段或之后的 SkyArea 分段再拆分" });
+      return false;
+    }
+    const newNoteId = createId();
+    const split = splitSkyAreaAtSegment(note, segmentId!, newNoteId);
+    if (!split) {
+      set({ statusMessage: "无法在当前 SkyArea 分段位置拆分" });
+      return false;
+    }
+    const nextNotes = chart.notes.flatMap((item) => item.id === note.id
+      ? [split.before, split.after]
+      : [item]);
+    const committed = state.execute("拆分 SkyArea", (draft) => {
+      const target = draft.charts[state.activeDifficulty!];
+      if (!target) return;
+      target.notes = nextNotes as Draft<NoteV1>[];
+    });
+    if (!committed) return false;
+    set({
+      selectedIds: [split.after.id],
+      activeSkyAreaSegmentId: split.after.segments[0]?.id,
+    });
     return true;
   },
 

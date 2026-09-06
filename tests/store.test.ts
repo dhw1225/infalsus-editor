@@ -1011,6 +1011,90 @@ describe("command history", () => {
       .toMatchObject({ nativeGroupId: 11 });
   });
 
+  it("selects the clicked SkyArea segment and splits from its start", () => {
+    useEditorStore.getState().execute("准备 SkyArea 拆分", (draft) => {
+      draft.charts.minimal!.notes.push(storeSkyArea("split-chain", [
+        storeSkySegment("split-first", 0, 100_000, storeSkyPoint([1, 2], [1, 5])),
+        storeSkySegment("split-second", 100_000, 250_000, storeSkyPoint([1, 3], [1, 4])),
+        storeSkySegment("split-third", 250_000, 400_000, storeSkyPoint([2, 3], [1, 4])),
+      ], 77));
+    });
+    const state = useEditorStore.getState();
+    state.setSelection(["split-chain"], "split-second");
+    expect(useEditorStore.getState().activeSkyAreaSegmentId).toBe("split-second");
+    const historyLength = useEditorStore.getState().past.length;
+
+    expect(state.splitSelectedSkyArea()).toBe(true);
+    let next = useEditorStore.getState();
+    expect(next.past).toHaveLength(historyLength + 1);
+    expect(next.selectedIds).toHaveLength(1);
+    expect(next.activeSkyAreaSegmentId).toBe("split-second");
+    const notes = next.bundle!.charts.minimal!.notes.filter((note) => note.type === "field");
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatchObject({ id: "split-chain", nativeGroupId: 77 });
+    expect(notes[1]).toMatchObject({ id: next.selectedIds[0], nativeGroupId: undefined });
+    if (notes[0].type === "field" && notes[1].type === "field") {
+      expect(notes[0].segments.map((segment) => segment.id)).toEqual(["split-first"]);
+      expect(notes[1].segments.map((segment) => segment.id)).toEqual(["split-second", "split-third"]);
+    }
+    const exported = exportNativeChart(next.bundle!.charts.minimal!).text
+      .split("\n")
+      .filter((line) => line.startsWith("skyarea("));
+    expect(new Set(exported.map((line) => line.slice(line.lastIndexOf(",") + 1, -1)))).toEqual(new Set(["77", "0"]));
+
+    useEditorStore.getState().undo();
+    next = useEditorStore.getState();
+    expect(next.bundle!.charts.minimal!.notes.filter((note) => note.type === "field")).toHaveLength(1);
+    useEditorStore.getState().redo();
+    next = useEditorStore.getState();
+    expect(next.bundle!.charts.minimal!.notes.filter((note) => note.type === "field")).toHaveLength(2);
+  });
+
+  it("rejects SkyArea splits without changing chart history or selection", () => {
+    useEditorStore.getState().execute("准备受保护的 SkyArea 拆分", (draft) => {
+      draft.charts.minimal!.notes.push(
+        storeSkyArea("protected-chain", [
+          storeSkySegment("protected-first", 0, 100_000, storeSkyPoint([1, 2], [1, 5])),
+          storeSkySegment("protected-second", 100_000, 200_000, storeSkyPoint([1, 2], [1, 5])),
+        ]),
+        storeSkyArea("single-chain", [
+          storeSkySegment("single-segment", 300_000, 400_000, storeSkyPoint([1, 2], [1, 5])),
+        ]),
+        { id: "split-tap", type: "tap", timeUs: 500_000, laneStart: 2, laneSpan: 1 },
+      );
+    });
+    const state = useEditorStore.getState();
+    const historyLength = state.past.length;
+    state.setSelection(["protected-chain"], "protected-first");
+    const firstSelection = [...useEditorStore.getState().selectedIds];
+    expect(state.splitSelectedSkyArea()).toBe(false);
+    expect(useEditorStore.getState().selectedIds).toEqual(firstSelection);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+
+    state.setSelection(["protected-chain"], "protected-second");
+    state.setPlaying(true);
+    const playingSelection = [...useEditorStore.getState().selectedIds];
+    expect(state.splitSelectedSkyArea()).toBe(false);
+    expect(useEditorStore.getState().selectedIds).toEqual(playingSelection);
+    state.setPlaying(false);
+
+    expect(state.beginNoteEdit("阻止 SkyArea 拆分")).toBe(true);
+    const gestureSelection = [...useEditorStore.getState().selectedIds];
+    expect(state.splitSelectedSkyArea()).toBe(false);
+    expect(useEditorStore.getState().selectedIds).toEqual(gestureSelection);
+    state.cancelNoteEdit();
+
+    state.setSelection(["single-chain"]);
+    const singleSelection = [...useEditorStore.getState().selectedIds];
+    expect(state.splitSelectedSkyArea()).toBe(false);
+    expect(useEditorStore.getState().selectedIds).toEqual(singleSelection);
+    state.setSelection(["protected-chain", "split-tap"]);
+    const mixedSelection = [...useEditorStore.getState().selectedIds];
+    expect(state.splitSelectedSkyArea()).toBe(false);
+    expect(useEditorStore.getState().selectedIds).toEqual(mixedSelection);
+    expect(useEditorStore.getState().past).toHaveLength(historyLength);
+  });
+
   it("rejects invalid, mixed, playing, and in-progress SkyArea merges without history", () => {
     useEditorStore.getState().execute("准备无效 SkyArea 合并", (draft) => {
       draft.charts.minimal!.notes.push(

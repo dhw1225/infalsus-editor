@@ -142,6 +142,29 @@ export function orderSkyAreasForMerge(notes: readonly SkyAreaNote[]): SkyAreaNot
   return [...notes].sort(compareSkyAreaOrder);
 }
 
+/** Split a SkyArea before an existing segment without changing any segment data. */
+export function splitSkyAreaAtSegment(
+  note: SkyAreaNote,
+  segmentId: string,
+  newNoteId: string,
+): { before: SkyAreaNote; after: SkyAreaNote } | undefined {
+  const index = note.segments.findIndex((segment) => segment.id === segmentId);
+  if (index <= 0 || index >= note.segments.length) return undefined;
+  const snapshot = structuredClone(note);
+  return {
+    before: {
+      ...snapshot,
+      segments: structuredClone(note.segments.slice(0, index)),
+    },
+    after: {
+      ...snapshot,
+      id: newNoteId,
+      nativeGroupId: undefined,
+      segments: structuredClone(note.segments.slice(index)),
+    },
+  };
+}
+
 /** Returns whether all selected SkyAreas form one time-connected chain. */
 export function canMergeSkyAreas(
   notes: readonly SkyAreaNote[],

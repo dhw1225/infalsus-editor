@@ -373,6 +373,31 @@ test("merges selected near-contiguous SkyAreas from the Inspector", async ({ pag
   await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
   await expect(page.locator(".segment-tabs button")).toHaveCount(2);
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
+
+  const secondSegmentDepth = (501_000 * DEFAULT_TRACK_SPEED) / TRACK_VISUAL_LENGTH_US;
+  await viewport.click({ position: skyPoint(layout, 0.5, secondSegmentDepth) });
+  const segmentStart = page.locator(".inspector-panel .field-row")
+    .filter({ hasText: "分段开始 (ms)" }).locator("input");
+  const splitButton = page.getByRole("button", { name: "拆分 SkyArea", exact: true });
+  await expect(page.locator(".segment-tabs button").nth(1)).toHaveClass(/active/);
+  await expect(segmentStart).toHaveValue("501");
+  await expect(splitButton).toBeEnabled();
+
+  await page.locator(".segment-tabs button").nth(0).click();
+  await expect(splitButton).toBeDisabled();
+  await page.locator(".segment-tabs button").nth(1).click();
+  await expect(splitButton).toBeEnabled();
+  await splitButton.click();
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("分段链 · 共 1 段", { exact: true })).toBeVisible();
+  await expect(page.locator(".segment-tabs button")).toHaveCount(1);
+  await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "整链开始 (ms)" }).locator("input"))
+    .toHaveValue("501");
+
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "重做", exact: true }).click();
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
 });
 
 test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({ page }) => {

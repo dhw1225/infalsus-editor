@@ -463,10 +463,13 @@ function SkyAreaSegmentInspector({
   const updateNote = useEditorStore((state) => state.updateNote);
   const appendSkyAreaSegment = useEditorStore((state) => state.appendSkyAreaSegment);
   const removeSkyAreaSegment = useEditorStore((state) => state.removeSkyAreaSegment);
+  const splitSelectedSkyArea = useEditorStore((state) => state.splitSelectedSkyArea);
   const moveSkyAreaStart = useEditorStore((state) => state.moveSkyAreaStart);
   const setSkyAreaSegmentDuration = useEditorStore((state) => state.setSkyAreaSegmentDuration);
   const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
   const setActiveSkyAreaSegment = useEditorStore((state) => state.setActiveSkyAreaSegment);
+  const playing = useEditorStore((state) => state.playing);
+  const noteEditGesture = useEditorStore((state) => state.noteEditGesture);
   const requestedIndex = note.segments.findIndex((item) => item.id === activeSkyAreaSegmentId);
   const safeIndex = requestedIndex >= 0 ? requestedIndex : 0;
   const segment = note.segments[safeIndex];
@@ -474,6 +477,7 @@ function SkyAreaSegmentInspector({
     if (segment && activeSkyAreaSegmentId !== segment.id) setActiveSkyAreaSegment(segment.id);
   }, [activeSkyAreaSegmentId, segment, setActiveSkyAreaSegment]);
   if (!segment) return null;
+  const canSplit = note.segments.length > 1 && safeIndex > 0 && !playing && !noteEditGesture;
   const updateSegment = (recipe: (target: typeof segment) => void) => updateNote(note.id, (target) => {
     if (!isSkyAreaNote(target) || !target.segments[safeIndex]) return;
     const current = target.segments[safeIndex] as typeof segment;
@@ -494,6 +498,13 @@ function SkyAreaSegmentInspector({
         <span>分段链 · 共 {note.segments.length} 段</span>
         <span className="skyarea-chain-actions">
           <button type="button" onClick={appendSegment} title="从当前末端连续追加">＋</button>
+          <button
+            type="button"
+            aria-label="拆分 SkyArea"
+            onClick={splitSelectedSkyArea}
+            disabled={!canSplit}
+            title={canSplit ? "从当前分段起点拆分 SkyArea" : "请选择第二段或之后的分段再拆分"}
+          >拆</button>
           <button type="button" onClick={removeSegment} disabled={note.segments.length <= 1} title="删除当前分段">－</button>
         </span>
       </div>

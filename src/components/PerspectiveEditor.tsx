@@ -295,7 +295,9 @@ export function PerspectiveEditor({
           return;
         }
         const alreadySelected = state.selectedIds.includes(note.id);
-        if (!alreadySelected) state.setSelection([note.id], skyAreaSegmentId);
+        if (!alreadySelected || (isSkyAreaNote(note) && skyAreaSegmentId !== undefined)) {
+          state.setSelection([note.id], skyAreaSegmentId);
+        }
         state.setStatusMessage(`已选择 ${label}`);
         const layer = note.type === "tap" || note.type === "hold" ? "ground" : "sky";
         const groundPosition = layer === "ground"
