@@ -5,6 +5,10 @@ import {
   type Application,
 } from "pixi.js";
 import {
+  viewportContains,
+  intersectPlayfieldPlane,
+  worldZToDepth,
+  PLAYFIELD,
   depthAtY,
   groundPositionAtScreen,
   laneAtX,
@@ -36,7 +40,7 @@ interface PerspectiveInteractionControllerOptions {
   timing: TimingMap;
   visualTiming: VisualTimingMap;
   depthFor: (timeUs: number) => number;
-  scrubRef: MutableRef<{ startY: number; startTimeUs: number } | null>;
+  scrubRef: MutableRef<{ startY: number; startTimeUs: number; layer: "ground" | "sky" } | null>;
   pointerEditRef: MutableRef<PointerEdit | null>;
   marqueeRef: MutableRef<MarqueeSelection | null>;
   marqueeGraphicRef: MutableRef<Graphics | null>;
@@ -50,11 +54,12 @@ interface PerspectiveInteractionControllerOptions {
 export class PerspectiveInteractionController {
   constructor(private readonly options: PerspectiveInteractionControllerOptions) {}
 
-  readonly beginScrub = (event: FederatedPointerEvent): void => {
+  readonly beginScrub = (event: FederatedPointerEvent, layer: "ground" | "sky" = "ground"): void => {
     if (useEditorStore.getState().playing) return;
     event.stopPropagation();
     this.options.scrubRef.current = {
       startY: event.global.y,
+      layer,
       startTimeUs: playbackPositionUs(),
     };
   };
@@ -135,8 +140,11 @@ export class PerspectiveInteractionController {
     app.stage.on("pointermove", (event: FederatedPointerEvent) => {
       const scrub = scrubRef.current;
       if (scrub) {
-        const depth = -(event.global.y - scrub.startY)
-          / Math.max(1, layout.groundJudgeY - layout.farGroundY);
+        const judgeY = scrub.layer === "sky" ? layout.skyJudgeY : layout.groundJudgeY;
+        const point = intersectPlayfieldPlane(layout.viewport, layout.centerX,
+          judgeY + event.global.y - scrub.startY, 0, scrub.layer === "sky" ? PLAYFIELD.skyHeight : 0);
+        if (!point) return;
+        const depth = worldZToDepth(point.z);
         onSeek(
           visualTiming.timeAtDepth(scrub.startTimeUs, depth, trackSpeed),
         );
@@ -225,6 +233,7 @@ export class PerspectiveInteractionController {
       finishPointerEdit(true);
     });
     app.stage.on("pointerdown", (event: FederatedPointerEvent) => {
+      if (!viewportContains(layout.viewport, event.global.x, event.global.y)) return;
       const state = useEditorStore.getState();
       if (state.tool === "time-range") {
         handleRangePointer(event);

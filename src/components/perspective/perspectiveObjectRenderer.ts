@@ -1,6 +1,7 @@
 import { Graphics, Rectangle } from "pixi.js";
 import {
   createFlickVisualShape,
+  noteVisualScale,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
   groundLaneTimePoint,
@@ -208,7 +209,7 @@ export function renderPerspectiveObjects(
     const left = skyPoint(layout, center - half, depth);
     const right = skyPoint(layout, center + half, depth);
     const color = note.direction === "left" ? THEME.flickLeft : THEME.flickRight;
-    const shape = createFlickVisualShape(left, right, note.direction);
+    const shape = createFlickVisualShape(left, right, note.direction, noteVisualScale(layout, depth, "sky"));
     registerSelectionShape(note.id, shape.base);
     registerSelectionShape(note.id, shape.terminal);
     const node = acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
@@ -301,14 +302,10 @@ export function renderPerspectiveObjects(
         node.body.poly(flatten(insetPolygon))
           .fill({ color: THEME.background, alpha: 0.3 })
           .stroke({ color: THEME.hold, alpha: 0.28, width: 0.8 });
-        const leftEdge = [
-          groundLaneCoordinatePoint(layout, note.laneStart, startDepth),
-          groundLaneCoordinatePoint(layout, note.laneStart, endDepth),
-        ];
-        const rightEdge = [
-          groundLaneCoordinatePoint(layout, note.laneStart + note.laneSpan, startDepth),
-          groundLaneCoordinatePoint(layout, note.laneStart + note.laneSpan, endDepth),
-        ];
+        const startSpan = groundSpanPoints(layout, note.laneStart, note.laneSpan, startDepth);
+        const endSpan = groundSpanPoints(layout, note.laneStart, note.laneSpan, endDepth);
+        const leftEdge = [startSpan[0], endSpan[0]];
+        const rightEdge = [startSpan.at(-1)!, endSpan.at(-1)!];
         const centerCoordinate = note.laneStart + note.laneSpan / 2;
         const centerLine = [
           groundLaneCoordinatePoint(layout, centerCoordinate, startDepth),

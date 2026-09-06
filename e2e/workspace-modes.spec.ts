@@ -3,11 +3,13 @@ import { createPerspectiveLayout, groundLaneCoordinatePoint } from "../src/core"
 import { waitForSceneReady } from "./helpers/scene-ready";
 
 const SNAPSHOT_OPTIONS = { animations: "disabled", maxDiffPixels: 1_000, timeout: 15_000 } as const;
-const SIDE_BANK_ANGLE = 45.272_458_318_272_14;
-
-async function expectFixedSideBank(viewport: Locator) {
-  await expect.poll(async () => Number(await viewport.getAttribute("data-side-bank-angle")))
-    .toBeCloseTo(SIDE_BANK_ANGLE, 7);
+async function expectCameraGeometry(viewport: Locator) {
+  const angle = Number(await viewport.getAttribute("data-side-bank-angle"));
+  expect(angle).toBeGreaterThan(31);
+  expect(angle).toBeLessThan(33);
+  const frameWidth = Number(await viewport.getAttribute("data-playfield-width"));
+  const frameHeight = Number(await viewport.getAttribute("data-playfield-height"));
+  expect(frameWidth / frameHeight).toBeCloseTo(16 / 9, 8);
 }
 
 async function forceStableCanvas(page: Page) {
@@ -43,7 +45,7 @@ test("switches between editing and immersive layouts without changing editor sta
   const initialBox = await viewport.boundingBox();
   expect(initialBox).not.toBeNull();
   const initialScene = await waitForSceneReady(viewport);
-  await expectFixedSideBank(viewport);
+  await expectCameraGeometry(viewport);
   const layout = createPerspectiveLayout(initialBox!.width, initialBox!.height);
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.34) });
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
@@ -58,7 +60,7 @@ test("switches between editing and immersive layouts without changing editor sta
   await expect(page.locator(".timeline-tap-tempo-group")).toBeHidden();
   await expect(page.locator(".timeline-controls")).toHaveCSS("height", "32px");
   const focusScene = await waitForSceneReady(viewport, initialScene.version);
-  await expectFixedSideBank(viewport);
+  await expectCameraGeometry(viewport);
   const focusBox = await viewport.boundingBox();
   expect(focusBox!.width).toBeGreaterThan(initialBox!.width);
   expect(focusBox!.height).toBeGreaterThan(initialBox!.height);
@@ -157,14 +159,14 @@ test.describe("high-density responsive canvas", () => {
     const initialFarY = createPerspectiveLayout(initialBox!.width, initialBox!.height).farGroundY;
     await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
       .toBeCloseTo(initialFarY, 5);
-    await expectFixedSideBank(viewport);
+    await expectCameraGeometry(viewport);
     await page.setViewportSize({ width: 960, height: 640 });
     await waitForSceneReady(viewport);
     const compactBox = await viewport.boundingBox();
     const compactFarY = createPerspectiveLayout(compactBox!.width, compactBox!.height).farGroundY;
     await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
       .toBeCloseTo(compactFarY, 5);
-    await expectFixedSideBank(viewport);
+    await expectCameraGeometry(viewport);
     const canvasMetrics = await viewport.locator("canvas").evaluate((canvas) => ({
       backingWidth: canvas.width,
       backingHeight: canvas.height,
@@ -184,7 +186,7 @@ test.describe("high-density responsive canvas", () => {
     const restoredFarY = createPerspectiveLayout(box!.width, box!.height).farGroundY;
     await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
       .toBeCloseTo(restoredFarY, 5);
-    await expectFixedSideBank(viewport);
+    await expectCameraGeometry(viewport);
     const layout = createPerspectiveLayout(box!.width, box!.height);
     await page.getByText("Tap", { exact: true }).click();
     await viewport.click({ position: groundLaneCoordinatePoint(layout, 3.5, 0.4) });

@@ -6,7 +6,7 @@ import {
   UniformGroup,
   type Container,
 } from "pixi.js";
-import type { PerspectivePoint } from "../../core";
+import type { PerspectivePoint, ProjectedVertex } from "../../core";
 import type {
   CanvasPalette,
 } from "./perspectiveTheme";
@@ -16,13 +16,17 @@ import type {
   ManagedSurfaceMaterial,
 } from "./pixiScene";
 
+type MaterialPoint = PerspectivePoint & Partial<ProjectedVertex>;
+
 export type PerspectiveSurfaceKind = "floor" | "left-side" | "right-side" | "sky";
 
 const SURFACE_VERTEX = `
   in vec2 aPosition;
   in vec2 aUV;
+  in float aInverseDepth;
 
   out vec2 vUV;
+  out float vInverseDepth;
   out vec4 vColor;
 
   uniform mat3 uProjectionMatrix;
@@ -32,7 +36,8 @@ const SURFACE_VERTEX = `
   uniform vec4 uColor;
 
   void main(void) {
-    vUV = aUV;
+    vUV = aUV * aInverseDepth;
+    vInverseDepth = aInverseDepth;
     vColor = uWorldColorAlpha * uColor;
     mat3 modelViewProjection = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
     gl_Position = vec4((modelViewProjection * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
@@ -43,6 +48,7 @@ const SURFACE_FRAGMENT = `
   precision highp float;
 
   in vec2 vUV;
+  in float vInverseDepth;
   in vec4 vColor;
   out vec4 finalColor;
 
@@ -60,13 +66,14 @@ const SURFACE_FRAGMENT = `
   }
 
   void main(void) {
-    vec3 base = mix(uNearColor, uFarColor, smoothstep(0.0, 1.0, vUV.y));
-    vec2 cell = fract(vUV * vec2(18.0, 42.0));
+    vec2 uv = vUV / vInverseDepth;
+    vec3 base = mix(uNearColor, uFarColor, smoothstep(0.0, 1.0, uv.y));
+    vec2 cell = fract(uv * vec2(18.0, 42.0));
     float diagonal = 1.0 - smoothstep(0.010, 0.034, abs(cell.x - cell.y));
     float inverseDiagonal = 1.0 - smoothstep(0.010, 0.034, abs((1.0 - cell.x) - cell.y));
-    float scanPhase = fract(vUV.y * 96.0 - uChartTime * 0.12);
+    float scanPhase = fract(uv.y * 96.0 - uChartTime * 0.12);
     float scan = 1.0 - smoothstep(0.0, 0.075, min(scanPhase, 1.0 - scanPhase));
-    float grain = hash21(floor(vUV * vec2(260.0, 420.0))) - 0.5;
+    float grain = hash21(floor(uv * vec2(260.0, 420.0))) - 0.5;
     float pattern = max(diagonal, inverseDiagonal) * 0.55 + scan * 0.45;
     vec3 color = base + base * pattern * uPatternOpacity + grain * 0.018;
     float alpha = clamp(uOpacity, 0.0, 1.0);
@@ -132,7 +139,7 @@ export function destroyPerspectiveSurfaceMaterials(layers: EditorLayers): void {
 export function addPerspectiveSurfaceMesh(
   layers: EditorLayers,
   layer: Container,
-  points: readonly PerspectivePoint[],
+  points: readonly MaterialPoint[],
   kind: PerspectiveSurfaceKind,
 ): void {
   addPerspectiveSurfaceMeshes(layers, layer, [points], kind);
@@ -141,19 +148,23 @@ export function addPerspectiveSurfaceMesh(
 export function addPerspectiveSurfaceMeshes(
   layers: EditorLayers,
   layer: Container,
-  polygons: ReadonlyArray<readonly PerspectivePoint[]>,
+  polygons: ReadonlyArray<readonly MaterialPoint[]>,
   kind: PerspectiveSurfaceKind,
 ): void {
-  if (!layers.capabilities.highQualityFilters || polygons.some((points) => points.length !== 4)) return;
+  if (!layers.capabilities.highQualityFilters || polygons.some((points) => points.length < 3)) return;
   const colors = surfaceMaterialColors(layers.palette, kind);
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  polygons.forEach((points, polygonIndex) => {
-    positions.push(...points.flatMap((point) => [point.x, point.y]));
-    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-    const offset = polygonIndex * 4;
-    indices.push(offset, offset + 1, offset + 2, offset, offset + 2, offset + 3);
+  const inverseDepths: number[] = [];
+  polygons.forEach((points) => {
+    const offset = positions.length / 2;
+    points.forEach((point, index) => {
+      positions.push(point.x, point.y);
+      uvs.push(point.u ?? (index === 1 || index === 2 ? 1 : 0), point.v ?? (index >= 2 ? 1 : 0));
+      inverseDepths.push(1 / (point.cameraDepth ?? 1));
+    });
+    for (let i = 1; i < points.length - 1; i += 1) indices.push(offset, offset + i, offset + i + 1);
   });
   const geometry = new MeshGeometry({
     positions: new Float32Array(positions),
@@ -161,6 +172,7 @@ export function addPerspectiveSurfaceMeshes(
     indices: new Uint32Array(indices),
     topology: "triangle-list",
   });
+  geometry.addAttribute("aInverseDepth", { buffer: new Float32Array(inverseDepths), format: "float32" });
   const surfaceUniforms = new UniformGroup({
     uNearColor: { value: colorVector(colors.near), type: "vec3<f32>" },
     uFarColor: { value: colorVector(colors.far), type: "vec3<f32>" },

@@ -61,7 +61,7 @@ test("captures the professional shell and game canvas states", async ({ page }) 
   await expect(page).toHaveScreenshot("complete-editor-1440x900.png", SNAPSHOT_OPTIONS);
 
   await page.getByText("SkyArea", { exact: true }).click();
-  await viewport.click({ position: skyPoint(layout, 0.5, 0.42) });
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.08) });
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "1");
   await waitForSceneReady(viewport);
   await expect(page).toHaveScreenshot("selected-skyarea-1440x900.png", SNAPSHOT_OPTIONS);

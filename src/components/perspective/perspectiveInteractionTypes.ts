@@ -1,4 +1,4 @@
-import type { TimingMap, VisualTimingMap } from "../../core";
+import type { TimingMap, VisualTimingMap, PlayfieldViewport } from "../../core";
 
 export interface ObjectPointerEdit {
   kind: "move";
@@ -50,7 +50,9 @@ export interface KeyboardEdit {
   viewTimeUs: number;
   trackSpeed: number;
   anchorDepth: number;
-  trackPixelHeight: number;
+  viewport: PlayfieldViewport;
+  anchorScreenY: number;
+  anchorHeight: number;
   skyPixelWidth: number;
   timing: TimingMap;
   visualTiming: VisualTimingMap;

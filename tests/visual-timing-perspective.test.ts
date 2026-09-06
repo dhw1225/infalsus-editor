@@ -4,13 +4,20 @@ import {
   createFlickVisualShape,
   createPerspectiveLayout,
   depthAtY,
-  GAMEPLAY_TRACK_GEOMETRY,
-  groundBoundaryPoint,
+  groundLaneEdges,
+  projectGamePoint,
+  cameraFocalPixels,
+  effectiveVerticalFovDegrees,
+  screenRay,
+  projectSurface,
+  horizontalQuad,
+  sideCrossSection,
+  staticPlayfieldSurfaces,
+  depthToWorldZ,
+  PLAYFIELD,
   groundLaneCoordinatePoint,
-  groundLaneCoordinateWorldPoint,
   groundLaneTimePoint,
   groundPositionAtScreen,
-  groundSpanPoints,
   groundTimePoint,
   laneAtX,
   noteEndUs,
@@ -137,104 +144,122 @@ describe("双层透视几何", () => {
     }
   });
 
-  it("uses the confirmed composition and keeps SKY separate at the finite far end", () => {
-    const layout = createPerspectiveLayout(1_600, 900);
-
-    expect(layout.horizonY).toBeCloseTo(67.5, 8);
-    expect(layout.groundJudgeY).toBeCloseTo(792, 8);
-    expect(layout.skyJudgeY).toBeCloseTo(567, 8);
-    expect(layout.groundJudgeY - layout.skyJudgeY).toBeCloseTo(225, 8);
-    expect(layout.rightBottom - layout.leftBottom).toBeCloseTo(1_168, 8);
-    expect(layout.rightTop - layout.leftTop).toBeCloseTo(224, 8);
-    expect(layout.farSkyY).toBeCloseTo(24.36, 1);
-    expect(layout.farGroundY - layout.farSkyY).toBeGreaterThan(40);
-    expect(layout.skyLineLeft).toBeLessThan(0);
-    expect(layout.skyLineRight).toBeGreaterThan(1_600);
+  it("uses Horizontal Gate Fit instead of the serialized sensor FOV", () => {
+    const wide = { x: 0, y: 0, width: 1920, height: 1080 };
+    const sensorAspect = { x: 0, y: 0, width: 1620, height: 1080 };
+    expect(cameraFocalPixels(wide)).toBeCloseTo(1108.5125732421875, 8);
+    expect(effectiveVerticalFovDegrees(wide)).toBeCloseTo(51.94506284, 7);
+    expect(effectiveVerticalFovDegrees(sensorAspect)).toBeCloseTo(60, 5);
+    const offset = { x: 75, y: 120, width: 960, height: 540 };
+    const centerRay = screenRay(offset, 75 + 480, 120 + 270);
+    expect(centerRay.direction.x).toBe(0);
+    expect(centerRay.direction.y).toBeCloseTo(-0.411991449966, 8);
+    expect(centerRay.direction.z).toBeCloseTo(0.911187711262, 8);
+    expect(effectiveVerticalFovDegrees(offset)).toBeCloseTo(effectiveVerticalFovDegrees(wide), 12);
+    const sky = projectGamePoint(wide, { x: 0.002000305, y: 0.469809979, z: -1.499999046 });
+    expect(sky.x).toBeCloseTo(961.5619, 3);
+    expect(sky.y).toBeCloseTo(688.2808, 3);
   });
 
-  it("raises and widens the side surfaces and preserves cross-lane folds", () => {
-    const layout = createPerspectiveLayout(1_600, 900);
-    const outer = groundBoundaryPoint(layout, 0, 0);
-    const inner = groundBoundaryPoint(layout, 1, 0);
-    const centralNext = groundBoundaryPoint(layout, 2, 0);
-    const geometry = GAMEPLAY_TRACK_GEOMETRY;
-    const sideWorldWidth = Math.hypot(
-      geometry.sideOuterHalfWidth - geometry.groundHalfWidth,
-      geometry.sideOuterHeight,
-    );
-    const centralWorldWidth = geometry.groundHalfWidth / 2;
-
-    expect(sideWorldWidth).toBeGreaterThan(centralWorldWidth);
-    expect(outer.y).toBeLessThan(inner.y);
-    expect(inner.y).toBeCloseTo(centralNext.y, 8);
-    const span = groundSpanPoints(layout, 0, 2, 0.3);
-    expect(span).toHaveLength(3);
-    expect(span[0].y).toBeLessThan(span[1].y);
-    expect(span[1].y).toBeCloseTo(span[2].y, 8);
-  });
-
-  it("derives mirrored side lanes from one fixed world-space bank angle", () => {
-    const geometry = GAMEPLAY_TRACK_GEOMETRY;
-    const leftInner = groundLaneCoordinateWorldPoint(1);
-    const leftOuter = groundLaneCoordinateWorldPoint(0);
-    const rightInner = groundLaneCoordinateWorldPoint(5);
-    const rightOuter = groundLaneCoordinateWorldPoint(6);
-    const bankAngle = Math.atan2(
-      leftOuter.height - leftInner.height,
-      Math.abs(leftOuter.x - leftInner.x),
-    ) * 180 / Math.PI;
-
-    expect(bankAngle).toBeCloseTo(geometry.sideBankAngleDegrees, 10);
-    expect(geometry.sideOuterHeight).toBeCloseTo(0.3275, 10);
-    expect(leftOuter.height).toBeCloseTo(geometry.sideOuterHeight, 12);
-    expect(rightOuter.height).toBeCloseTo(geometry.sideOuterHeight, 12);
-    expect(leftInner).toEqual({ x: -geometry.groundHalfWidth, height: 0 });
-    expect(rightInner).toEqual({ x: geometry.groundHalfWidth, height: 0 });
-
-    for (const coordinate of [0, 0.2, 0.5, 0.8, 1]) {
-      const left = groundLaneCoordinateWorldPoint(coordinate);
-      const right = groundLaneCoordinateWorldPoint(6 - coordinate);
-      expect(left.x).toBeCloseTo(-right.x, 12);
-      expect(left.height).toBeCloseTo(right.height, 12);
+  it("matches independent physical-camera reference coordinates within 0.1 pixels", () => {
+    const viewport = createPerspectiveLayout(1920, 1080).viewport;
+    for (const [x, y, z, u, v] of [
+      [0.002000305, 0, -1.499999046, 961.3745, 964.6455],
+      [0.002000305, 0, 9.411811829, 960.1919, 168.0391],
+      [0.002000305, 0, 18.681812286, 960.1109, 113.4592],
+      [-0.976317137, 0.167085663, 21.411813453, 911.7308, 96.3382],
+      [0.980641663, 0.167212660, 21.411811786, 1008.4831, 96.3315],
+      [-0.807999697, 0, 9.411811829, 882.4919, 168.0391],
+      [0.812000307, 0, 9.411811829, 1037.8919, 168.0391],
+    ]) {
+      const actual = projectGamePoint(viewport, { x, y, z });
+      expect(Math.abs(actual.x - u)).toBeLessThan(0.1);
+      expect(Math.abs(actual.y - v)).toBeLessThan(0.1);
     }
   });
 
-  it("keeps the visible side-bank angle fixed across workspace sizes and depths", () => {
-    for (const [width, height] of [
-      [1_600, 900],
-      [1_440, 807],
-      [1_066, 628],
-      [960, 468],
-    ] as const) {
+  it("contains a 16:9 frame without distorting camera composition", () => {
+    for (const [width, height] of [[1600, 900], [1440, 807], [1066, 628], [960, 468], [960, 640]]) {
       const layout = createPerspectiveLayout(width, height);
-      for (const depth of [0, 0.37, 0.82]) {
-        const outer = groundBoundaryPoint(layout, 0, depth);
-        const inner = groundBoundaryPoint(layout, 1, depth);
-        const angle = Math.atan2(
-          Math.abs(outer.y - inner.y),
-          Math.abs(outer.x - inner.x),
-        ) * 180 / Math.PI;
-        expect(angle).toBeCloseTo(GAMEPLAY_TRACK_GEOMETRY.sideBankAngleDegrees, 8);
+      const v = layout.viewport;
+      expect(v.width / v.height).toBeCloseTo(16 / 9, 12);
+      expect(v.x * 2 + v.width).toBeCloseTo(width, 12);
+      expect(v.y * 2 + v.height).toBeCloseTo(height, 12);
+      const actual = projectGamePoint(v, { x: 0.002000305, y: 0, z: -1.499999046 });
+      expect(Math.abs((actual.y - v.y) / layout.gameplayScale - 964.6455)).toBeLessThan(0.1);
+      if (v.y > 1) expect(groundPositionAtScreen(layout, width / 2, 0)).toBeUndefined();
+      if (v.x > 1) expect(skyPositionAtScreen(layout, 0, height / 2)).toBeUndefined();
+    }
+  });
+
+  it("retains independent 0.45-unit side strips and their gaps from the floor", () => {
+    const layout = createPerspectiveLayout(1920, 1080);
+    for (const lane of [0, 5] as const) {
+      const a = sideCrossSection(lane, 0, 0);
+      const b = sideCrossSection(lane, 1, 0);
+      expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(0.45, 12);
+    }
+    const [leftOuter, leftInner] = groundLaneEdges(layout, 0, 0.3);
+    const [floorLeft] = groundLaneEdges(layout, 1, 0.3);
+    expect(leftInner.x).toBeLessThan(floorLeft.x);
+    expect(leftOuter.y).toBeLessThan(leftInner.y);
+    expect(PLAYFIELD.leftSide.x).not.toBe(-PLAYFIELD.rightSide.x);
+  });
+
+  it("derives different near and far screen slopes from the camera", () => {
+    const angles: number[] = [];
+    for (const depth of [0, 0.37, 1]) {
+      const layout = createPerspectiveLayout(1920, 1080);
+      const [outer, inner] = groundLaneEdges(layout, 0, depth);
+      angles.push(Math.atan2(Math.abs(outer.y - inner.y), Math.abs(outer.x - inner.x)) * 180 / Math.PI);
+    }
+    expect(angles[0]).toBeGreaterThan(31);
+    expect(angles[0]).toBeLessThan(33);
+    expect(angles[1]).toBeGreaterThan(angles[0]);
+    expect(angles[2]).toBeGreaterThan(45);
+    expect(angles[2]).toBeLessThan(47);
+  });
+
+  it("round-trips each lane and SKY across depth, resize and boundary contact", () => {
+    for (const [width, height] of [[1600, 900], [960, 640], [1440, 807]]) {
+      const layout = createPerspectiveLayout(width, height);
+      for (const depth of [0, 0.01, 0.37, 1]) {
+        for (const coordinate of [0.18, 0.82, 1.5, 2.5, 3.5, 4.5, 5.18, 5.82]) {
+          const point = groundLaneCoordinatePoint(layout, coordinate, depth);
+          const position = groundPositionAtScreen(layout, point.x, point.y);
+          expect(position?.depth).toBeCloseTo(depth, 8);
+          expect(position?.laneCoordinate).toBeCloseTo(coordinate, 8);
+        }
+        for (const ratio of [0, 0.25, 0.5, 1]) {
+          const point = skyPoint(layout, ratio, depth);
+          const position = skyPositionAtScreen(layout, point.x, point.y);
+          expect(position?.depth).toBeCloseTo(depth, 8);
+          expect(position?.ratio).toBeCloseTo(ratio, 8);
+        }
       }
     }
   });
 
-  it("round-trips the same banked cross section across calibrated resize layouts", () => {
-    for (const [width, height] of [[1_600, 900], [960, 640]] as const) {
-      const layout = createPerspectiveLayout(width, height);
-      const depth = 0.37;
-      for (const coordinate of [0.18, 0.53, 0.82, 5.18, 5.47, 5.82]) {
-        const point = groundLaneCoordinatePoint(layout, coordinate, depth);
-        const mirrored = groundLaneCoordinatePoint(layout, 6 - coordinate, depth);
-        const position = groundPositionAtScreen(layout, point.x, point.y);
+  it("clips camera planes before projection while preserving interpolated UVs", () => {
+    const v = createPerspectiveLayout(1920, 1080).viewport;
+    const polygon = projectSurface(v, horizontalQuad(-0.8, 0.8, 0, -4, 3));
+    expect(polygon.length).toBe(4);
+    expect(polygon.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && p.cameraDepth >= PLAYFIELD.near - 1e-10)).toBe(true);
+    expect(polygon.some((p) => p.v > 0 && p.v < 1)).toBe(true);
+    expect(projectSurface(v, horizontalQuad(-1, 1, 0, -10, -9))).toEqual([]);
+    expect(projectSurface(v, horizontalQuad(-1, 1, 0, 2000, 2001))).toEqual([]);
+  });
 
-        expect(point.x + mirrored.x).toBeCloseTo(layout.centerX * 2, 8);
-        expect(point.y).toBeCloseTo(mirrored.y, 8);
-        expect(position?.depth).toBeCloseTo(depth, 8);
-        expect(position?.laneCoordinate).toBeCloseTo(coordinate, 8);
-        expect(position?.surface).toBe(coordinate < 1 ? "left-side" : "right-side");
-      }
-    }
+  it("keeps static mesh length separate from the runtime motion endpoint", () => {
+    expect(depthToWorldZ(0)).toBe(-1.499999046);
+    expect(depthToWorldZ(1)).toBeCloseTo(18.681812286, 8);
+    expect(PLAYFIELD.staticEndZ - PLAYFIELD.staticStartZ).toBeCloseTo(24, 5);
+    expect(PLAYFIELD.staticEndZ).toBeGreaterThan(depthToWorldZ(1));
+    const surfaces = staticPlayfieldSurfaces();
+    expect(surfaces.filter((s) => s.kind === "floor")).toHaveLength(4);
+    expect(surfaces.filter((s) => s.kind === "frame")).toHaveLength(5);
+    expect(surfaces.find((s) => s.id === "left-wall")?.vertices[0].x).toBeCloseTo(-1.066446408, 8);
+    expect(surfaces.find((s) => s.id === "right-wall")?.vertices[0].z).toBeCloseTo(-2.678636512, 8);
   });
 
   it("keeps mirrored Flick sweeps inside their chart span with angled terminals", () => {

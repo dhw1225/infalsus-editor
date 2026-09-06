@@ -2,6 +2,12 @@ import { useEffect, useRef } from "react";
 import type { Application, Graphics } from "pixi.js";
 import {
   createPerspectiveLayout,
+  viewportContains,
+  groundLaneCoordinateWorldPoint,
+  intersectPlayfieldPlane,
+  projectTrackPoint,
+  worldZToDepth,
+  PLAYFIELD,
   isSkyAreaNote,
   selectionHorizontalMode,
   skyPoint,
@@ -48,6 +54,9 @@ export function usePerspectiveKeyboardInteractions({
     const host = hostRef.current;
     if (!host) return;
     const onWheel = (event: WheelEvent) => {
+      const bounds = host.getBoundingClientRect();
+      const viewport = createPerspectiveLayout(host.clientWidth, host.clientHeight).viewport;
+      if (!viewportContains(viewport, event.clientX - bounds.left, event.clientY - bounds.top)) return;
       const state = useEditorStore.getState();
       if (state.playing || event.deltaY === 0) return;
       event.preventDefault();
@@ -107,7 +116,11 @@ export function usePerspectiveKeyboardInteractions({
           ) - edit.anchorTimeUs;
         } else {
           const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
-          const targetDepth = edit.anchorDepth + direction * distance / edit.trackPixelHeight;
+          const point = intersectPlayfieldPlane(edit.viewport,
+            edit.viewport.x + edit.viewport.width / 2,
+            edit.anchorScreenY - direction * distance, 0, edit.anchorHeight);
+          if (!point) return;
+          const targetDepth = worldZToDepth(point.z);
           deltaTimeUs = edit.visualTiming.timeAtDepth(
             edit.viewTimeUs,
             targetDepth,
@@ -201,6 +214,9 @@ export function usePerspectiveKeyboardInteractions({
         1,
         skyPoint(layout, 1, anchorDepth).x - skyPoint(layout, 0, anchorDepth).x,
       );
+      const anchorHeight = anchorNote && (anchorNote.type === "tap" || anchorNote.type === "hold")
+        ? groundLaneCoordinateWorldPoint(anchorNote.laneStart + anchorNote.laneSpan / 2).height
+        : anchorNote ? PLAYFIELD.skyHeight : 0;
       const edit: KeyboardEdit = {
         key: event.key,
         horizontalMode,
@@ -213,7 +229,9 @@ export function usePerspectiveKeyboardInteractions({
         viewTimeUs: currentTimeUs,
         trackSpeed: state.trackSpeed,
         anchorDepth,
-        trackPixelHeight: Math.max(1, layout.groundJudgeY - layout.farGroundY),
+        viewport: layout.viewport,
+        anchorHeight,
+        anchorScreenY: projectTrackPoint(layout, { x: 0, height: anchorHeight }, anchorDepth).y,
         skyPixelWidth,
         timing: keyboardTiming,
         visualTiming: keyboardVisualTiming,

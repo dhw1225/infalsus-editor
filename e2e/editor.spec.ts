@@ -146,15 +146,14 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   const height = box?.height ?? 500;
 
   const layout = createPerspectiveLayout(width, height);
-  const groundJudgeY = layout.groundJudgeY;
-  const skyJudgeY = layout.skyJudgeY;
-  const placements = [
-    ["Tap", width * 0.3, groundJudgeY * 0.7],
-    ["Hold", width * 0.7, groundJudgeY * 0.58],
-    ["左 Flick", width * 0.32, skyJudgeY * 0.72],
-    ["右 Flick", width * 0.68, skyJudgeY * 0.57],
-    ["SkyArea", width * 0.5, skyJudgeY * 0.38],
+  const placementPoints = [
+    ["Tap", groundLaneCoordinatePoint(layout, 1.5, 0.08)],
+    ["Hold", groundLaneCoordinatePoint(layout, 4.5, 0.14)],
+    ["左 Flick", skyPoint(layout, 0.3, 0.04)],
+    ["右 Flick", skyPoint(layout, 0.75, 0.02)],
+    ["SkyArea", skyPoint(layout, 0.5, 0.4)],
   ] as const;
+  const placements = placementPoints.map(([tool, point]) => [tool, point.x, point.y] as const);
   for (const [index, [tool, x, y]] of placements.entries()) {
     await page.getByText(tool, { exact: true }).click();
     await viewport.click({ position: { x, y } });
@@ -238,7 +237,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
     .toBeLessThan(initialVisibleEnd);
 
   await page.getByText("流速", { exact: true }).click();
-  await viewport.click({ position: { x: width * 0.18, y: groundJudgeY * 0.5 } });
+  await viewport.click({ position: groundTimePoint(layout, 0.5) });
   await expect(page.getByText("1 events", { exact: true })).toBeVisible();
   const multiplier = page.locator(".inspector-panel .field-row").filter({ hasText: "流速倍率" }).locator("input");
   await multiplier.fill("0");
@@ -374,7 +373,7 @@ test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({
   const mergeButton = page.getByRole("button", { name: "合并 SkyArea", exact: true });
   await expect(mergeButton).toBeDisabled();
 
-  await viewport.click({ position: { x: 5, y: 5 } });
+  await viewport.click({ position: { x: layout.viewport.x + 5, y: layout.viewport.y + 5 } });
   await expect(mergeButton).toHaveCount(0);
   await viewport.click({
     position: skyPoint(layout, 0.3, depthForMilliseconds(250)),
@@ -476,7 +475,7 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   expectHorizontalGridValue(await flickWidth.inputValue(), 64);
 
   await page.getByText("SkyArea", { exact: true }).click();
-  await viewport.click({ position: skyPoint(layout, 0.55, 0.62) });
+  await viewport.click({ position: skyPoint(layout, 0.3, 0.15) });
   await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
   const skyAreaStartCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
   const skyAreaStartWidth = page.getByText("起点宽度", { exact: true }).locator("..").locator("input");
@@ -539,6 +538,8 @@ test("falls back to Canvas when WebGL is unavailable for a dense native chart", 
 });
 
 test("normalizes native-millisecond duration displays without rewriting untouched values", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
   const dialog = page.getByRole("dialog");
@@ -574,6 +575,7 @@ test("normalizes native-millisecond duration displays without rewriting untouche
   await beats.click();
   await page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input").click();
   await expect(milliseconds).toHaveValue("570");
+  expect(pageErrors).toEqual([]);
 });
 
 test("validates transport controls and previews visual lane events", async ({ page }) => {
@@ -636,7 +638,7 @@ test("validates transport controls and previews visual lane events", async ({ pa
   await expect(viewport).toHaveAttribute("data-disabled-lane-intervals", "1");
 
   await page.getByText("Tap", { exact: true }).click();
-  await viewport.click({ position: groundLaneCoordinatePoint(layout, lane + 0.5, 0.52) });
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, lane + 0.5, 0.2) });
   await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
 
   const laneMarker = groundLaneTimePoint(layout, lane, eventDepth);
@@ -775,6 +777,7 @@ test("keeps the transport cursor synchronized across perspective navigation and 
     laneCoordinate,
     (noteTimeUs - currentTimeUs) * DEFAULT_TRACK_SPEED / TRACK_VISUAL_LENGTH_US,
   );
+  await waitForSceneReady(viewport);
   await viewport.click({ position: notePointAt(wheelTimeUs) });
   await expect(page.locator(".inspector-title").getByText("TAP", { exact: true })).toBeVisible();
   await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
@@ -969,8 +972,8 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await expect(holdDuration).toHaveValue(originalDuration);
 
   await page.getByLabel("吸附").uncheck();
-  const skyAreaStart = skyPoint(layout, 0.5, 0.3);
-  const skyAreaBody = skyPoint(layout, 0.5, 0.4);
+  const skyAreaStart = skyPoint(layout, 0.5, 0.03);
+  const skyAreaBody = skyPoint(layout, 0.5, 0.15);
   await page.getByText("SkyArea", { exact: true }).click();
   await viewport.click({ position: skyAreaStart });
   await expect(viewport).toHaveAttribute("data-active-width-handles", "4");
@@ -991,7 +994,7 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.mouse.down();
   await page.mouse.move(
     (box?.x ?? 0) + skyAreaDurationHandle.x,
-    (box?.y ?? 0) + Math.max(layout.farSkyY + 5, skyAreaDurationHandle.y - 60),
+    (box?.y ?? 0) + skyPoint(layout, oldSkyAreaCenter, 0.85).y - 18,
     { steps: 5 },
   );
   await page.mouse.up();
@@ -1006,13 +1009,13 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.mouse.down();
   await page.mouse.move(
     (box?.x ?? 0) + currentDurationHandle.x,
-    (box?.y ?? 0) + Math.min(layout.skyJudgeY - 5, currentDurationHandle.y + 36),
+    (box?.y ?? 0) + skyPoint(layout, oldSkyAreaCenter, 0.55).y - 18,
     { steps: 5 },
   );
   await page.mouse.up();
   await expect.poll(async () => Number(await skyAreaDuration.inputValue())).toBeLessThan(longerSkyAreaDuration);
 
-  const movedSkyArea = skyPoint(layout, 0.6, 0.48);
+  const movedSkyArea = skyPoint(layout, 0.6, 0.3);
   await viewport.hover({ position: skyAreaBody });
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + movedSkyArea.x, (box?.y ?? 0) + movedSkyArea.y, { steps: 5 });
@@ -1051,6 +1054,9 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.keyboard.up("ArrowRight");
   expect(rationalInputNumber(await flickCenterInput.inputValue())).toBeGreaterThan(beforeFreeNudge);
 
+  // Make room for symmetric widening after the preceding continuous right nudge.
+  await flickCenterInput.fill("1/2");
+  await flickCenterInput.press("Enter");
   const flickCenter = rationalInputNumber(await flickCenterInput.inputValue());
   const flickTimeUs = Number(await noteTime.inputValue()) * 1_000;
   const flickDepth = flickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));
@@ -1939,7 +1945,7 @@ test("highlights selected surfaces and keeps adjacent ground edges visible", asy
   const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
   const singleGround = groundLaneCoordinatePoint(layout, 1.5, 0.42);
   const adjacentGround = groundLaneCoordinatePoint(layout, 2.5, 0.42);
-  const skyNote = skyPoint(layout, 0.5, 0.42);
+  const skyNote = skyPoint(layout, 0.5, 0.08);
 
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: singleGround });

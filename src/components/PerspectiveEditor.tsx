@@ -5,9 +5,12 @@ import {
 } from "pixi.js";
 import {
   createPerspectiveLayout,
+  effectiveVerticalFovDegrees,
+  PLAYFIELD,
   controlEventVisible,
   disabledLaneIntervals,
-  groundBoundaryPoint,
+  rationalToNumber,
+  groundLaneEdges,
   groundPositionAtScreen,
   groundTimePoint,
   isSkyAreaNote,
@@ -80,7 +83,7 @@ export function PerspectiveEditor({
     sizeVersion,
     visualsRef,
   } = usePerspectivePixi();
-  const scrubRef = useRef<{ startY: number; startTimeUs: number } | null>(null);
+  const scrubRef = useRef<{ startY: number; startTimeUs: number; layer: "ground" | "sky" } | null>(null);
   const pointerEditRef = useRef<PointerEdit | null>(null);
   const marqueeRef = useRef<MarqueeSelection | null>(null);
   const marqueeGraphicRef = useRef<Graphics | null>(null);
@@ -331,6 +334,9 @@ export function PerspectiveEditor({
           key,
           note,
           ratio,
+          edge,
+          centerRatio: rationalToNumber(note.type === "flick" ? note.center
+            : note.segments.find((segment) => segment.id === segmentId)![endpoint ?? "start"].center),
           timeUs,
           onPointerDown: (event) => {
             event.stopPropagation();
@@ -462,7 +468,7 @@ export function PerspectiveEditor({
     const groundTimePointAtDepth = (depth: number) => groundTimePoint(layout, depth);
     renderTimeRangeMarker(
       layers,
-      width,
+      layout.viewport,
       depthFor,
       groundTimePointAtDepth,
       timeRangeStartUs,
@@ -471,7 +477,7 @@ export function PerspectiveEditor({
     );
     renderTimeRangeMarker(
       layers,
-      width,
+      layout.viewport,
       depthFor,
       groundTimePointAtDepth,
       timeRangeEndUs,
@@ -516,8 +522,15 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-time-range-end-us", timeRangeEndUs === undefined ? "" : String(timeRangeEndUs));
     hostRef.current?.setAttribute("data-ground-far-y", String(layout.farGroundY));
     hostRef.current?.setAttribute("data-sky-far-y", String(layout.farSkyY));
-    const sideOuter = groundBoundaryPoint(layout, 0, 0);
-    const sideInner = groundBoundaryPoint(layout, 1, 0);
+    hostRef.current?.setAttribute("data-camera-projection", PLAYFIELD.camera.projection);
+    hostRef.current?.setAttribute("data-camera-gate-fit", PLAYFIELD.camera.gateFit);
+    hostRef.current?.setAttribute("data-camera-effective-fov", String(effectiveVerticalFovDegrees(layout.viewport)));
+    for (const [key, value] of Object.entries(layout.viewport)) {
+      hostRef.current?.setAttribute(`data-playfield-${key}`, String(value));
+    }
+    const texture = hostRef.current?.querySelector<HTMLElement>(".workspace-atmosphere-texture");
+    if (texture) texture.style.clipPath = `inset(${layout.viewport.y}px ${width - layout.viewport.x - layout.viewport.width}px ${height - layout.viewport.y - layout.viewport.height}px ${layout.viewport.x}px)`;
+    const [sideOuter, sideInner] = groundLaneEdges(layout, 0, 0);
     hostRef.current?.setAttribute(
       "data-side-bank-angle",
       String(Math.atan2(

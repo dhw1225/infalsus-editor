@@ -17,6 +17,8 @@ import {
 } from "./perspectiveTheme";
 
 export interface EditorLayers {
+  playfieldRoot: Container;
+  viewportMask: Graphics;
   readonly palette: CanvasPalette;
   readonly capabilities: PerspectiveRenderCapabilities;
   readonly managedFilters: Filter[];
@@ -111,6 +113,8 @@ export function createEditorLayers(
   capabilities: PerspectiveRenderCapabilities = DEFAULT_RENDER_CAPABILITIES,
 ): EditorLayers {
   return {
+    playfieldRoot: new Container(),
+    viewportMask: new Graphics(),
     palette: createCanvasPalette(palette),
     capabilities: Object.freeze({ ...capabilities }),
     managedFilters: [],
@@ -131,7 +135,10 @@ export function createEditorLayers(
 }
 
 export function addEditorLayers(stage: Container, layers: EditorLayers): void {
-  stage.addChild(
+  stage.addChild(layers.playfieldRoot, layers.viewportMask);
+  layers.playfieldRoot.mask = layers.viewportMask;
+  layers.viewportMask.eventMode = "none";
+  layers.playfieldRoot.addChild(
     layers.atmosphere,
     layers.trackGlow,
     layers.track,

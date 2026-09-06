@@ -105,7 +105,10 @@ export function usePerspectivePixi() {
     const destroyApp = (app: Application, layers?: EditorLayers | null) => {
       try {
         if (layers) destroyManagedFilters(layers);
-        app.destroy(true, { children: true });
+        // StrictMode/fallback initialization can overlap another live renderer.
+        // A boolean true also clears Pixi's shared texture pool in Pixi 8;
+        // returning live text textures to that cleared pool then crashes.
+        app.destroy({ removeView: true, releaseGlobalResources: false }, { children: true });
       } catch {
         // A renderer can fail during initialization before it has a complete teardown path.
       }

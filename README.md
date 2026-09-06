@@ -5,6 +5,7 @@
 ## 当前里程碑
 
 - Tauri 2 / React 19 / TypeScript / Vite / PixiJS 8 编辑器；
+- 按游玩几何报告重建的固定 16:9 透视画幅，统一相机投影和命中测试；独立地面、侧轨、外墙及框线，保留原创材质和常驻 SKY 编辑底板；
 - 新建时先命名工程并选择父目录，桌面端创建全新的同名工程文件夹；原生谱面、创作者音频、曲绘和 `project.ifproj.json` 都存放在该目录；
 - 欢迎页可导入明文 `.spc/.txt`，选择难度与定数后创建独立新工程；
 - 欢迎页通过选择 `project.ifproj.json` 打开桌面工程，顶部可导入音频和 PNG/JPEG/WebP 曲绘；
@@ -57,6 +58,8 @@ project-folder/
 原生文本的主要命令为 `chart(bpm,beats)`、`bpm(timeMs,bpm,beats)`、`track(timeMs,multiplier)`、`lane(timeMs,laneIndex,enabled)`、`tap(timeMs,width,key)`、`hold(timeMs,key,width,lengthMs)`、`flick(...)` 和 `skyarea(...)`。原生时间和时长使用整数毫秒读写，内部仍持久化为整数微秒；`chart`/`bpm` 的 BPM 导出至少带两位小数，`beats` 在解析时保留精确 Rational，导出始终恰好两位小数并按常规四舍五入（例如 `4.125` 导出为 `4.13`），输入仍支持 `0.5` 等非整数十进制。
 
 规范细节见 [`docs/chart-format.md`](docs/chart-format.md) 与 [`docs/spc-compatibility.md`](docs/spc-compatibility.md)。
+
+几何参数、报告中的旋转表述冲突及独立像素验算见 [`docs/playfield-geometry.md`](docs/playfield-geometry.md)。
 
 ## 声明
 

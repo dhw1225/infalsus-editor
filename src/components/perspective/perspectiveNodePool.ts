@@ -44,6 +44,9 @@ export class PerspectiveNodePool {
       const detail = new Graphics();
       const interaction = new Graphics();
       const edit = new Graphics();
+      // Decorative graphics must not intercept the hit before the interaction
+      // graphic, especially when distant note outlines are thinner than a pixel.
+      for (const decoration of [glow, body, detail, edit]) decoration.eventMode = "none";
       container.addChild(glow, body, detail, interaction, edit);
       interaction.eventMode = "static";
       interaction.cursor = "pointer";
@@ -58,6 +61,7 @@ export class PerspectiveNodePool {
     node.body.clear();
     node.detail.clear();
     node.interaction.clear();
+    node.interaction.hitArea = null;
     node.edit.clear();
     node.interaction.removeAllListeners();
     node.interaction.eventMode = "static";

@@ -5,6 +5,7 @@ import {
   skyPoint,
   type FlickNote,
   type PerspectivePoint,
+  type PlayfieldViewport,
   type SkyAreaNote,
   type SkyAreaSegment,
 } from "../../core";
@@ -21,12 +22,22 @@ interface FeedbackRenderContext {
   depthFor: (timeUs: number) => number;
 }
 
+/** Leave the middle of even a narrow note available for whole-object dragging. */
+export function widthHandleHitArea(point: PerspectivePoint, centerX: number, edge: "left" | "right"): Rectangle {
+  const midpoint = (point.x + centerX) / 2;
+  const left = edge === "right" ? Math.max(point.x - 8, midpoint) : point.x - 8;
+  const right = edge === "left" ? Math.min(point.x + 8, midpoint) : point.x + 8;
+  return new Rectangle(left, point.y - 13, Math.max(0, right - left), 26);
+}
+
 export function renderWidthHandle(
   context: FeedbackRenderContext,
   options: {
     key: string;
     note: FlickNote | SkyAreaNote;
     ratio: number;
+    centerRatio: number;
+    edge: "left" | "right";
     timeUs: number;
     onPointerDown: (event: FederatedPointerEvent) => void;
   },
@@ -47,6 +58,7 @@ export function renderWidthHandle(
     .stroke({ color: theme.hovered, alpha: 0.95, width: 1.2 });
   node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
     .fill({ color: 0xffffff, alpha: 0.001 });
+  node.interaction.hitArea = widthHandleHitArea(point, skyPoint(context.layout, options.centerRatio, depth).x, options.edge);
   node.interaction.cursor = "ew-resize";
   node.interaction.on("pointerdown", options.onPointerDown);
   return true;
@@ -101,7 +113,7 @@ export function renderDurationHandle(
 
 export function renderTimeRangeMarker(
   layers: EditorLayers,
-  width: number,
+  viewport: PlayfieldViewport,
   depthFor: (timeUs: number) => number,
   groundTimePointAtDepth: (depth: number) => PerspectivePoint,
   timeUs: number | undefined,
@@ -113,20 +125,21 @@ export function renderTimeRangeMarker(
   if (!inView(depth)) return;
   const point = groundTimePointAtDepth(depth);
   const marker = acquireGraphics(layers.overlay);
-  line(marker, [{ x: 0, y: point.y }, { x: width, y: point.y }])
+  line(marker, [{ x: viewport.x, y: point.y }, { x: viewport.x + viewport.width, y: point.y }])
     .stroke({ color, alpha: 0.72, width: 1.2 });
   marker.eventMode = "none";
   layers.overlay.addChild(marker);
-  addText(layers.overlay, `${label} ${formatMilliseconds(timeUs)}`, 8, point.y - 13, 9, color);
+  addText(layers.overlay, `${label} ${formatMilliseconds(timeUs)}`, viewport.x + 8, point.y - 13, 9, color);
 }
 
 export function addJudgementScrubHandles(
   layers: EditorLayers,
   layout: FeedbackRenderContext["layout"],
-  onPointerDown: (event: FederatedPointerEvent) => void,
+  onPointerDown: (event: FederatedPointerEvent, layer: "ground" | "sky") => void,
 ): void {
   const theme = layers.palette;
-  for (const judgeY of [layout.groundJudgeY, layout.skyJudgeY]) {
+  for (const layer of ["ground", "sky"] as const) {
+    const judgeY = layer === "ground" ? layout.groundJudgeY : layout.skyJudgeY;
     const handleX = Math.max(6, layout.leftBottom - 30);
     const hit = acquireGraphics(layers.overlay).roundRect(handleX, judgeY - 8, 24, 16, 4)
       .fill({ color: theme.laneDim, alpha: 0.24 })
@@ -134,7 +147,7 @@ export function addJudgementScrubHandles(
     hit.eventMode = "static";
     hit.cursor = "ns-resize";
     hit.hitArea = new Rectangle(handleX - 4, judgeY - 11, 32, 22);
-    hit.on("pointerdown", onPointerDown);
+    hit.on("pointerdown", (event) => onPointerDown(event, layer));
     layers.overlay.addChild(hit);
   }
 }

@@ -1,0 +1,105 @@
+{
+  "sourceSha256": "59606b84c97ebc6637bcb9366d05da53d6a87dc7cbc6af9985e2e72d3f3d2a7d",
+  "imageSize": {
+    "width": 2235,
+    "height": 1306
+  },
+  "contentRect": {
+    "x": 14,
+    "y": 0,
+    "width": 2214,
+    "height": 1260
+  },
+  "contentRectUncertaintyPx": 5,
+  "notes": "Original screenshot pixels are not committed. The content rectangle excludes the grey player border and bottom black area. Preserve aspect and centre the canonical 16:9 frame; do not stretch. HUD/player overlays are excluded from measurements.",
+  "excludedRects": [
+    {
+      "x": 20,
+      "y": 15,
+      "width": 720,
+      "height": 265
+    },
+    {
+      "x": 1540,
+      "y": 10,
+      "width": 680,
+      "height": 265
+    },
+    {
+      "x": 405,
+      "y": 1218,
+      "width": 1430,
+      "height": 88
+    }
+  ],
+  "measurements": [
+    {
+      "id": "ground",
+      "label": "地面判定线中心",
+      "axis": "y",
+      "observed": 1126.5,
+      "uncertaintyPx": 5,
+      "method": "Cyan band rows 1123–1128; horizontal span at row 1127 is x=482–1763."
+    },
+    {
+      "id": "groundWidth",
+      "label": "地面判定线宽度",
+      "axis": "x",
+      "observed": 1281,
+      "uncertaintyPx": 8,
+      "method": "Cyan band endpoints x=482 and 1763, including glow/antialiasing uncertainty."
+    },
+    {
+      "id": "sky",
+      "label": "SKY 判定线高度",
+      "axis": "y",
+      "observed": 803.5,
+      "uncertaintyPx": 5,
+      "method": "Long purple band rows 799–808; ignore the central cursor and fading endpoints."
+    },
+    {
+      "id": "far",
+      "label": "地面有效远端",
+      "axis": "y",
+      "observed": 141,
+      "uncertaintyPx": 4,
+      "method": "Manually marked central floor termination; end fade creates a small position interval."
+    },
+    {
+      "id": "leftFrame",
+      "label": "左地面框线（y=950）",
+      "axis": "x",
+      "observed": 585,
+      "scanY": 950,
+      "uncertaintyPx": 8,
+      "method": "Dark boundary band in the independently selected x=450–800 scan interval."
+    },
+    {
+      "id": "rightFrame",
+      "label": "右地面框线（y=950）",
+      "axis": "x",
+      "observed": 1658,
+      "scanY": 950,
+      "uncertaintyPx": 9,
+      "method": "Dark boundary band in x=1450–1850."
+    },
+    {
+      "id": "leftJudge",
+      "label": "左侧判定块（y=1010）",
+      "axis": "x",
+      "observed": 303.25,
+      "scanY": 1010,
+      "uncertaintyPx": 12,
+      "method": "Midpoint between purple strips at x=286–297 and x=310–320."
+    },
+    {
+      "id": "rightJudge",
+      "label": "右侧判定块（y=1010）",
+      "axis": "x",
+      "observed": 1941,
+      "scanY": 1010,
+      "uncertaintyPx": 12,
+      "method": "Midpoint between the pink highlight bands near x=1925–1932 and x=1952–1957."
+    }
+  ]
+}
