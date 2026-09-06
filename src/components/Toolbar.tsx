@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   DIFFICULTIES,
@@ -37,6 +43,12 @@ interface ToolbarProps {
   onRemoveDifficulty: () => void;
   onSave: () => void;
   onTogglePlayback: () => void;
+  previewSessionActive: boolean;
+  previewDisabled: boolean;
+  playbackPending: boolean;
+  onPreviewPressStart: () => void;
+  onPreviewPressEnd: () => void;
+  onPreviewPressCancel: () => void;
   onSeek: (timeUs: number) => void;
   onAbout: () => void;
   workspaceMode: WorkspaceMode;
@@ -168,7 +180,100 @@ export function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void 
   );
 }
 
-export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, onSeek, onAbout, workspaceMode, onToggleWorkspaceMode }: ToolbarProps) {
+interface PreviewPlayButtonProps {
+  previewSessionActive: boolean;
+  previewDisabled: boolean;
+  onPreviewPressStart: () => void;
+  onPreviewPressEnd: () => void;
+  onPreviewPressCancel: () => void;
+}
+
+function PreviewPlayButton({
+  previewSessionActive,
+  previewDisabled,
+  onPreviewPressStart,
+  onPreviewPressEnd,
+  onPreviewPressCancel,
+}: PreviewPlayButtonProps) {
+  const pointerIdRef = useRef<number | undefined>(undefined);
+  const keyboardKeyRef = useRef<string | undefined>(undefined);
+  const label = previewSessionActive ? "预览播放中，松开返回起点" : "长按预览播放";
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || (previewDisabled && !previewSessionActive)) return;
+    pointerIdRef.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    onPreviewPressStart();
+  };
+  const handlePointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    pointerIdRef.current = undefined;
+    onPreviewPressEnd();
+  };
+  const handlePointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    pointerIdRef.current = undefined;
+    onPreviewPressCancel();
+  };
+  const handleLostPointerCapture = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (pointerIdRef.current !== event.pointerId) return;
+    pointerIdRef.current = undefined;
+    onPreviewPressCancel();
+  };
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat || keyboardKeyRef.current !== undefined || previewSessionActive) return;
+    keyboardKeyRef.current = event.key;
+    onPreviewPressStart();
+  };
+  const handleKeyUp = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== keyboardKeyRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    keyboardKeyRef.current = undefined;
+    onPreviewPressEnd();
+  };
+  const handleBlur = () => {
+    if (pointerIdRef.current !== undefined) {
+      pointerIdRef.current = undefined;
+      onPreviewPressCancel();
+    }
+    if (keyboardKeyRef.current !== undefined) {
+      keyboardKeyRef.current = undefined;
+      onPreviewPressCancel();
+    }
+  };
+
+  return (
+    <Button
+      compact
+      variant="quiet"
+      icon="play"
+      className={"preview-play-button " + (previewSessionActive ? "active" : "")}
+      aria-label={label}
+      aria-pressed={previewSessionActive}
+      disabled={previewDisabled && !previewSessionActive}
+      title={label}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={handleLostPointerCapture}
+      onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
+      onBlur={handleBlur}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      预览
+    </Button>
+  );
+}
+
+export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, desktopRuntime, onAudioFile, onJacketFile, onDesktopAudio, onDesktopJacket, onPortableProject, onNew, onAddDifficulty, onRemoveDifficulty, onSave, onTogglePlayback, previewSessionActive, previewDisabled, playbackPending, onPreviewPressStart, onPreviewPressEnd, onPreviewPressCancel, onSeek, onAbout, workspaceMode, onToggleWorkspaceMode }: ToolbarProps) {
   const toolbarRef = useRef<HTMLElement>(null);
   const audioInput = useRef<HTMLInputElement>(null);
   const jacketInput = useRef<HTMLInputElement>(null);
@@ -254,7 +359,14 @@ export function Toolbar({ audioName, jacketName, audioMissing, jacketMissing, de
             <>
               <Button compact variant="quiet" icon="undo" aria-label="撤销" disabled={!state.canUndo} onClick={state.undo} title="撤销 (Ctrl+Z)" />
               <Button compact variant="quiet" icon="redo" aria-label="重做" disabled={!state.canRedo} onClick={state.redo} title="重做 (Ctrl+Y)" />
-              <Button compact variant="primary" icon={playing ? "pause" : "play"} aria-label={playing ? "暂停" : "播放"} className="play-button" onClick={onTogglePlayback}><span className="legacy-glyph">{playing ? "Ⅱ" : "▶"}</span></Button>
+              <Button compact variant="primary" icon={playing ? "pause" : "play"} aria-label={playing ? "暂停" : "播放"} className="play-button" disabled={previewSessionActive || playbackPending} onClick={onTogglePlayback}><span className="legacy-glyph">{playing ? "Ⅱ" : "▶"}</span></Button>
+              <PreviewPlayButton
+                previewSessionActive={previewSessionActive}
+                previewDisabled={previewDisabled}
+                onPreviewPressStart={onPreviewPressStart}
+                onPreviewPressEnd={onPreviewPressEnd}
+                onPreviewPressCancel={onPreviewPressCancel}
+              />
             </>
           </ProfileBoundary>
           <ProfileBoundary id="time-readout">

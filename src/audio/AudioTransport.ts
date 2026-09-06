@@ -108,6 +108,10 @@ export class AudioTransport {
     );
   }
 
+  async prepareForPlayback(): Promise<void> {
+    await this.preparePlayback();
+  }
+
   async play(fromUs = this.clock.snapshot().pausedAtUs): Promise<void> {
     this.playbackRequested = true;
     ++this.loadGeneration;
@@ -127,10 +131,7 @@ export class AudioTransport {
     }
     let context: AudioContext;
     try {
-      context = await this.musicSource.resume();
-      if (generation !== this.playbackGeneration) return;
-
-      await this.hitSoundScheduler.prepare();
+      context = await this.preparePlayback();
       if (generation !== this.playbackGeneration) return;
     } catch (error) {
       if (generation === this.playbackGeneration) this.playbackRequested = false;
@@ -252,6 +253,12 @@ export class AudioTransport {
     return this.musicSource.hasAudio()
       ? Math.min(this.durationUs(), lowerBounded)
       : lowerBounded;
+  }
+
+  private async preparePlayback(): Promise<AudioContext> {
+    const context = await this.musicSource.resume();
+    await this.hitSoundScheduler.prepare();
+    return context;
   }
 
   private hitSoundPlaybackState(): HitSoundPlaybackState {

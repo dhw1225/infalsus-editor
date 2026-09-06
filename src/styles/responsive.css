@@ -19,6 +19,11 @@
   .time-field input { width: 66px; }
   .playback-rate-field input { width: 60px; min-width: 60px; }
   .playback-rate-field select { display: none; }
+  .toolbar-group .preview-play-button {
+    min-width: 32px;
+    padding-inline: 5px;
+  }
+  .toolbar-group .preview-play-button > span { display: none; }
   .difficulty-tabs .difficulty-add { font-size: 0; }
   .difficulty-tabs .difficulty-add::after { content: "+"; font-size: 12px; }
   .project-title { max-width: 118px; }

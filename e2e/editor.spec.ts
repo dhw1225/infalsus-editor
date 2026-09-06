@@ -1706,6 +1706,85 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await page.screenshot({ path: "test-results/waveform-timeline-collapsed-960x640.png", fullPage: true });
 });
 
+test("supports cancellable hold-to-preview playback", async ({ page }) => {
+  await page.goto("/");
+  await installTauriCsp(page);
+  await page.getByRole("button", { name: "新建工程" }).click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Preview Hold Test");
+  await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
+
+  const clock = page.locator(".time-field input");
+  const normalPlay = page.locator(".play-button");
+  const preview = page.locator(".preview-play-button");
+  const timelineClock = page.locator(".timeline-clock");
+  await clock.fill("0.200");
+  await clock.press("Enter");
+  await expect(clock).toHaveValue("0.200");
+  await expect(preview).toHaveAccessibleName("长按预览播放");
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
+
+  await preview.hover();
+  await page.mouse.down();
+  await expect(normalPlay).toBeDisabled();
+  await page.waitForTimeout(100);
+  expect(Number(await clock.inputValue())).toBe(0.2);
+  await page.mouse.up();
+  await expect(normalPlay).toBeEnabled();
+  await expect(preview).toHaveAccessibleName("长按预览播放");
+  await expect(clock).toHaveValue("0.200");
+  await page.waitForTimeout(100);
+  await expect(clock).toHaveValue("0.200");
+
+  await preview.hover();
+  await page.mouse.down();
+  await expect(preview).toHaveAccessibleName("预览播放中，松开返回起点");
+  await expect(normalPlay).toBeDisabled();
+  await expect.poll(async () => Number(await clock.inputValue()), { timeout: 2_000 }).toBeGreaterThan(0.22);
+  await expect(timelineClock).toHaveClass(/playing/);
+  const advanced = Number(await clock.inputValue());
+  await page.waitForTimeout(100);
+  expect(Number(await clock.inputValue())).toBeGreaterThan(advanced);
+  await page.mouse.up();
+  await expect(normalPlay).toBeEnabled();
+  await expect(normalPlay).toHaveAttribute("aria-label", "播放");
+  await expect(preview).toHaveAccessibleName("长按预览播放");
+  await expect(timelineClock).not.toHaveClass(/playing/);
+  await expect(clock).toHaveValue("0.200");
+  await page.waitForTimeout(120);
+  await expect(clock).toHaveValue("0.200");
+
+  await normalPlay.click();
+  await expect(normalPlay).toHaveAttribute("aria-label", "暂停");
+  await expect(preview).toBeDisabled();
+  await normalPlay.click();
+  await expect(normalPlay).toHaveAttribute("aria-label", "播放");
+  await clock.fill("0.200");
+  await clock.press("Enter");
+
+  await preview.focus();
+  await page.keyboard.down("Enter");
+  await expect.poll(async () => Number(await clock.inputValue()), { timeout: 2_000 }).toBeGreaterThan(0.22);
+  await expect(normalPlay).toBeDisabled();
+  await page.keyboard.up("Enter");
+  await expect(normalPlay).toHaveAttribute("aria-label", "播放");
+  await expect(clock).toHaveValue("0.200");
+
+  await preview.focus();
+  await page.keyboard.down("Space");
+  await expect.poll(async () => Number(await clock.inputValue()), { timeout: 2_000 }).toBeGreaterThan(0.22);
+  await page.keyboard.up("Space");
+  await expect(normalPlay).toHaveAttribute("aria-label", "播放");
+  await expect(clock).toHaveValue("0.200");
+
+  await preview.hover();
+  await page.mouse.down();
+  await expect.poll(async () => Number(await clock.inputValue()), { timeout: 2_000 }).toBeGreaterThan(0.22);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(normalPlay).toHaveAttribute("aria-label", "播放");
+  await expect(clock).toHaveValue("0.200");
+  await page.mouse.up();
+});
+
 test("persists the device hit-sound volume and supports immediate mute", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();

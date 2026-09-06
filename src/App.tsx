@@ -73,6 +73,15 @@ interface JacketUiState {
   missing?: boolean;
 }
 
+const PREVIEW_HOLD_THRESHOLD_MS = 250;
+
+interface PreviewSession {
+  token: number;
+  originUs: number;
+  timerId: number;
+  started: boolean;
+}
+
 const emptyAudioState = (): AudioUiState => ({
   durationUs: 0,
   waveform: EMPTY_WAVEFORM,
@@ -138,6 +147,8 @@ export default function App() {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("edit");
   const [workspaceModeAnnouncement, setWorkspaceModeAnnouncement] = useState("");
   const [activeWorkspaceDrawer, setActiveWorkspaceDrawer] = useState<"tools" | "inspector">();
+  const [previewSessionActive, setPreviewSessionActive] = useState(false);
+  const [playbackPending, setPlaybackPending] = useState(false);
   const appDataInitializationRef = useRef(0);
   const toolsDrawerRef = useRef<HTMLDivElement>(null);
   const inspectorDrawerRef = useRef<HTMLDivElement>(null);
@@ -153,6 +164,8 @@ export default function App() {
   const writeQueueRef = useRef(new SerialTaskQueue());
   const playbackToggleGenerationRef = useRef(0);
   const playbackStartPendingRef = useRef(false);
+  const previewSessionRef = useRef<PreviewSession | undefined>(undefined);
+  const previewSessionTokenRef = useRef(0);
   const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
 
   const clearRecoveryData = useCallback(() => {
@@ -173,13 +186,78 @@ export default function App() {
     setJacket(resolved);
   }, []);
 
+  const finishPreview = useCallback((updateUi = true): boolean => {
+    const session = previewSessionRef.current;
+    if (!session) return false;
+    previewSessionRef.current = undefined;
+    ++previewSessionTokenRef.current;
+    window.clearTimeout(session.timerId);
+    audioTransport.pause();
+    const restoredUs = audioTransport.seek(session.originUs);
+    setPlaybackPositionUs(restoredUs);
+    useEditorStore.getState().setPlaying(false);
+    if (updateUi) setPreviewSessionActive(false);
+    return true;
+  }, []);
+
+  const startPreview = useCallback(async (session: PreviewSession) => {
+    if (previewSessionRef.current?.token !== session.token) return;
+    session.started = true;
+    try {
+      await audioTransport.play(session.originUs);
+      if (previewSessionRef.current?.token !== session.token) return;
+      if (audioTransport.isPlaying()) {
+        useEditorStore.getState().setPlaying(true);
+      } else {
+        setPlaybackPositionUs(audioTransport.currentTimeUs());
+      }
+    } catch (error) {
+      if (previewSessionRef.current?.token !== session.token) return;
+      finishPreview();
+      useEditorStore.getState().setStatusMessage(
+        `无法启动音频预览：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }, [finishPreview]);
+
+  const beginPreviewPress = useCallback(() => {
+    const state = useEditorStore.getState();
+    if (
+      previewSessionRef.current
+      || state.playing
+      || playbackStartPendingRef.current
+      || audioTransport.isPlaying()
+    ) return;
+    const session: PreviewSession = {
+      token: ++previewSessionTokenRef.current,
+      originUs: playbackPositionUs(),
+      timerId: 0,
+      started: false,
+    };
+    previewSessionRef.current = session;
+    setPreviewSessionActive(true);
+    session.timerId = window.setTimeout(() => {
+      if (previewSessionRef.current?.token !== session.token) return;
+      void startPreview(session);
+    }, PREVIEW_HOLD_THRESHOLD_MS);
+    void audioTransport.prepareForPlayback().catch((error: unknown) => {
+      if (previewSessionRef.current?.token !== session.token) return;
+      finishPreview();
+      useEditorStore.getState().setStatusMessage(
+        `无法准备音频预览：${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }, [finishPreview, startPreview]);
+
   const beginProjectSession = useCallback(() => {
+    finishPreview();
     const epoch = ++projectSessionEpochRef.current;
     ++assetLoadGenerationRef.current.audio;
     ++assetLoadGenerationRef.current.jacket;
     ++nativeImportGenerationRef.current;
     ++playbackToggleGenerationRef.current;
     playbackStartPendingRef.current = false;
+    setPlaybackPending(false);
     audioTransport.unload();
     useEditorStore.getState().setPlaying(false);
     setPlaybackPositionUs(0);
@@ -189,22 +267,25 @@ export default function App() {
     setWorkspaceModeAnnouncement("");
     setActiveWorkspaceDrawer(undefined);
     return epoch;
-  }, [updateAudio, updateJacket]);
+  }, [finishPreview, updateAudio, updateJacket]);
 
   const seekTo = useCallback((timeUs: number) => {
+    finishPreview();
     setPlaybackPositionUs(audioTransport.seek(timeUs));
     if (!audioTransport.isPlaying()) useEditorStore.getState().setPlaying(false);
-  }, []);
+  }, [finishPreview]);
 
   const pauseForEditorInteraction = useCallback(() => {
+    if (finishPreview()) return;
     ++playbackToggleGenerationRef.current;
     playbackStartPendingRef.current = false;
+    setPlaybackPending(false);
     const pausedAt = audioTransport.isPlaying()
       ? audioTransport.pause()
       : audioTransport.seek(playbackPositionUs());
     setPlaybackPositionUs(pausedAt);
     useEditorStore.getState().setPlaying(false);
-  }, []);
+  }, [finishPreview]);
 
   const loadAudio = useCallback(async (
     file: File,
@@ -212,6 +293,7 @@ export default function App() {
     epoch = projectSessionEpochRef.current,
   ) => {
     if (epoch !== projectSessionEpochRef.current) throw new AudioLoadSupersededError();
+    finishPreview();
     useEditorStore.getState().setPlaying(false);
     const result = await audioTransport.load(file);
     if (epoch !== projectSessionEpochRef.current) throw new AudioLoadSupersededError();
@@ -219,12 +301,14 @@ export default function App() {
     useEditorStore.getState().setLoopRange(undefined);
     setPlaybackPositionUs(0);
     return result;
-  }, [updateAudio]);
+  }, [finishPreview, updateAudio]);
 
   const togglePlayback = useCallback(async () => {
+    if (previewSessionRef.current) return;
     if (store.playing || playbackStartPendingRef.current || audioTransport.isPlaying()) {
       ++playbackToggleGenerationRef.current;
       playbackStartPendingRef.current = false;
+      setPlaybackPending(false);
       const pausedAt = audioTransport.pause();
       setPlaybackPositionUs(pausedAt);
       store.setPlaying(false);
@@ -232,6 +316,7 @@ export default function App() {
     }
     const generation = ++playbackToggleGenerationRef.current;
     playbackStartPendingRef.current = true;
+    setPlaybackPending(true);
     try {
       await audioTransport.play(playbackPositionUs());
       if (generation === playbackToggleGenerationRef.current && audioTransport.isPlaying()) {
@@ -244,9 +329,24 @@ export default function App() {
     } finally {
       if (generation === playbackToggleGenerationRef.current) {
         playbackStartPendingRef.current = false;
+        setPlaybackPending(false);
       }
     }
   }, [store]);
+
+  useEffect(() => {
+    const cancel = () => { finishPreview(); };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") cancel();
+    };
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      finishPreview(false);
+    };
+  }, [finishPreview]);
 
   const doSave = useCallback(async () => {
     const state = useEditorStore.getState();
@@ -606,9 +706,10 @@ export default function App() {
 
   useEffect(() => {
     if (store.bundle?.manifest.assets.audio) return;
+    finishPreview();
     audioTransport.unload();
     updateAudio(emptyAudioState());
-  }, [store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio, updateAudio]);
+  }, [finishPreview, store.bundle?.manifest.projectId, store.bundle?.manifest.assets.audio, updateAudio]);
 
   useEffect(() => {
     if (store.bundle?.manifest.assets.jacket) return;
@@ -973,6 +1074,12 @@ export default function App() {
           onRemoveDifficulty={requestRemoveDifficulty}
           onSave={doSave}
           onTogglePlayback={togglePlayback}
+          previewSessionActive={previewSessionActive}
+          previewDisabled={store.playing || playbackPending || audioTransport.isPlaying()}
+          playbackPending={playbackPending}
+          onPreviewPressStart={beginPreviewPress}
+          onPreviewPressEnd={() => { finishPreview(); }}
+          onPreviewPressCancel={() => { finishPreview(); }}
           onSeek={seekTo}
           onAbout={() => setAboutOpen(true)}
           workspaceMode={workspaceMode}

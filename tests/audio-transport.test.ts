@@ -283,6 +283,27 @@ describe("AudioTransport hit-sound scheduling", () => {
     expect(transport.currentTimeUs()).toBe(Number.MAX_SAFE_INTEGER);
   });
 
+  it("prepares the audio context without starting playback or changing the position", async () => {
+    const transport = createTransport();
+    transport.seek(123_456);
+
+    await transport.prepareForPlayback();
+
+    expect(transport.isPlaying()).toBe(false);
+    expect(transport.currentTimeUs()).toBe(123_456);
+    expect(FakeAudioContext.instances[0].sources).toHaveLength(0);
+  });
+
+  it("keeps the transport paused when seek follows pause", async () => {
+    const transport = createTransport();
+    await transport.play(100_000);
+    transport.pause();
+
+    expect(transport.seek(250_000)).toBe(250_000);
+    expect(transport.isPlaying()).toBe(false);
+    expect(transport.currentTimeUs()).toBe(250_000);
+  });
+
   it("does not start playback after pause wins a pending hit-sound preparation", async () => {
     let resolveBuffer!: (buffer: AudioBuffer) => void;
     const loaderStarted = vi.fn();

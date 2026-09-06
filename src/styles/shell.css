@@ -120,6 +120,22 @@
   background: linear-gradient(180deg, var(--cyan-strong), var(--cyan)) !important;
   box-shadow: 0 0 18px #69e8ff3b;
 }
+.toolbar-group .preview-play-button {
+  min-width: 52px;
+  color: #9fc0d2;
+  border-color: #35506a80;
+}
+.toolbar-group .preview-play-button.active {
+  color: #061018;
+  border-color: var(--cyan);
+  background: linear-gradient(180deg, var(--cyan-strong), var(--cyan));
+  box-shadow: 0 0 15px #69e8ff35;
+}
+.toolbar-group .preview-play-button:disabled {
+  color: #60788a;
+  opacity: .42;
+  cursor: not-allowed;
+}
 .time-field, .playback-rate-field {
   border-color: #38536d;
   background: #050b14c9;
