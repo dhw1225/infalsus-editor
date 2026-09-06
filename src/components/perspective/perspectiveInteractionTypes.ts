@@ -27,7 +27,17 @@ export interface DurationResizePointerEdit {
   pointerOffsetY: number;
 }
 
-export type PointerEdit = ObjectPointerEdit | ResizePointerEdit | DurationResizePointerEdit;
+export interface GroundResizePointerEdit {
+  kind: "ground-resize";
+  noteId: string;
+  edge: "left" | "right";
+  anchorTimeUs: number;
+}
+
+export type PointerEdit = ObjectPointerEdit
+  | ResizePointerEdit
+  | DurationResizePointerEdit
+  | GroundResizePointerEdit;
 
 export interface MarqueeSelection {
   startX: number;

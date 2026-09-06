@@ -1,5 +1,5 @@
 import { compareRational, rational } from "./rational";
-import { skyPointBoundsWithinTrack } from "./noteEditing";
+import { groundConflictWitnesses, skyPointBoundsWithinTrack } from "./noteEditing";
 import { skyAreaTimesConnected } from "./skyArea";
 import { TimingMap } from "./timing";
 import { isSkyAreaNote } from "./types";
@@ -113,36 +113,13 @@ export function validateChart(chart: ChartV1): ValidationIssue[] {
   const groundNotes = chart.notes.filter(
     (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
   );
-  const reported = new Set<string>();
-  for (let lane = 0; lane < 6; lane += 1) {
-    const laneNotes = groundNotes
-      .filter((note) => lane >= note.laneStart && lane < note.laneStart + note.laneSpan)
-      .sort((left, right) => left.timeUs - right.timeUs);
-    let activeHolds: Extract<NoteV1, { type: "hold" }>[] = [];
-    for (let index = 0; index < laneNotes.length;) {
-      const timeUs = laneNotes[index].timeUs;
-      activeHolds = activeHolds.filter((hold) => hold.timeUs + hold.durationUs > timeUs);
-      const group: typeof laneNotes = [];
-      while (index < laneNotes.length && laneNotes[index].timeUs === timeUs) {
-        group.push(laneNotes[index]);
-        index += 1;
-      }
-      if (activeHolds.length > 0) {
-        reported.add(activeHolds[0].id);
-        group.forEach((note) => reported.add(note.id));
-      }
-      if (group.length > 1) group.forEach((note) => reported.add(note.id));
-      activeHolds.push(...group.filter(
-        (note): note is Extract<NoteV1, { type: "hold" }> => note.type === "hold" && note.durationUs > 0,
-      ));
-    }
-  }
+  const reported = new Set(groundConflictWitnesses(groundNotes).flat());
   for (const note of groundNotes) {
     if (!reported.has(note.id)) continue;
     issues.push({
       severity: "warning",
       code: "ground.overlap",
-      message: "该地面按键与另一个地面按键的占用时间和轨道重叠。",
+      message: "该地面按键无法与同时按下的其他按键安排到互不冲突的轨道，或与相同轨道范围的按键重叠。",
       objectId: note.id,
     });
   }

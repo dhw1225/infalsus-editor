@@ -4,7 +4,7 @@ import {
   compareRational,
   createId,
   createSkyAreaNote,
-  firstGroundOverlap,
+  groundConflictWitnesses,
   isSkyAreaNote,
   laneVisibleAt,
   mirroredNote,
@@ -15,6 +15,7 @@ import {
   rationalEquals,
   rationalFromFloat,
   projectBundleSchema,
+  resizeGroundSpan,
   resizeSkyWidthSymmetric,
   selectionHorizontalMode,
   snapSkyPointToDenominator,
@@ -128,7 +129,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       nextEvents: readonly ControlEvent[],
     ): boolean => {
       if (introducesGroundConflict(chart.notes, nextNotes, selected)) {
-        set({ statusMessage: "批量修改会导致地面按键重叠，已拒绝" });
+        set({ statusMessage: "批量修改会导致地面按键无法安排到互不冲突的轨道，已拒绝" });
         return false;
       }
       return state.execute(label, (draft) => {
@@ -306,12 +307,14 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       const candidate: NoteV1 = tool === "tap"
         ? { id, type: "tap", timeUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 }
         : { id, type: "hold", timeUs, durationUs: defaultDurationUs, laneStart: Math.round(laneOrPosition), laneSpan: 1 };
-      const conflict = sourceChart.notes.find((note) => firstGroundOverlap([note, candidate]));
+      const conflict = groundConflictWitnesses([...sourceChart.notes, candidate])
+        .find((witness) => witness.includes(id));
       if (conflict) {
+        const conflictId = conflict.find((itemId) => itemId !== id);
         set({
-          selectedIds: [conflict.id],
+          selectedIds: conflictId ? [conflictId] : [],
           activeSkyAreaSegmentId: undefined,
-          statusMessage: "该位置已有重叠的地面按键",
+          statusMessage: "该位置的地面按键无法安排到互不冲突的轨道",
         });
         return undefined;
       }
@@ -394,7 +397,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     updater(candidate as Draft<NoteV1>);
     const nextNotes = chart.notes.map((note, noteIndex) => noteIndex === index ? candidate : note);
     if (introducesGroundConflict(chart.notes, nextNotes, new Set([id]))) {
-      set({ statusMessage: "修改会导致地面按键重叠，已拒绝" });
+      set({ statusMessage: "修改会导致地面按键无法安排到互不冲突的轨道，已拒绝" });
       return;
     }
     state.execute("修改音符", (draft) => {
@@ -547,7 +550,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     });
     const nextChart = bundle.charts[gesture.activeDifficulty];
     if (nextChart && introducesGroundConflict(sourceChart.notes, nextChart.notes, selected)) {
-      return { ...state, statusMessage: "移动会导致地面按键重叠，已保留最后的合法位置" };
+      return { ...state, statusMessage: "移动会导致地面按键无法安排到互不冲突的轨道，已保留最后的合法位置" };
     }
     return {
       bundle,
@@ -560,6 +563,31 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     if (!state.selectedIds.includes(noteId)) set({ selectedIds: [noteId], activeSkyAreaSegmentId: undefined });
     get().previewSelectionMove(deltaTimeUs, horizontalDelta);
   },
+
+  previewGroundResize: (noteId, edge, requestedBoundary) => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture) return state;
+    const sourceChart = gesture.before.charts[gesture.activeDifficulty];
+    if (!sourceChart) return state;
+    const source = sourceChart.notes.find((note) => note.id === noteId);
+    if (!source || !isGroundNote(source)) return state;
+    const resized = resizeGroundSpan(source, edge, requestedBoundary);
+    if (!resized || (resized.laneStart === source.laneStart && resized.laneSpan === source.laneSpan)) return state;
+    const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
+      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      if (!target || (target.type !== "tap" && target.type !== "hold")) return;
+      target.laneStart = resized.laneStart;
+      target.laneSpan = resized.laneSpan;
+    });
+    const nextChart = bundle.charts[gesture.activeDifficulty];
+    if (nextChart && introducesGroundConflict(sourceChart.notes, nextChart.notes, new Set([noteId]))) {
+      return { ...state, statusMessage: "宽度调整会导致地面按键无法安排到互不冲突的轨道，已保留最后的合法宽度" };
+    }
+    return {
+      bundle,
+      noteEditGesture: { ...gesture, patches, inversePatches },
+    };
+  }),
 
   previewSkyResize: (noteId, edge, requestedEdge, segmentId, endpoint) => set((state) => {
     const gesture = state.noteEditGesture;
@@ -716,7 +744,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       timeUs: source.timeUs + deltaTimeUs,
     }));
     if (introducesGroundConflict(chart.notes, [...chart.notes, ...notes], new Set(notes.map((note) => note.id)))) {
-      set({ statusMessage: "粘贴会导致地面按键重叠，已拒绝" });
+      set({ statusMessage: "粘贴会导致地面按键无法安排到互不冲突的轨道，已拒绝" });
       return false;
     }
     const committed = state.execute(`粘贴 ${notes.length + events.length} 个对象`, (draft) => {
@@ -749,7 +777,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     );
     const nextNotes = chart.notes.map((note) => selected.has(note.id) ? mirroredNote(note) : note);
     if (introducesGroundConflict(chart.notes, nextNotes, selected)) {
-      set({ statusMessage: "镜像会导致地面按键重叠，已拒绝" });
+      set({ statusMessage: "镜像会导致地面按键无法安排到互不冲突的轨道，已拒绝" });
       return false;
     }
     const committed = state.execute(`镜像 ${selectedNotes.length} 个按键`, (draft) => {

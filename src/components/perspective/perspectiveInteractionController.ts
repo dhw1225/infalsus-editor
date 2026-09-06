@@ -10,7 +10,9 @@ import {
   worldZToDepth,
   PLAYFIELD,
   depthAtY,
+  groundLaneCoordinatePoint,
   groundPositionAtScreen,
+  groundTimePoint,
   laneAtX,
   skyPoint,
   skyPositionAtScreen,
@@ -170,6 +172,14 @@ export class PerspectiveInteractionController {
           ? timing.snapTimeUs(rawEndUs, state.snapSubdivision)
           : Math.round(rawEndUs);
         state.previewSkyAreaSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
+        return;
+      }
+      if (edit.kind === "ground-resize") {
+        const depth = depthFor(edit.anchorTimeUs);
+        const position = groundPositionAtScreen(layout, event.global.x, groundTimePoint(layout, depth).y);
+        const requestedBoundary = position?.laneCoordinate
+          ?? (event.global.x < groundLaneCoordinatePoint(layout, 1, depth).x ? 1 : 5);
+        state.previewGroundResize(edit.noteId, edit.edge, requestedBoundary);
         return;
       }
       if (edit.kind === "resize") {

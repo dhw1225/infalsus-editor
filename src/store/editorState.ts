@@ -109,6 +109,7 @@ export interface SelectionSlice {
   /** Compatibility wrapper; movement applies to the current selection. */
   previewNoteMove: (noteId: string, deltaTimeUs: number, horizontalDelta: number) => void;
   previewSelectionMove: (deltaTimeUs: number, horizontalDelta: number) => void;
+  previewGroundResize: (noteId: string, edge: "left" | "right", requestedBoundary: number) => void;
   previewSkyResize: (
     noteId: string,
     edge: "left" | "right",

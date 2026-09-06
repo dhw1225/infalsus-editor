@@ -1366,6 +1366,72 @@ describe("command history", () => {
     expect(useEditorStore.getState().bundle?.charts.minimal?.notes).toHaveLength(2);
   });
 
+  it("allows placement when overlapping ground notes have a feasible lane assignment", () => {
+    useEditorStore.getState().execute("prepare assignable overlap", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "assign-hold23", type: "hold", timeUs: 0, durationUs: 500_000, laneStart: 2, laneSpan: 2 },
+        { id: "assign-hold34", type: "hold", timeUs: 0, durationUs: 500_000, laneStart: 3, laneSpan: 2 },
+      );
+    });
+    useEditorStore.getState().setTool("tap");
+    expect(useEditorStore.getState().addAt(250_000, 3)).toBeDefined();
+  });
+
+  it("previews, commits, cancels, and undoes ground width edits", () => {
+    const state = useEditorStore.getState();
+    state.execute("prepare ground width edit", (draft) => {
+      draft.charts.minimal!.notes.push({
+        id: "ground-width",
+        type: "hold",
+        timeUs: 100_000,
+        durationUs: 500_000,
+        laneStart: 2,
+        laneSpan: 2,
+      });
+    });
+    state.setSelection(["ground-width"]);
+    const historyBefore = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("resize ground width")).toBe(true);
+    state.previewGroundResize("ground-width", "right", 4.6);
+    let note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "ground-width");
+    expect(note).toMatchObject({ laneStart: 2, laneSpan: 3, type: "hold", durationUs: 500_000 });
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyBefore + 1);
+
+    state.undo();
+    note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "ground-width");
+    expect(note).toMatchObject({ laneStart: 2, laneSpan: 2 });
+    state.redo();
+    note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "ground-width");
+    expect(note).toMatchObject({ laneStart: 2, laneSpan: 3 });
+
+    const historyBeforeCancel = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("cancel ground width")).toBe(true);
+    state.previewGroundResize("ground-width", "left", 4);
+    state.cancelNoteEdit();
+    note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "ground-width");
+    expect(note).toMatchObject({ laneStart: 2, laneSpan: 3 });
+    expect(useEditorStore.getState().past).toHaveLength(historyBeforeCancel);
+  });
+
+  it("keeps the last legal ground width when a resize introduces a new conflict", () => {
+    const state = useEditorStore.getState();
+    state.execute("prepare ground width conflict", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "resize-wide", type: "hold", timeUs: 100_000, durationUs: 500_000, laneStart: 2, laneSpan: 2 },
+        { id: "resize-tap", type: "tap", timeUs: 200_000, laneStart: 3, laneSpan: 1 },
+      );
+    });
+    state.setSelection(["resize-wide"]);
+    expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
+      .filter((issue) => issue.code === "ground.overlap")).toEqual([]);
+    expect(state.beginNoteEdit("reject conflicting ground width")).toBe(true);
+    state.previewGroundResize("resize-wide", "left", 3);
+    const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "resize-wide");
+    expect(note).toMatchObject({ laneStart: 2, laneSpan: 2 });
+    state.cancelNoteEdit();
+  });
+
   it("rejects ground overlap but permits Hold-end placement and overlapping Flicks", () => {
     useEditorStore.getState().execute("设置 BPM", (draft) => {
       draft.charts.minimal!.baseTiming.bpmMicro = 120_000_000;

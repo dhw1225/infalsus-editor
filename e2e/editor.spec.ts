@@ -147,7 +147,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
 
   const layout = createPerspectiveLayout(width, height);
   const placementPoints = [
-    ["Tap", groundLaneCoordinatePoint(layout, 1.5, 0.08)],
+    ["Tap", groundLaneCoordinatePoint(layout, 2.4, 0.08)],
     ["Hold", groundLaneCoordinatePoint(layout, 4.5, 0.14)],
     ["左 Flick", skyPoint(layout, 0.3, 0.04)],
     ["右 Flick", skyPoint(layout, 0.75, 0.02)],
@@ -166,6 +166,45 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
       await beats.fill("2");
       await beats.press("Tab");
       await expect(milliseconds).toHaveValue("1000");
+    }
+    if (tool === "Tap") {
+      await expect(viewport).toHaveAttribute("data-active-ground-width-handles", "2");
+      const groundStart = page.locator(".inspector-panel .field-row")
+        .filter({ hasText: "\u8d77\u59cb\u8f68\u9053" }).locator("input");
+      const groundSpan = page.locator(".inspector-panel .field-row")
+        .filter({ hasText: "\u8de8\u5ea6" }).locator("input");
+      await expect(groundStart).toHaveValue("2");
+      await expect(groundSpan).toHaveValue("1");
+      const tapDepth = 0.08;
+      const rightHandle = groundLaneCoordinatePoint(layout, 3, tapDepth);
+      await viewport.hover({ position: rightHandle });
+      await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
+        .toBe("ew-resize");
+      await page.mouse.down();
+      const widerRight = groundLaneCoordinatePoint(layout, 4, tapDepth);
+      await page.mouse.move(box!.x + widerRight.x, box!.y + widerRight.y);
+      await page.mouse.up();
+      await expect(groundStart).toHaveValue("2");
+      await expect(groundSpan).toHaveValue("2");
+
+      const leftHandle = groundLaneCoordinatePoint(layout, 2, tapDepth);
+      await viewport.hover({ position: leftHandle });
+      await page.mouse.down();
+      const widerLeft = groundLaneCoordinatePoint(layout, 1, tapDepth);
+      await page.mouse.move(box!.x + widerLeft.x, box!.y + widerLeft.y);
+      await page.mouse.up();
+      await expect(groundStart).toHaveValue("1");
+      await expect(groundSpan).toHaveValue("3");
+      await page.getByRole("button", { name: "\u64a4\u9500", exact: true }).click();
+      await page.getByText("选择", { exact: true }).click();
+      await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, tapDepth) });
+      await expect(groundStart).toHaveValue("2");
+      await expect(groundSpan).toHaveValue("2");
+      await page.getByRole("button", { name: "\u64a4\u9500", exact: true }).click();
+      await page.getByText("选择", { exact: true }).click();
+      await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, tapDepth) });
+      await expect(groundStart).toHaveValue("2");
+      await expect(groundSpan).toHaveValue("1");
     }
     if (tool === "SkyArea") {
       await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input"))
@@ -222,6 +261,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   const rightSide = groundLaneCoordinatePoint(layout, 5.5, 0.42);
   await viewport.click({ position: leftSide });
   await expect(page.getByText("6 notes", { exact: true })).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-active-ground-width-handles", "0");
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input"))
     .toHaveValue("0");
   await viewport.click({ position: rightSide });

@@ -57,7 +57,27 @@ export function legalGroundLaneStart(laneStart: number, laneSpan: number): numbe
   return clamp(Math.round(laneStart), 1, Math.max(1, 5 - span));
 }
 
-type GroundNote = Extract<NoteV1, { type: "tap" | "hold" }>;
+export type GroundNote = Extract<NoteV1, { type: "tap" | "hold" }>;
+
+export type GroundResizeEdge = "left" | "right";
+
+export type GroundConflictWitness = readonly string[];
+
+export function groundNoteEndUs(note: GroundNote): number {
+  return note.type === "hold" ? note.timeUs + note.durationUs : note.timeUs;
+}
+
+export function groundNotesTimeOverlap(left: GroundNote, right: GroundNote): boolean {
+  if (left.type === "tap" && right.type === "tap") return left.timeUs === right.timeUs;
+  if (left.type === "tap") {
+    return right.timeUs <= left.timeUs && left.timeUs < groundNoteEndUs(right);
+  }
+  if (right.type === "tap") {
+    return left.timeUs <= right.timeUs && right.timeUs < groundNoteEndUs(left);
+  }
+  return left.timeUs < groundNoteEndUs(right)
+    && right.timeUs < groundNoteEndUs(left);
+}
 
 function groundLaneEnd(note: GroundNote): number {
   return note.laneStart + note.laneSpan;
@@ -66,29 +86,151 @@ function groundLaneEnd(note: GroundNote): number {
 export function groundNotesOverlap(left: GroundNote, right: GroundNote): boolean {
   const lanesOverlap = left.laneStart < groundLaneEnd(right)
     && right.laneStart < groundLaneEnd(left);
-  if (!lanesOverlap) return false;
-  if (left.type === "tap" && right.type === "tap") return left.timeUs === right.timeUs;
-  if (left.type === "tap" && right.type === "hold") {
-    return left.timeUs >= right.timeUs && left.timeUs < right.timeUs + right.durationUs;
-  }
-  if (left.type === "hold" && right.type === "tap") {
-    return right.timeUs >= left.timeUs && right.timeUs < left.timeUs + left.durationUs;
-  }
-  if (left.type !== "hold" || right.type !== "hold") return false;
-  return left.timeUs < right.timeUs + right.durationUs
-    && right.timeUs < left.timeUs + left.durationUs;
+  return lanesOverlap && groundNotesTimeOverlap(left, right);
 }
 
-export function firstGroundOverlap(notes: readonly NoteV1[]): [GroundNote, GroundNote] | undefined {
-  const ground = notes.filter((note): note is GroundNote => note.type === "tap" || note.type === "hold");
-  for (let leftIndex = 0; leftIndex < ground.length; leftIndex += 1) {
-    for (let rightIndex = leftIndex + 1; rightIndex < ground.length; rightIndex += 1) {
-      if (groundNotesOverlap(ground[leftIndex], ground[rightIndex])) {
-        return [ground[leftIndex], ground[rightIndex]];
+function groundLaneMask(note: GroundNote): number {
+  let mask = 0;
+  const start = Math.round(note.laneStart);
+  const end = Math.round(note.laneStart + note.laneSpan);
+  for (let lane = start; lane < end; lane += 1) {
+    if (lane >= 0 && lane < 6) mask |= 1 << lane;
+  }
+  return mask;
+}
+
+function bitCount(value: number): number {
+  let count = 0;
+  for (let remaining = value; remaining !== 0; remaining &= remaining - 1) count += 1;
+  return count;
+}
+
+function witnessKey(witness: GroundConflictWitness): string {
+  return [...new Set(witness)].sort().join("\u0000");
+}
+
+function appendWitness(
+  witnesses: Map<string, GroundConflictWitness>,
+  witness: GroundConflictWitness,
+): void {
+  const ids = [...new Set(witness)];
+  if (ids.length === 0) return;
+  const key = witnessKey(ids);
+  if (!witnesses.has(key)) witnesses.set(key, ids);
+}
+
+function sameRangeConflictWitnesses(ground: readonly GroundNote[]): GroundConflictWitness[] {
+  const groups = new Map<string, GroundNote[]>();
+  for (const note of ground) {
+    if (note.type === "hold" && note.durationUs <= 0) continue;
+    const key = `${note.laneStart}:${note.laneSpan}`;
+    const group = groups.get(key) ?? [];
+    group.push(note);
+    groups.set(key, group);
+  }
+  const witnesses = new Map<string, GroundConflictWitness>();
+  for (const group of groups.values()) {
+    group.sort((left, right) => left.timeUs - right.timeUs || left.id.localeCompare(right.id));
+    const active: GroundNote[] = [];
+    for (const note of group) {
+      for (let index = active.length - 1; index >= 0; index -= 1) {
+        const previous = active[index];
+        if ((previous.type === "hold" && previous.timeUs + previous.durationUs <= note.timeUs)
+          || (previous.type === "tap" && previous.timeUs !== note.timeUs)) {
+          active.splice(index, 1);
+        }
       }
+      for (const previous of active) {
+        if (groundNotesTimeOverlap(previous, note)) appendWitness(witnesses, [previous.id, note.id]);
+      }
+      active.push(note);
     }
   }
-  return undefined;
+  return [...witnesses.values()];
+}
+
+function bitSubsetConflictWitnesses(notes: readonly GroundNote[]): GroundConflictWitness[] {
+  const witnesses = new Map<string, GroundConflictWitness>();
+  for (let laneSubset = 0; laneSubset < 1 << 6; laneSubset += 1) {
+    const capacity = bitCount(laneSubset);
+    const constrained = notes.filter((note) => {
+      const mask = groundLaneMask(note);
+      return (mask & ~laneSubset) === 0;
+    });
+    if (constrained.length > capacity) {
+      appendWitness(witnesses, constrained.slice(0, capacity + 1).map((note) => note.id));
+    }
+  }
+  return [...witnesses.values()];
+}
+
+function laneAssignmentConflictWitnesses(ground: readonly GroundNote[]): GroundConflictWitness[] {
+  const starts = new Map<number, GroundNote[]>();
+  const ends = new Map<number, GroundNote[]>();
+  for (const note of ground) {
+    if (note.type === "hold" && note.durationUs <= 0) continue;
+    const started = starts.get(note.timeUs) ?? [];
+    started.push(note);
+    starts.set(note.timeUs, started);
+    if (note.type === "hold") {
+      const end = note.timeUs + note.durationUs;
+      const ending = ends.get(end) ?? [];
+      ending.push(note);
+      ends.set(end, ending);
+    }
+  }
+  const times = [...new Set([...starts.keys(), ...ends.keys()])].sort((left, right) => left - right);
+  const active = new Map<string, GroundNote>();
+  const witnesses = new Map<string, GroundConflictWitness>();
+  for (const timeUs of times) {
+    for (const note of ends.get(timeUs) ?? []) active.delete(note.id);
+    const group = starts.get(timeUs) ?? [];
+    const current = [...active.values(), ...group];
+    for (const witness of bitSubsetConflictWitnesses(current)) {
+      appendWitness(witnesses, witness);
+    }
+    for (const note of group) {
+      if (note.type === "hold") active.set(note.id, note);
+    }
+  }
+  return [...witnesses.values()];
+}
+
+export function groundConflictWitnesses(notes: readonly NoteV1[]): GroundConflictWitness[] {
+  const ground = notes.filter(
+    (note): note is GroundNote => note.type === "tap" || note.type === "hold",
+  );
+  return [
+    ...sameRangeConflictWitnesses(ground),
+    ...laneAssignmentConflictWitnesses(ground),
+  ];
+}
+
+export function hasGroundConflict(notes: readonly NoteV1[]): boolean {
+  return groundConflictWitnesses(notes).length > 0;
+}
+
+export function firstGroundConflict(notes: readonly NoteV1[]): GroundConflictWitness | undefined {
+  return groundConflictWitnesses(notes)[0];
+}
+
+export function resizeGroundSpan(
+  note: GroundNote,
+  edge: GroundResizeEdge,
+  requestedBoundary: number,
+): { laneStart: number; laneSpan: number } | undefined {
+  if (!Number.isFinite(requestedBoundary)
+    || note.laneStart < 1
+    || note.laneStart + note.laneSpan > 5
+    || note.laneSpan < 1) return undefined;
+  const left = note.laneStart;
+  const right = note.laneStart + note.laneSpan;
+  if (edge === "left") {
+    const nextLeft = clamp(Math.round(requestedBoundary), 1, right - 1);
+    return { laneStart: nextLeft, laneSpan: right - nextLeft };
+  }
+  const nextRight = clamp(Math.round(requestedBoundary), left + 1, 5);
+  return { laneStart: left, laneSpan: nextRight - left };
 }
 
 export function clampedGroundTranslation(

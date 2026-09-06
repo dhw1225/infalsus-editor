@@ -3,7 +3,7 @@ import {
   DIFFICULTIES,
   clampedGroundTranslation,
   clampedSkyPointTranslation,
-  firstGroundOverlap,
+  groundConflictWitnesses,
   isSkyAreaNote,
   noteSkyPoints,
   selectionHorizontalMode,
@@ -47,27 +47,18 @@ function objectTimeUs(item: NoteV1 | ControlEvent): number {
     : item.timeUs;
 }
 
+function conflictWitnessKey(witness: readonly string[]): string {
+  return [...new Set(witness)].sort().join("\u0000");
+}
+
 export function introducesGroundConflict(
   before: readonly NoteV1[],
   after: readonly NoteV1[],
   changedIds: ReadonlySet<string>,
 ): boolean {
-  const beforeById = new Map(before.map((note) => [note.id, note]));
-  const ground = after.filter(
-    (note): note is Extract<NoteV1, { type: "tap" | "hold" }> => note.type === "tap" || note.type === "hold",
-  );
-  for (const changed of ground.filter((note) => changedIds.has(note.id))) {
-    for (const other of ground) {
-      if (changed.id === other.id || !firstGroundOverlap([changed, other])) continue;
-      const previousChanged = beforeById.get(changed.id);
-      const previousOther = beforeById.get(other.id);
-      const existedBefore = previousChanged && previousOther
-        ? firstGroundOverlap([previousChanged, previousOther]) !== undefined
-        : false;
-      if (!existedBefore) return true;
-    }
-  }
-  return false;
+  const beforeWitnesses = new Set(groundConflictWitnesses(before).map(conflictWitnessKey));
+  return groundConflictWitnesses(after).some((witness) => witness.some((id) => changedIds.has(id))
+    && !beforeWitnesses.has(conflictWitnessKey(witness)));
 }
 
 export function cloneClipboardSelection(

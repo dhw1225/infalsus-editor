@@ -55,6 +55,7 @@ import {
   addJudgementScrubHandles,
   createMarqueeGraphic,
   renderDurationHandle as renderFeedbackDurationHandle,
+  renderGroundWidthHandle as renderFeedbackGroundWidthHandle,
   renderTimeRangeMarker,
   renderWidthHandle as renderFeedbackWidthHandle,
 } from "./perspective/perspectiveFeedbackRenderer";
@@ -179,6 +180,7 @@ export function PerspectiveEditor({
       events: visibleObjects.events.filter((event) => controlEventVisible(event, controlEventFocus)),
     };
     let visibleWidthHandles = 0;
+    let visibleGroundWidthHandles = 0;
     let visibleDurationHandles = 0;
     let activeDurationHandle: PerspectivePoint | undefined;
     const depthFor = (timeUs: number) => visualTiming.depthAt(timeUs, currentTimeUs, trackSpeed);
@@ -364,6 +366,45 @@ export function PerspectiveEditor({
       if (visible) visibleWidthHandles += 1;
     };
 
+    const renderGroundWidthHandle = (
+      key: string,
+      note: Extract<NoteV1, { type: "tap" | "hold" }>,
+      boundary: number,
+      timeUs: number,
+      edge: "left" | "right",
+    ) => {
+      const visible = renderFeedbackGroundWidthHandle(
+        { nodePool, layers, layout, depthFor },
+        {
+          key,
+          note,
+          boundary,
+          edge,
+          timeUs,
+          onPointerDown: (event) => {
+            event.stopPropagation();
+            if (event.button === 2) {
+              onSelectionIntent();
+              placeAtPointer(event);
+              return;
+            }
+            if (event.button !== 0) return;
+            onSelectionIntent();
+            const state = useEditorStore.getState();
+            state.setSelection([note.id]);
+            if (!state.beginNoteEdit("Resize ground width")) return;
+            pointerEditRef.current = {
+              kind: "ground-resize",
+              noteId: note.id,
+              edge,
+              anchorTimeUs: timeUs,
+            };
+          },
+        },
+      );
+      if (visible) visibleGroundWidthHandles += 1;
+    };
+
     const renderDurationHandle = (
       note: SkyAreaNote,
       segment: SkyAreaSegment,
@@ -429,6 +470,7 @@ export function PerspectiveEditor({
       registerSelectionShape,
       bindNoteInteraction,
       renderWidthHandle,
+      renderGroundWidthHandle,
       renderDurationHandle,
       bindEventInteraction: (marker, event, depth) => {
         marker.on("pointerdown", (pointerEvent: FederatedPointerEvent) => {
@@ -512,6 +554,7 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-visible-end-us", String(visibleEndUs));
     hostRef.current?.setAttribute("data-visible-skyarea-segments", String(visibleSkyAreaSegments));
     hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
+    hostRef.current?.setAttribute("data-active-ground-width-handles", String(visibleGroundWidthHandles));
     hostRef.current?.setAttribute("data-active-duration-handles", String(visibleDurationHandles));
     hostRef.current?.setAttribute("data-duration-handle-x", activeDurationHandle ? String(activeDurationHandle.x) : "");
     hostRef.current?.setAttribute("data-duration-handle-y", activeDurationHandle ? String(activeDurationHandle.y) : "");

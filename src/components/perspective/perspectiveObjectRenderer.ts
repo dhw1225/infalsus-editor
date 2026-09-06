@@ -19,6 +19,7 @@ import {
   type ControlEventFocus,
   type ControlEvent,
   type FlickNote,
+  type GroundNote,
   type NoteV1,
   type PerspectivePoint,
   type SkyAreaNote,
@@ -74,6 +75,13 @@ interface PerspectiveObjectRendererOptions {
     segmentId?: string,
     endpoint?: "start" | "end",
   ) => void;
+  renderGroundWidthHandle: (
+    key: string,
+    note: GroundNote,
+    boundary: number,
+    timeUs: number,
+    edge: "left" | "right",
+  ) => void;
   renderDurationHandle: (note: SkyAreaNote, segment: SkyAreaSegment) => void;
 }
 
@@ -99,6 +107,7 @@ export function renderPerspectiveObjects(
     nodePool,
     registerSelectionShape,
     renderDurationHandle,
+    renderGroundWidthHandle,
     renderWidthHandle,
     selected,
     timing,
@@ -198,6 +207,23 @@ export function renderPerspectiveObjects(
     line(node.interaction, crossSection).stroke({ color: 0xffffff, alpha: 0.001, width: 18 });
     bindNoteInteraction(node, note, note.type.toUpperCase());
     decorateSelection(node, polygon);
+    if (selected.size === 1 && selected.has(note.id)
+      && note.laneStart >= 1 && note.laneStart + note.laneSpan <= 5) {
+      renderGroundWidthHandle(
+        `${note.id}:ground-resize:left`,
+        note,
+        note.laneStart,
+        note.timeUs,
+        "left",
+      );
+      renderGroundWidthHandle(
+        `${note.id}:ground-resize:right`,
+        note,
+        note.laneStart + note.laneSpan,
+        note.timeUs,
+        "right",
+      );
+    }
   };
 
   const renderFlick = (note: Extract<NoteV1, { type: "flick" }>) => {

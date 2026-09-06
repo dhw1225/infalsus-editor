@@ -1,9 +1,11 @@
 import { FederatedPointerEvent, type Graphics, Rectangle } from "pixi.js";
 import {
   formatMilliseconds,
+  groundLaneCoordinatePoint,
   rationalToNumber,
   skyPoint,
   type FlickNote,
+  type GroundNote,
   type PerspectivePoint,
   type PlayfieldViewport,
   type SkyAreaNote,
@@ -59,6 +61,44 @@ export function renderWidthHandle(
   node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
     .fill({ color: 0xffffff, alpha: 0.001 });
   node.interaction.hitArea = widthHandleHitArea(point, skyPoint(context.layout, options.centerRatio, depth).x, options.edge);
+  node.interaction.cursor = "ew-resize";
+  node.interaction.on("pointerdown", options.onPointerDown);
+  return true;
+}
+
+export function renderGroundWidthHandle(
+  context: FeedbackRenderContext,
+  options: {
+    key: string;
+    note: GroundNote;
+    boundary: number;
+    edge: "left" | "right";
+    timeUs: number;
+    onPointerDown: (event: FederatedPointerEvent) => void;
+  },
+): boolean {
+  const depth = context.depthFor(options.timeUs);
+  if (!inView(depth)) return false;
+  const theme = context.layers.palette;
+  const point = groundLaneCoordinatePoint(context.layout, options.boundary, depth);
+  const center = groundLaneCoordinatePoint(
+    context.layout,
+    options.note.laneStart + options.note.laneSpan / 2,
+    depth,
+  );
+  const node = context.nodePool.acquire(
+    options.key,
+    options.note.id,
+    "ground-width-handle",
+    context.layers.edit,
+    "地面宽度手柄",
+  );
+  node.body.roundRect(point.x - 2.5, point.y - 8, 5, 16, 2.5)
+    .fill({ color: theme.selected, alpha: 0.96 })
+    .stroke({ color: theme.hovered, alpha: 0.95, width: 1.2 });
+  node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
+    .fill({ color: 0xffffff, alpha: 0.001 });
+  node.interaction.hitArea = widthHandleHitArea(point, center.x, options.edge);
   node.interaction.cursor = "ew-resize";
   node.interaction.on("pointerdown", options.onPointerDown);
   return true;

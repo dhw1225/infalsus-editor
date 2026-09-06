@@ -5,6 +5,7 @@ import {
   clampedSkyPointTranslation,
   clampedSkyTranslation,
   clampedGroundTranslation,
+  groundConflictWitnesses,
   groundNotesOverlap,
   legalGroundLaneStart,
   mirroredNote,
@@ -17,6 +18,7 @@ import {
   rationalToNumber,
   resizeSkyPoint,
   resizeSkyWidthSymmetric,
+  resizeGroundSpan,
   skyHorizontalGuides,
   skyPointBoundsWithinTrack,
   snapSkyPointToDenominator,
@@ -287,6 +289,60 @@ describe("note editing geometry", () => {
     expect(groundNotesOverlap(hold, { id: "inside", type: "tap", timeUs: 199, laneStart: 2, laneSpan: 1 })).toBe(true);
     expect(groundNotesOverlap(hold, { id: "end", type: "tap", timeUs: 200, laneStart: 2, laneSpan: 1 })).toBe(false);
     expect(groundNotesOverlap(hold, { id: "other", type: "tap", timeUs: 150, laneStart: 4, laneSpan: 1 })).toBe(false);
+  });
+
+  it("accepts ground overlaps when a lane assignment exists", () => {
+    const hold23 = { id: "hold23", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 2, laneSpan: 2 };
+    const hold34 = { id: "hold34", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 3, laneSpan: 2 };
+    const tap3 = { id: "tap3", type: "tap" as const, timeUs: 150, laneStart: 3, laneSpan: 1 };
+    expect(groundConflictWitnesses([hold23, tap3])).toEqual([]);
+    expect(groundConflictWitnesses([hold23, hold34, tap3])).toEqual([]);
+  });
+
+  it("rejects impossible or unreadable ground overlaps", () => {
+    const hold2 = { id: "hold2", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 2, laneSpan: 1 };
+    const tap2 = { id: "tap2", type: "tap" as const, timeUs: 150, laneStart: 2, laneSpan: 1 };
+    expect(groundConflictWitnesses([hold2, tap2])).not.toEqual([]);
+
+    const hold23a = { id: "hold23a", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 2, laneSpan: 2 };
+    const hold23b = { id: "hold23b", type: "hold" as const, timeUs: 150, durationUs: 200, laneStart: 2, laneSpan: 2 };
+    expect(groundConflictWitnesses([hold23a, hold23b])).toContainEqual(["hold23a", "hold23b"]);
+  });
+
+  it("releases a hold lane at its exclusive end time", () => {
+    const hold23 = { id: "hold23", type: "hold" as const, timeUs: 100, durationUs: 100, laneStart: 2, laneSpan: 2 };
+    const tap3 = { id: "tap3", type: "tap" as const, timeUs: 200, laneStart: 3, laneSpan: 1 };
+    expect(groundConflictWitnesses([hold23, tap3])).toEqual([]);
+  });
+
+  it("detects a global Hall violation rather than only pairwise overlaps", () => {
+    const notes = [
+      { id: "lane1", type: "tap" as const, timeUs: 100, laneStart: 1, laneSpan: 1 },
+      { id: "lane2", type: "tap" as const, timeUs: 100, laneStart: 2, laneSpan: 1 },
+      { id: "lane3", type: "tap" as const, timeUs: 100, laneStart: 3, laneSpan: 1 },
+      { id: "lane4", type: "tap" as const, timeUs: 100, laneStart: 4, laneSpan: 1 },
+      { id: "wide12", type: "tap" as const, timeUs: 100, laneStart: 1, laneSpan: 2 },
+    ];
+    expect(groundConflictWitnesses(notes)).not.toEqual([]);
+  });
+
+  it("rounds and clamps ground width boundaries while preserving the other edge", () => {
+    const note = { id: "wide", type: "tap" as const, timeUs: 0, laneStart: 2, laneSpan: 2 };
+    expect(resizeGroundSpan(note, "left", 2.6)).toEqual({ laneStart: 3, laneSpan: 1 });
+    expect(resizeGroundSpan(note, "right", 4.6)).toEqual({ laneStart: 2, laneSpan: 3 });
+    expect(resizeGroundSpan(note, "left", -10)).toEqual({ laneStart: 1, laneSpan: 3 });
+    expect(resizeGroundSpan(note, "right", 10)).toEqual({ laneStart: 2, laneSpan: 3 });
+
+    const single = { id: "single", type: "hold" as const, timeUs: 0, durationUs: 10, laneStart: 3, laneSpan: 1 };
+    expect(resizeGroundSpan(single, "left", 5)).toEqual({ laneStart: 3, laneSpan: 1 });
+    expect(resizeGroundSpan(single, "right", 1)).toEqual({ laneStart: 3, laneSpan: 1 });
+  });
+
+  it("does not resize side-lane notes through the ground width helper", () => {
+    const leftSide = { id: "left", type: "tap" as const, timeUs: 0, laneStart: 0, laneSpan: 1 };
+    const rightSide = { id: "right", type: "hold" as const, timeUs: 0, durationUs: 10, laneStart: 5, laneSpan: 1 };
+    expect(resizeGroundSpan(leftSide, "right", 2)).toBeUndefined();
+    expect(resizeGroundSpan(rightSide, "left", 4)).toBeUndefined();
   });
 
   it("clamps a shared ground translation without compressing the selection", () => {
