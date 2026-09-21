@@ -262,7 +262,7 @@ describe("双层透视几何", () => {
     expect(surfaces.find((s) => s.id === "right-wall")?.vertices[0].z).toBeCloseTo(-2.678636512, 8);
   });
 
-  it("keeps mirrored Flick sweeps inside their chart span with angled terminals", () => {
+  it("keeps mirrored Flick timing anchors while short tails retain their visual extent", () => {
     const leftEdge = { x: 360, y: 260 };
     const rightEdge = { x: 440, y: 260 };
     const right = createFlickVisualShape(leftEdge, rightEdge, "right");
@@ -273,11 +273,13 @@ describe("双层透视几何", () => {
     expect(right.tail.x).toBe(leftEdge.x);
     expect(left.tail.x).toBe(rightEdge.x);
     for (const shape of [right, left]) {
-      const points = [...shape.base, ...shape.core, ...shape.terminal];
-      expect(Math.min(...points.map((point) => point.x))).toBeGreaterThanOrEqual(leftEdge.x);
-      expect(Math.max(...points.map((point) => point.x))).toBeLessThanOrEqual(rightEdge.x);
+      const points = [...shape.base, ...shape.core];
+      const span = Math.max(...points.map(point => point.x)) - Math.min(...points.map(point => point.x));
+      expect(span).toBeGreaterThan(rightEdge.x - leftEdge.x);
     }
     expect(right.terminal[1].x).not.toBe(right.terminal[2].x);
+    expect(Math.max(...right.terminal.map(point => point.x))).toBe(rightEdge.x);
+    expect(Math.min(...left.terminal.map(point => point.x))).toBe(leftEdge.x);
     expect(left.terminal[1].x).not.toBe(left.terminal[2].x);
     expect(right.terminal.map((point) => point.x)).toEqual(
       left.terminal.map((point) => 800 - point.x),

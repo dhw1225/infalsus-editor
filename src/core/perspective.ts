@@ -120,54 +120,81 @@ export function createFlickVisualShape(
   right: PerspectivePoint,
   direction: "left" | "right",
   visualScale = 1,
+  dimensions?: { capWidth: number; capHeight: number; backingHeight: number; minimumBackingWidth: number },
 ): FlickVisualShape {
-  const minimumX = Math.min(left.x, right.x);
-  const maximumX = Math.max(left.x, right.x);
-  const span = Math.max(0.001, maximumX - minimumX);
+  const span = Math.max(0, right.x - left.x);
+  const scale = Math.max(0, Number.isFinite(visualScale) ? visualScale : 0);
   const sign = direction === "left" ? -1 : 1;
-  const tailX = direction === "left" ? maximumX : minimumX;
-  const terminalX = direction === "left" ? minimumX : maximumX;
-  const tailY = direction === "left" ? right.y : left.y;
-  const terminalY = direction === "left" ? left.y : right.y;
-  const terminalHeight = clamp(span * 0.24, 11 * visualScale, 30 * visualScale);
-  const terminalWidth = Math.min(span * 0.3, terminalHeight * 1.08);
-  const shoulderX = terminalX - sign * terminalWidth * 0.78;
-  const middleX = tailX + (shoulderX - tailX) * 0.52;
-  const yAt = (x: number) => {
-    const progress = Math.abs(x - tailX) / span;
-    return tailY + (terminalY - tailY) * progress;
+  const tail = direction === "left" ? right : left;
+  const terminalCenter = direction === "left" ? left : right;
+  // The solid cap keeps its own dimensions even when backing width approaches zero.
+  // These default screen dimensions are for compact markers; the scene supplies
+  // dimensions projected from the measured world-space profile below.
+  const height = dimensions?.capHeight ?? 104 * scale;
+  const backingHeight = dimensions?.backingHeight ?? 95 * scale;
+  const barWidth = dimensions?.capWidth ?? 50 * scale;
+  const visualSpan = Math.max(span, dimensions?.minimumBackingWidth ?? 170 * scale);
+  const point = (distance: number, rise: number): PerspectivePoint => {
+    const progress = span > 0 ? distance / span : 0;
+    return {
+      x: tail.x + sign * distance,
+      y: tail.y + (terminalCenter.y - tail.y) * progress - rise,
+    };
   };
-  const base = [
-    { x: tailX, y: tailY - terminalHeight * 0.1 },
-    { x: middleX, y: yAt(middleX) - terminalHeight * 0.27 },
-    { x: shoulderX, y: yAt(shoulderX) - terminalHeight * 0.42 },
-    { x: shoulderX, y: yAt(shoulderX) + terminalHeight * 0.42 },
-    { x: middleX, y: yAt(middleX) + terminalHeight * 0.27 },
-    { x: tailX, y: tailY + terminalHeight * 0.1 },
-  ];
-  const coreHalf = Math.min(2.2 * visualScale, terminalHeight * 0.1);
+  const visualStart = span - visualSpan;
+  const shoulder = span - barWidth * 0.6;
+  // Both directions stand above SKY; direction mirrors X, never height.
+  const base = Array.from({ length: 9 }, (_, index) => {
+    const t = index / 8;
+    return point(visualStart + (shoulder - visualStart) * t, backingHeight * (0.04 * t + 0.96 * t * t));
+  });
+  base.push(point(shoulder, 0), point(visualStart, 0));
+  const coreThickness = Math.min(2.8 * scale, height * 0.1);
   const core = [
-    { x: tailX, y: tailY - coreHalf },
-    { x: shoulderX, y: yAt(shoulderX) - coreHalf },
-    { x: shoulderX, y: yAt(shoulderX) + coreHalf },
-    { x: tailX, y: tailY + coreHalf },
+    point(visualStart, 0), point(shoulder, 0),
+    point(shoulder, coreThickness), point(visualStart, 0),
   ];
+  const chamfer = Math.min(barWidth * 0.16, height * 0.18);
   const terminal = [
-    { x: terminalX, y: terminalY },
-    { x: terminalX - sign * terminalWidth * 0.32, y: terminalY - terminalHeight * 0.58 },
-    { x: terminalX - sign * terminalWidth, y: terminalY - terminalHeight * 0.58 },
-    { x: terminalX - sign * terminalWidth * 0.84, y: terminalY },
-    { x: terminalX - sign * terminalWidth, y: terminalY + terminalHeight * 0.58 },
-    { x: terminalX - sign * terminalWidth * 0.32, y: terminalY + terminalHeight * 0.58 },
+    point(span - barWidth + chamfer, 0),
+    point(span - chamfer, 0),
+    point(span, chamfer),
+    point(span, height - chamfer),
+    point(span - chamfer, height),
+    point(span - barWidth + chamfer, height),
+    point(span - barWidth, height - chamfer),
+    point(span - barWidth, chamfer),
   ];
+  return { base, core, terminal, tail: { ...tail }, terminalCenter: { ...terminalCenter } };
+}
 
-  return {
-    base,
-    core,
-    terminal,
-    tail: { x: tailX, y: tailY },
-    terminalCenter: { x: terminalX, y: terminalY },
-  };
+/** Research-informed height plus editorial width/tail adjustments; see docs/note-appearance.md. */
+export const FLICK_WORLD_PROFILE = Object.freeze({
+  // Native height, but an independently narrowed cap and exposed short tail:
+  // the native 0.232-wide solid block relies on artwork we do not reproduce.
+  capWidth: 0.065, capHeight: 0.160, backingHeight: 0.146, minimumBackingWidth: 0.24,
+});
+
+export function createPerspectiveFlickShape(
+  layout: PerspectiveLayout, leftRatio: number, rightRatio: number,
+  depth: number, direction: "left" | "right",
+): FlickVisualShape {
+  const z = depthToWorldZ(depth);
+  const project = (x: number, rise: number) => projectGamePoint(layout.viewport, {
+    x, y: PLAYFIELD.skyHeight + rise, z,
+  });
+  const origin = project(0, 0);
+  const capWidth = project(FLICK_WORLD_PROFILE.capWidth / 2, FLICK_WORLD_PROFILE.capHeight / 2).x
+    - project(-FLICK_WORLD_PROFILE.capWidth / 2, FLICK_WORLD_PROFILE.capHeight / 2).x;
+  return createFlickVisualShape(
+    skyPoint(layout, leftRatio, depth), skyPoint(layout, rightRatio, depth), direction,
+    noteVisualScale(layout, depth, "sky"), {
+      capWidth,
+      minimumBackingWidth: project(FLICK_WORLD_PROFILE.minimumBackingWidth, 0).x - origin.x,
+      capHeight: origin.y - project(0, FLICK_WORLD_PROFILE.capHeight).y,
+      backingHeight: origin.y - project(0, FLICK_WORLD_PROFILE.backingHeight).y,
+    },
+  );
 }
 
 function validHit(layout: PerspectiveLayout, screenX: number, screenY: number, point?: Vec3): point is Vec3 {

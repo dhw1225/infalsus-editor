@@ -1,6 +1,9 @@
 import { Graphics, Rectangle } from "pixi.js";
 import {
-  createFlickVisualShape,
+  createPerspectiveFlickShape,
+  createGroundHeadShape,
+  groundMaterialBand,
+  GROUND_NOTE_PROFILE,
   noteVisualScale,
   groundBoundaryPoint,
   groundLaneCoordinatePoint,
@@ -27,6 +30,7 @@ import {
   type TimingMap,
 } from "../../core";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
+import { NOTE_MATERIAL } from "./noteMaterials";
 import {
   acquireGraphics,
   addEventLabel,
@@ -137,72 +141,45 @@ export function renderPerspectiveObjects(
     const depth = depthFor(note.timeUs);
     if (!inView(depth)) return;
     visibleNoteHeads += 1;
-    const nearDepth = Math.max(0, depth - 0.0065);
-    const farDepth = Math.min(1, depth + 0.0115);
-    const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, nearDepth, farDepth);
-    const bevelInset = Math.min(0.055, note.laneSpan * 0.065);
-    const bevelPolygon = groundRibbon(
-      layout,
-      note.laneStart + bevelInset,
-      Math.max(0.02, note.laneSpan - bevelInset * 2),
-      Math.min(farDepth, nearDepth + 0.0012),
-      Math.max(nearDepth, farDepth - 0.0012),
-    );
-    const insetAmount = Math.min(0.14, note.laneSpan * 0.15);
-    const innerPolygon = groundRibbon(
-      layout,
-      note.laneStart + insetAmount,
-      Math.max(0.02, note.laneSpan - insetAmount * 2),
-      Math.min(farDepth, nearDepth + 0.0032),
-      Math.max(nearDepth, farDepth - 0.0032),
-    );
+    const shape = createGroundHeadShape(layout, note.laneStart, note.laneSpan, depth);
+    const polygon = shape.outer;
     registerSelectionShape(note.id, polygon);
     const crossSection = groundSpanPoints(layout, note.laneStart, note.laneSpan, depth);
-    const detailedMaterial = Math.abs(crossSection.at(-1)!.x - crossSection[0].x) >= 30;
     const node = acquire(`${note.id}:head`, note.id, note.type, layers.notes, note.type.toUpperCase());
     const bodyColor = note.type === "tap" ? THEME.tapBody : THEME.hold;
     const coreColor = note.type === "tap" ? THEME.tapCore : THEME.holdCore;
-    node.glow.poly(flatten(polygon)).fill({
-      color: coreColor,
-      alpha: 0.14 * materialPulse,
+    const fill = (graphic: Graphics, points: PerspectivePoint[], color: number, alpha: number) => {
+      if (points.length >= 3) graphic.poly(flatten(points)).fill({ color, alpha });
+    };
+    // A narrow material lip and independent caps separate adjacent heads. The
+    // logical polygon, hit region and lane width are intentionally unchanged.
+    fill(node.body, shape.outer, NOTE_MATERIAL.shell, 0.98);
+    fill(node.body, shape.face, bodyColor, NOTE_MATERIAL.headOpacity);
+    fill(node.body, shape.inset, NOTE_MATERIAL.inset, 0.84);
+    shape.shading.forEach((band, index) => {
+      fill(node.body, band, coreColor, NOTE_MATERIAL.headSheen[index]);
     });
-    node.glow.stroke({ color: coreColor, alpha: 0.24 * materialPulse, width: 9 });
-    node.body.poly(flatten(polygon))
-      .fill({ color: bodyColor, alpha: 0.48 })
-      .stroke({ color: coreColor, alpha: 0.98, width: 2 });
-    if (detailedMaterial) {
-      node.body.poly(flatten(bevelPolygon))
-        .fill({ color: coreColor, alpha: 0.18 })
-        .stroke({ color: bodyColor, alpha: 0.72, width: 0.9 });
+    const headWidth = Math.abs(crossSection.at(-1)!.x - crossSection[0].x);
+    if (headWidth >= NOTE_MATERIAL.textureMinWidth && shape.inset.length >= 4) {
+      const nearLeft = shape.inset[0];
+      const nearRight = shape.inset[shape.inset.length / 2 - 1];
+      const farRight = shape.inset[shape.inset.length / 2];
+      const farLeft = shape.inset.at(-1)!;
+      const mix = (a: PerspectivePoint, b: PerspectivePoint, t: number) => ({
+        x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+      });
+      // Broad, quiet diagonal facets; a spanning note still has one continuous face.
+      fill(node.detail, [nearLeft, mix(nearLeft, nearRight, 0.42), mix(farLeft, farRight, 0.65)],
+        coreColor, NOTE_MATERIAL.textureOpacity);
+      fill(node.detail, [mix(nearLeft, nearRight, 0.68), farRight, mix(farLeft, farRight, 0.85)],
+        coreColor, NOTE_MATERIAL.textureOpacity * 0.7);
     }
-    node.body.poly(flatten(innerPolygon))
-      .fill({ color: THEME.background, alpha: 0.7 })
-      .stroke({ color: bodyColor, alpha: detailedMaterial ? 0.52 : 0.34, width: 0.8 });
-    if (detailedMaterial) {
-      node.detail.poly(flatten(innerPolygon)).fill({ color: bodyColor, alpha: 0.2 });
-    }
-    line(node.detail, crossSection).stroke({ color: coreColor, alpha: 0.98, width: 2.8 });
-    if (detailedMaterial) {
-      line(node.detail, groundSpanPoints(layout, note.laneStart, note.laneSpan, farDepth))
-        .stroke({ color: coreColor, alpha: 0.8, width: 1.4 });
-    }
-    const centerCoordinate = note.laneStart + note.laneSpan / 2;
-    const nearCenter = groundLaneCoordinatePoint(layout, centerCoordinate, nearDepth);
-    const farCenter = groundLaneCoordinatePoint(layout, centerCoordinate, farDepth);
-    line(node.detail, [nearCenter, farCenter])
-      .stroke({ color: THEME.background, alpha: 0.72, width: 3.8 });
-    line(node.detail, [nearCenter, farCenter])
-      .stroke({ color: coreColor, alpha: note.type === "tap" ? 0.92 : 0.72, width: 1.15 });
-    if (detailedMaterial) {
-      for (const ratio of [0.1, 0.9]) {
-        const coordinate = note.laneStart + note.laneSpan * ratio;
-        line(node.detail, [
-          groundLaneCoordinatePoint(layout, coordinate, nearDepth),
-          groundLaneCoordinatePoint(layout, coordinate, farDepth),
-        ]);
-      }
-      node.detail.stroke({ color: coreColor, alpha: 0.42, width: 0.75 });
-    }
+    fill(node.detail, shape.leftCap, coreColor, NOTE_MATERIAL.capOpacity);
+    fill(node.detail, shape.rightCap, coreColor, NOTE_MATERIAL.capOpacity);
+    fill(node.detail, shape.backRim, coreColor, 0.65);
+    fill(node.detail, shape.frontRim, coreColor, 1);
+    // Broad bands carry the material: no per-lane marks or centre crosshair.
+    fill(node.glow, shape.face, coreColor, NOTE_MATERIAL.glowOpacity * materialPulse);
     node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
     line(node.interaction, crossSection).stroke({ color: 0xffffff, alpha: 0.001, width: 18 });
     bindNoteInteraction(node, note, note.type.toUpperCase());
@@ -232,37 +209,55 @@ export function renderPerspectiveObjects(
     visibleNoteHeads += 1;
     const center = rationalToNumber(note.center);
     const half = rationalToNumber(note.width) / 2;
-    const left = skyPoint(layout, center - half, depth);
-    const right = skyPoint(layout, center + half, depth);
     const color = note.direction === "left" ? THEME.flickLeft : THEME.flickRight;
-    const shape = createFlickVisualShape(left, right, note.direction, noteVisualScale(layout, depth, "sky"));
+    const shape = createPerspectiveFlickShape(layout, center - half, center + half, depth, note.direction);
     registerSelectionShape(note.id, shape.base);
     registerSelectionShape(note.id, shape.terminal);
     const node = acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
-    const echoOffset = (note.direction === "left" ? 1 : -1) * (5 + materialPulse * 3);
-    const echo = shape.base.map((point) => ({ x: point.x + echoOffset, y: point.y + 2 }));
-    node.glow.poly(flatten(echo)).fill({ color, alpha: 0.07 * materialPulse });
-    node.glow.poly(flatten(shape.base)).fill({ color, alpha: 0.16 * materialPulse });
-    node.glow.stroke({ color, alpha: 0.22 * materialPulse, width: 11 });
-    node.body.poly(flatten(shape.base))
-      .fill({ color, alpha: 0.54 })
-      .stroke({ color: 0xf8ffff, alpha: 0.9, width: 1.35 });
-    node.body.poly(flatten(shape.core))
-      .fill({ color: THEME.background, alpha: 0.44 })
-      .stroke({ color, alpha: 0.76, width: 2.8 });
-    node.detail.poly(flatten(shape.core)).fill({ color: 0xf4ffff, alpha: 0.96 });
-    line(node.detail, shape.base.slice(0, 3))
-      .stroke({ color: 0xf8ffff, alpha: 0.68, width: 1 });
-    line(node.detail, shape.base.slice(3).reverse())
-      .stroke({ color, alpha: 0.72, width: 1 });
-    line(node.detail, [shape.base[1], shape.base[4]])
-      .stroke({ color: 0xf8ffff, alpha: 0.34, width: 0.9 });
-    node.detail.poly(flatten(shape.terminal)).fill({ color, alpha: 0.96 })
-      .stroke({ color: 0xf8ffff, alpha: 0.98, width: 1.8 });
-    line(node.detail, [shape.terminal[1], shape.terminal[5]])
-      .stroke({ color: THEME.background, alpha: 0.46, width: 2.4 });
+    const scale = noteVisualScale(layout, depth, "sky");
+    node.body.poly(flatten(shape.base)).fill({ color, alpha: NOTE_MATERIAL.flickBodyOpacity });
+    const baselineY = (x: number) => {
+      const t = (x - shape.tail.x) / (shape.terminalCenter.x - shape.tail.x || 1);
+      return shape.tail.y + (shape.terminalCenter.y - shape.tail.y) * t;
+    };
+    // Layered bands follow the same curved profile instead of adding crossbars.
+    for (const [ratio, alpha] of [[0.72, 0.1], [0.38, 0.14]] as const) {
+      const band = shape.base.map(point => ({
+        x: point.x, y: baselineY(point.x) + (point.y - baselineY(point.x)) * ratio,
+      }));
+      node.detail.poly(flatten(band)).fill({ color: 0xffffee, alpha });
+    }
+    // A subtle edge follows the curved side only; no arrow outline or echo.
+    line(node.detail, shape.base.slice(0, 9))
+      .stroke({ color, alpha: 0.95, width: 1.7 * scale });
+    node.body.poly(flatten(shape.core)).fill({ color, alpha: 1 });
+    node.detail.poly(flatten(shape.terminal)).fill({ color, alpha: 1 });
+    // Inset strip gives the terminal a luminous face without changing its silhouette.
+    const face = shape.terminal.map((point) => ({
+      x: point.x * 0.55 + (shape.terminal[0].x + shape.terminal[2].x) * 0.225,
+      y: point.y,
+    }));
+    node.detail.poly(flatten(face)).fill({ color: 0xffffe8, alpha: 0.3 });
+    // Broad, fixed-size caps reveal shallow bevels and a soft vertical sheen.
+    // Each strip stays inside the cap face; no texture or filter is allocated.
+    const lerpPoint = (a: PerspectivePoint, b: PerspectivePoint, t: number): PerspectivePoint => ({
+      x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+    });
+    for (let band = 0; band < 5; band += 1) {
+      const from = band / 5;
+      const to = (band + 1) / 5;
+      const strip = [
+        lerpPoint(face[0], face[5], from), lerpPoint(face[1], face[4], from),
+        lerpPoint(face[1], face[4], to), lerpPoint(face[0], face[5], to),
+      ];
+      node.detail.poly(flatten(strip)).fill({
+        color: band < 2 ? 0x344239 : 0xffffef,
+        alpha: NOTE_MATERIAL.flickCapSheen[band],
+      });
+    }
     line(node.detail, [shape.tail, shape.terminalCenter])
-      .stroke({ color: 0xf8ffff, alpha: 0.74, width: 0.85 });
+      .stroke({ color: 0xffffef, alpha: 0.85, width: 1.15 * scale });
+    node.glow.poly(flatten(shape.terminal)).fill({ color, alpha: NOTE_MATERIAL.glowOpacity * materialPulse });
     node.interaction.poly(flatten(shape.base)).fill({ color: 0xffffff, alpha: 0.001 });
     node.interaction.poly(flatten(shape.terminal)).fill({ color: 0xffffff, alpha: 0.001 });
     line(node.interaction, [shape.tail, shape.terminalCenter])
@@ -312,50 +307,49 @@ export function renderPerspectiveObjects(
         const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, startDepth, endDepth);
         registerSelectionShape(note.id, polygon);
         const node = acquire(`${note.id}:body`, note.id, "hold-body", layers.bodies, "HOLD");
-        node.glow.poly(flatten(polygon)).fill({ color: THEME.hold, alpha: 0.08 * materialPulse });
-        node.glow.stroke({ color: THEME.hold, alpha: 0.15 * materialPulse, width: 8 });
-        node.body.poly(flatten(polygon))
-          .fill({ color: THEME.hold, alpha: 0.23 })
-          .stroke({ color: THEME.holdCore, alpha: 0.76, width: 1.25 });
-        const bodyInset = Math.min(0.12, note.laneSpan * 0.12);
-        const insetPolygon = groundRibbon(
-          layout,
-          note.laneStart + bodyInset,
-          Math.max(0.02, note.laneSpan - bodyInset * 2),
-          startDepth,
-          endDepth,
-        );
-        node.body.poly(flatten(insetPolygon))
-          .fill({ color: THEME.background, alpha: 0.3 })
-          .stroke({ color: THEME.hold, alpha: 0.28, width: 0.8 });
-        const startSpan = groundSpanPoints(layout, note.laneStart, note.laneSpan, startDepth);
-        const endSpan = groundSpanPoints(layout, note.laneStart, note.laneSpan, endDepth);
-        const leftEdge = [startSpan[0], endSpan[0]];
-        const rightEdge = [startSpan.at(-1)!, endSpan.at(-1)!];
+        const p = GROUND_NOTE_PROFILE;
+        const band = (start: number, width: number) =>
+          groundMaterialBand(layout, start, width, startDepth, endDepth);
+        const paint = (points: PerspectivePoint[], color: number, alpha: number) => {
+          if (points.length >= 3) node.body.poly(flatten(points)).fill({ color, alpha });
+        };
+        paint(polygon, NOTE_MATERIAL.shell, 0.66);
+        paint(band(note.laneStart + p.lip, note.laneSpan - p.lip * 2), THEME.hold, NOTE_MATERIAL.bodyOpacity);
+        paint(band(note.laneStart + p.cap, note.laneSpan - p.cap * 2), NOTE_MATERIAL.inset, 0.55);
+        // Longitudinal rails have material width, not fixed-pixel outlines.
+        paint(band(note.laneStart + p.lip, 0.025), THEME.holdCore, NOTE_MATERIAL.edgeOpacity);
+        paint(band(note.laneStart + note.laneSpan - p.lip - 0.025, 0.025), THEME.holdCore, NOTE_MATERIAL.edgeOpacity);
         const centerCoordinate = note.laneStart + note.laneSpan / 2;
+        paint(band(centerCoordinate - 0.035, 0.07), THEME.holdCore, 0.27);
+        paint(band(centerCoordinate - 0.012, 0.024), THEME.holdCore, 0.94);
         const centerLine = [
           groundLaneCoordinatePoint(layout, centerCoordinate, startDepth),
           groundLaneCoordinatePoint(layout, centerCoordinate, endDepth),
         ];
-        line(node.detail, leftEdge).stroke({ color: THEME.background, alpha: 0.68, width: 4.4 });
-        line(node.detail, rightEdge).stroke({ color: THEME.background, alpha: 0.68, width: 4.4 });
-        line(node.detail, leftEdge).stroke({ color: THEME.holdCore, alpha: 0.94, width: 1.6 });
-        line(node.detail, rightEdge).stroke({ color: THEME.holdCore, alpha: 0.94, width: 1.6 });
-        line(node.detail, centerLine).stroke({ color: THEME.background, alpha: 0.72, width: 5 });
-        for (const offset of [-0.035, 0.035]) {
-          line(node.detail, [
-            groundLaneCoordinatePoint(layout, centerCoordinate + offset, startDepth),
-            groundLaneCoordinatePoint(layout, centerCoordinate + offset, endDepth),
-          ]).stroke({ color: THEME.holdCore, alpha: 0.9, width: 1.25 });
+        const spanAtStart = groundSpanPoints(layout, note.laneStart, note.laneSpan, startDepth);
+        const bodyWidth = Math.abs(spanAtStart.at(-1)!.x - spanAtStart[0].x);
+        if (bodyWidth >= NOTE_MATERIAL.textureMinWidth) {
+          const origin = depthFor(note.timeUs);
+          const spacing = NOTE_MATERIAL.holdRibSpacing;
+          const first = Math.max(1, Math.ceil((startDepth - origin) / spacing));
+          // Phase follows the original note head, so seeking/clipping never
+          // redistributes the pattern across the remaining visible duration.
+          for (let index = first; index < first + NOTE_MATERIAL.holdRibLimit; index++) {
+            const rib = origin + index * spacing;
+            if (rib >= endDepth) break;
+            paint(groundMaterialBand(
+              layout, note.laneStart + p.cap, note.laneSpan - p.cap * 2,
+              rib, Math.min(endDepth, rib + NOTE_MATERIAL.holdRibDepth),
+            ), THEME.holdCore, NOTE_MATERIAL.textureOpacity);
+          }
         }
-        for (let rib = 1; rib <= 11; rib += 1) {
-          const ribDepth = startDepth + (endDepth - startDepth) * rib / 12;
-          line(node.detail, groundSpanPoints(layout, note.laneStart, note.laneSpan, ribDepth))
-            .stroke({
-              color: THEME.holdCore,
-              alpha: rib % 3 === 0 ? 0.24 : 0.105,
-              width: rib % 3 === 0 ? 1 : 0.65,
-            });
+        // Only the real tail receives a cap. Clipping must not create a new head.
+        const actualTailDepth = depthFor(note.timeUs + note.durationUs);
+        if (inView(actualTailDepth)) {
+          paint(groundMaterialBand(
+            layout, note.laneStart + p.lip, note.laneSpan - p.lip * 2,
+            actualTailDepth - 0.0015, actualTailDepth,
+          ), THEME.holdCore, 0.7);
         }
         node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
         line(node.interaction, centerLine).stroke({ color: 0xffffff, alpha: 0.001, width: 20 });

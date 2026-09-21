@@ -60,7 +60,7 @@ const DEFAULT_CANVAS_PALETTE: CanvasPalette = {
   tapCore: 0xc3fef9,
   hold: 0x8ac4c4,
   holdCore: 0xc3fef9,
-  flickLeft: 0xa280f4,
+  flickLeft: 0xffd257,
   flickRight: 0x73efb4,
   skyArea: 0x7c6bc2,
   skyAreaEdge: 0xc8b7f5,

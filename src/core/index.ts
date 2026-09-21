@@ -17,3 +17,4 @@ export * from "./noteEditing";
 export * from "./hitSounds";
 export * from "./editorControls";
 export * from "./laneVisibility";
+export * from "./noteAppearance";

@@ -1125,14 +1125,14 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   const flickCenter = rationalInputNumber(await flickCenterInput.inputValue());
   const flickTimeUs = Number(await noteTime.inputValue()) * 1_000;
   const flickDepth = flickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));
-  const rightHandle = skyPoint(layout, flickCenter + 0.09, flickDepth);
+  const oldWidth = rationalInputNumber(
+    await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue(),
+  );
+  const rightHandle = skyPoint(layout, flickCenter + oldWidth / 2, flickDepth);
   const widerEdge = skyPoint(layout, Math.min(0.9, flickCenter + 0.22), flickDepth);
   await viewport.hover({ position: rightHandle });
   await expect.poll(async () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor))
     .toBe("ew-resize");
-  const oldWidth = rationalInputNumber(
-    await page.getByText("宽度", { exact: true }).locator("..").locator("input").inputValue(),
-  );
   await page.mouse.down();
   await page.mouse.move((box?.x ?? 0) + widerEdge.x, (box?.y ?? 0) + widerEdge.y, { steps: 5 });
   await page.mouse.up();

@@ -354,11 +354,33 @@ function drawDetailedMarkers(
     context.strokeStyle = selected.has(object.id) ? TIMELINE_COLORS.selected : timelineObjectColor(object.kind);
     context.lineWidth = selected.has(object.id) ? 1.5 : focusedEvent ? 1.8 : 1;
     context.globalAlpha = skyObject ? 0.3 : focusedEvent ? 1 : 0.82;
-    if (object.kind === "hold") {
-      context.globalAlpha = selected.has(object.id) ? 0.58 : 0.44;
-      context.fillRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
-      context.globalAlpha = selected.has(object.id) ? 1 : 0.72;
-      context.strokeRect(startX, vertical.top, Math.max(2, endX - startX), objectHeight);
+    if (object.kind === "hold" || object.kind === "tap") {
+      const core = "#c3fef9";
+      const cap = Math.min(1.4, objectHeight * 0.15);
+      if (object.kind === "hold") {
+        const length = Math.max(2, endX - startX);
+        context.globalAlpha = 0.4;
+        context.fillRect(startX, vertical.top, length, objectHeight);
+        context.fillStyle = core;
+        context.globalAlpha = 0.8;
+        context.fillRect(startX, vertical.top, length, 0.6);
+        context.fillRect(startX, vertical.bottom - 0.6, length, 0.6);
+        context.globalAlpha = 0.65;
+        context.fillRect(startX, (vertical.top + vertical.bottom) / 2 - 0.4, length, 0.8);
+      }
+      context.globalAlpha = 1;
+      context.fillStyle = "#285563";
+      context.fillRect(startX - 1.5, vertical.top, 3, objectHeight);
+      context.fillStyle = core;
+      context.fillRect(startX - 1.5, vertical.top, 3, cap);
+      context.fillRect(startX - 1.5, vertical.bottom - cap, 3, cap);
+      context.globalAlpha = 0.8;
+      context.fillRect(startX - 1.5, vertical.top, 0.8, objectHeight);
+      if (selected.has(object.id)) {
+        context.globalAlpha = 1;
+        context.strokeStyle = TIMELINE_COLORS.selected;
+        context.strokeRect(startX - 1.5, vertical.top, Math.max(3, endX - startX), objectHeight);
+      }
     } else if (object.kind === "sky-area") {
       drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, startX, endX, vertical, objectHeight, timing);
     } else if (object.kind === "flick") {

@@ -1,5 +1,7 @@
 # 测试基线
 
+Tap/Hold/Flick 的独立轮廓、参考尺寸与合成视觉用例见 [音符外观重建](note-appearance.md)。`e2e/note-materials.spec.ts` 单独覆盖宽窄音符、Canvas/WebGL、DPR 2 裁剪与沉浸布局，以及短 Flick 显示尾部超出逻辑宽度后的选择/拖宽/撤销重做。
+
 验证分为三层：
 
 - Vitest 覆盖 v2 schema、native 文本解析/导出、chart/bpm/track/lane/tap/hold/flick/skyarea 命令、BPM 至少两位小数且 micro-BPM 无损往返、Rational 分数/小数精确解析、BigInt 精确比较与 128 分母紧凑显示、SKY 闭区间边界重建、Flick/SkyArea 中心固定的对称宽度调整（16/32/64/128 分母、快照重建、最小宽度和边界）、SkyArea 相邻合并的低/高 BPM 微秒连接容差（≤2 ms/≤1 ms）、水平接触判定及 Store 合并/撤销/拒绝路径、渲染桥接与校验提示、重复尾段预览不累计毫秒四舍五入、旧漂移数据拖宽规范化、四类 SkyArea 端点手柄共用路径、非有限小数宽度的整组选区移动与边缘放置、整数毫秒/安全整数/尾部加法边界、未知行保留、Windows 直接子文件与大小写冲突、便携 chart 集合完全匹配、16/64 MiB 浏览器限制、FIFO 写入及失败恢复、autosave 存储异常、独立音频 load/play generation、规范化 seek、播放中定位到解码尾部的同步结束、连续 seek/倍率/循环更新的 latest-request-wins 重启、播放/手势历史保护，以及原有波形、瞬态、Tap Tempo、时间轴、Perspective、循环时钟、按键音/节拍器和 1k/10k/30k 压力覆盖。视觉新增覆盖报告相机投影与随深度变化的侧轨坡度、完整 CSS→Pixi palette、场景主题隔离、确定性纹样/uniform、可见时间边界、池上限与销毁、Canvas fallback、辉光分辨率和当前时间草稿同步。

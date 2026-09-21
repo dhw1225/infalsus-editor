@@ -1,4 +1,5 @@
 import {
+  createFlickVisualShape,
   timelineXAtTime,
   type FlickDirection,
   type TimelineObject,
@@ -149,30 +150,15 @@ export function timelineFlickMarkerShape(
   direction: FlickDirection,
 ): TimelineFlickMarkerShape {
   const size = Math.max(1, radius);
-  const sign = direction === "left" ? -1 : 1;
-  const tail = { x, y: y - sign * size };
-  const terminalCenter = { x, y: y + sign * size };
-  const shoulderY = y + sign * size * 0.58;
-  const body: TimelineMarkerPoint[] = [
-    { x: x - size * 0.1, y: tail.y },
-    { x: x - size * 0.5, y: shoulderY },
-    { x: x - size * 0.58, y: terminalCenter.y },
-    { x: x + size * 0.58, y: terminalCenter.y },
-    { x: x + size * 0.5, y: shoulderY },
-    { x: x + size * 0.1, y: tail.y },
-  ];
+  const shape = createFlickVisualShape({ x: -size, y: 0 }, { x: size, y: 0 }, direction, size / 120);
+  // Timeline time runs horizontally, so the SKY horizontal axis becomes Y.
+  const rotate = (point: TimelineMarkerPoint): TimelineMarkerPoint => ({ x: x + Math.abs(point.y), y: y + point.x });
   return {
-    body,
-    core: [
-      { x, y: y - sign * size * 0.72 },
-      { x, y: y + sign * size * 0.72 },
-    ],
-    terminal: [
-      { x: x - size * 0.68, y: terminalCenter.y },
-      { x: x + size * 0.68, y: terminalCenter.y },
-    ],
-    tail,
-    terminalCenter,
+    body: shape.base.map(rotate),
+    core: [rotate(shape.tail), rotate(shape.terminalCenter)],
+    terminal: [rotate(shape.terminal[1]), rotate(shape.terminal[4])],
+    tail: rotate(shape.tail),
+    terminalCenter: rotate(shape.terminalCenter),
   };
 }
 
