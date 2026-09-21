@@ -1450,7 +1450,7 @@ describe("command history", () => {
     expect(useEditorStore.getState().bundle?.charts.minimal?.notes).toHaveLength(2);
   });
 
-  it("allows placement when overlapping ground notes have a feasible lane assignment", () => {
+  it("allows placement when overlapping ground ranges are not identical", () => {
     useEditorStore.getState().execute("prepare assignable overlap", (draft) => {
       draft.charts.minimal!.notes.push(
         { id: "assign-hold23", type: "hold", timeUs: 0, durationUs: 500_000, laneStart: 2, laneSpan: 2 },
@@ -1459,6 +1459,17 @@ describe("command history", () => {
     });
     useEditorStore.getState().setTool("tap");
     expect(useEditorStore.getState().addAt(250_000, 3)).toBeDefined();
+  });
+
+  it("allows six simultaneous ground notes on distinct lanes", () => {
+    const state = useEditorStore.getState();
+    state.setTool("tap");
+    const ids = Array.from({ length: 6 }, (_, lane) => state.addAt(100_000, lane));
+
+    expect(ids).not.toContain(undefined);
+    const chart = useEditorStore.getState().bundle!.charts.minimal!;
+    expect(chart.notes.filter((note) => note.type === "tap")).toHaveLength(6);
+    expect(validateChart(chart).filter((issue) => issue.code === "ground.overlap")).toEqual([]);
   });
 
   it("previews, commits, cancels, and undoes ground width edits", () => {

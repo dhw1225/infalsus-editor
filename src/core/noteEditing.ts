@@ -89,22 +89,6 @@ export function groundNotesOverlap(left: GroundNote, right: GroundNote): boolean
   return lanesOverlap && groundNotesTimeOverlap(left, right);
 }
 
-function groundLaneMask(note: GroundNote): number {
-  let mask = 0;
-  const start = Math.round(note.laneStart);
-  const end = Math.round(note.laneStart + note.laneSpan);
-  for (let lane = start; lane < end; lane += 1) {
-    if (lane >= 0 && lane < 6) mask |= 1 << lane;
-  }
-  return mask;
-}
-
-function bitCount(value: number): number {
-  let count = 0;
-  for (let remaining = value; remaining !== 0; remaining &= remaining - 1) count += 1;
-  return count;
-}
-
 function witnessKey(witness: GroundConflictWitness): string {
   return [...new Set(witness)].sort().join("\u0000");
 }
@@ -149,61 +133,11 @@ function sameRangeConflictWitnesses(ground: readonly GroundNote[]): GroundConfli
   return [...witnesses.values()];
 }
 
-function bitSubsetConflictWitnesses(notes: readonly GroundNote[]): GroundConflictWitness[] {
-  const witnesses = new Map<string, GroundConflictWitness>();
-  for (let laneSubset = 0; laneSubset < 1 << 6; laneSubset += 1) {
-    const capacity = bitCount(laneSubset);
-    const constrained = notes.filter((note) => {
-      const mask = groundLaneMask(note);
-      return (mask & ~laneSubset) === 0;
-    });
-    if (constrained.length > capacity) {
-      appendWitness(witnesses, constrained.slice(0, capacity + 1).map((note) => note.id));
-    }
-  }
-  return [...witnesses.values()];
-}
-
-function laneAssignmentConflictWitnesses(ground: readonly GroundNote[]): GroundConflictWitness[] {
-  const starts = new Map<number, GroundNote[]>();
-  const ends = new Map<number, GroundNote[]>();
-  for (const note of ground) {
-    if (note.type === "hold" && note.durationUs <= 0) continue;
-    const started = starts.get(note.timeUs) ?? [];
-    started.push(note);
-    starts.set(note.timeUs, started);
-    if (note.type === "hold") {
-      const end = note.timeUs + note.durationUs;
-      const ending = ends.get(end) ?? [];
-      ending.push(note);
-      ends.set(end, ending);
-    }
-  }
-  const times = [...new Set([...starts.keys(), ...ends.keys()])].sort((left, right) => left - right);
-  const active = new Map<string, GroundNote>();
-  const witnesses = new Map<string, GroundConflictWitness>();
-  for (const timeUs of times) {
-    for (const note of ends.get(timeUs) ?? []) active.delete(note.id);
-    const group = starts.get(timeUs) ?? [];
-    const current = [...active.values(), ...group];
-    for (const witness of bitSubsetConflictWitnesses(current)) {
-      appendWitness(witnesses, witness);
-    }
-    for (const note of group) {
-      if (note.type === "hold") active.set(note.id, note);
-    }
-  }
-  return [...witnesses.values()];
-}
-
 export function groundConflictWitnesses(notes: readonly NoteV1[]): GroundConflictWitness[] {
   const ground = notes.filter(
     (note): note is GroundNote => note.type === "tap" || note.type === "hold",
   );
-  return [
-    ...sameRangeConflictWitnesses(ground),
-    ...laneAssignmentConflictWitnesses(ground),
-  ];
+  return sameRangeConflictWitnesses(ground);
 }
 
 export function hasGroundConflict(notes: readonly NoteV1[]): boolean {

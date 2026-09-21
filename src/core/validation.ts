@@ -119,7 +119,7 @@ export function validateChart(chart: ChartV1): ValidationIssue[] {
     issues.push({
       severity: "warning",
       code: "ground.overlap",
-      message: "该地面按键无法与同时按下的其他按键安排到互不冲突的轨道，或与相同轨道范围的按键重叠。",
+      message: "该地面按键与另一个地面按键的轨道范围和占用时间重叠。",
       objectId: note.id,
     });
   }

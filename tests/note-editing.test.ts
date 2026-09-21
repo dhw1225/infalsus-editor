@@ -291,7 +291,7 @@ describe("note editing geometry", () => {
     expect(groundNotesOverlap(hold, { id: "other", type: "tap", timeUs: 150, laneStart: 4, laneSpan: 1 })).toBe(false);
   });
 
-  it("accepts ground overlaps when a lane assignment exists", () => {
+  it("allows different ground ranges to overlap without a capacity warning", () => {
     const hold23 = { id: "hold23", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 2, laneSpan: 2 };
     const hold34 = { id: "hold34", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 3, laneSpan: 2 };
     const tap3 = { id: "tap3", type: "tap" as const, timeUs: 150, laneStart: 3, laneSpan: 1 };
@@ -299,7 +299,7 @@ describe("note editing geometry", () => {
     expect(groundConflictWitnesses([hold23, hold34, tap3])).toEqual([]);
   });
 
-  it("rejects impossible or unreadable ground overlaps", () => {
+  it("rejects exact-range ground overlaps", () => {
     const hold2 = { id: "hold2", type: "hold" as const, timeUs: 100, durationUs: 200, laneStart: 2, laneSpan: 1 };
     const tap2 = { id: "tap2", type: "tap" as const, timeUs: 150, laneStart: 2, laneSpan: 1 };
     expect(groundConflictWitnesses([hold2, tap2])).not.toEqual([]);
@@ -315,15 +315,16 @@ describe("note editing geometry", () => {
     expect(groundConflictWitnesses([hold23, tap3])).toEqual([]);
   });
 
-  it("detects a global Hall violation rather than only pairwise overlaps", () => {
-    const notes = [
-      { id: "lane1", type: "tap" as const, timeUs: 100, laneStart: 1, laneSpan: 1 },
-      { id: "lane2", type: "tap" as const, timeUs: 100, laneStart: 2, laneSpan: 1 },
-      { id: "lane3", type: "tap" as const, timeUs: 100, laneStart: 3, laneSpan: 1 },
-      { id: "lane4", type: "tap" as const, timeUs: 100, laneStart: 4, laneSpan: 1 },
-      { id: "wide12", type: "tap" as const, timeUs: 100, laneStart: 1, laneSpan: 2 },
-    ];
-    expect(groundConflictWitnesses(notes)).not.toEqual([]);
+  it("allows six simultaneous notes without a multi-press capacity warning", () => {
+    const notes = Array.from({ length: 6 }, (_, lane) => ({
+      id: `lane${lane}`,
+      type: "hold" as const,
+      timeUs: 100,
+      durationUs: 200,
+      laneStart: lane,
+      laneSpan: 1,
+    }));
+    expect(groundConflictWitnesses(notes)).toEqual([]);
   });
 
   it("rounds and clamps ground width boundaries while preserving the other edge", () => {
