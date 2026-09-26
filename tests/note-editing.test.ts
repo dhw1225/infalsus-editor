@@ -5,8 +5,10 @@ import {
   clampedSkyPointTranslation,
   clampedSkyTranslation,
   clampedGroundTranslation,
+  createEmptyChart,
   groundConflictWitnesses,
   groundNotesOverlap,
+  isLegalGroundLaneRange,
   legalGroundLaneStart,
   mirroredNote,
   normalizeSkyHorizontalDenominator,
@@ -25,6 +27,7 @@ import {
   subtractRational,
   translatedSkyCenter,
   translatedSkyPoint,
+  validateChart,
 } from "../src/core";
 
 function expectExactEdge(
@@ -209,6 +212,33 @@ describe("note editing geometry", () => {
     expect(legalGroundLaneStart(0, 2)).toBe(1);
     expect(legalGroundLaneStart(5, 2)).toBe(3);
     expect(legalGroundLaneStart(4, 4)).toBe(1);
+  });
+
+  it("accepts one side lane or one to four contiguous middle lanes", () => {
+    expect(isLegalGroundLaneRange(0, 1)).toBe(true);
+    expect(isLegalGroundLaneRange(5, 1)).toBe(true);
+    expect(isLegalGroundLaneRange(3, 2)).toBe(true);
+    expect(isLegalGroundLaneRange(1, 4)).toBe(true);
+    expect(isLegalGroundLaneRange(0, 2)).toBe(false);
+    expect(isLegalGroundLaneRange(5, 2)).toBe(false);
+    expect(isLegalGroundLaneRange(4, 2)).toBe(false);
+    expect(isLegalGroundLaneRange(2, 4)).toBe(false);
+    expect(isLegalGroundLaneRange(-1, 1)).toBe(false);
+    expect(isLegalGroundLaneRange(6, 1)).toBe(false);
+    expect(isLegalGroundLaneRange(1, 0)).toBe(false);
+    expect(isLegalGroundLaneRange(1.5, 1)).toBe(false);
+  });
+
+  it("uses the same ground lane rule as chart validation", () => {
+    const chart = createEmptyChart("forbidden");
+    for (let laneStart = -1; laneStart <= 6; laneStart += 1) {
+      for (let laneSpan = 0; laneSpan <= 6; laneSpan += 1) {
+        chart.notes = [{ id: "range", type: "tap", timeUs: 0, laneStart, laneSpan }];
+        const laneErrors = validateChart(chart).filter((issue) => issue.code.startsWith("lane."));
+        expect(isLegalGroundLaneRange(laneStart, laneSpan), `${laneStart}+${laneSpan}`)
+          .toBe(laneErrors.length === 0);
+      }
+    }
   });
 
   it("clamps a shared SKY translation by the outermost edge", () => {

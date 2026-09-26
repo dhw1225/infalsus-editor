@@ -57,6 +57,18 @@ export function legalGroundLaneStart(laneStart: number, laneSpan: number): numbe
   return clamp(Math.round(laneStart), 1, Math.max(1, 5 - span));
 }
 
+/**
+ * A ground range is either one side lane (0 or 5) or one to four contiguous
+ * middle lanes. Inspector and batch edits reject anything else; validation
+ * reports the same ranges as lane errors.
+ */
+export function isLegalGroundLaneRange(laneStart: number, laneSpan: number): boolean {
+  if (!Number.isInteger(laneStart) || !Number.isInteger(laneSpan) || laneSpan < 1) return false;
+  return laneSpan === 1
+    ? laneStart >= 0 && laneStart <= 5
+    : laneStart >= 1 && laneStart + laneSpan <= 5;
+}
+
 export type GroundNote = Extract<NoteV1, { type: "tap" | "hold" }>;
 
 export type GroundResizeEdge = "left" | "right";

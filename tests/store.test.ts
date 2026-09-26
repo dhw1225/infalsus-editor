@@ -1557,6 +1557,57 @@ describe("command history", () => {
     expect(overlapIds).toEqual(["legacy-hold", "legacy-tap"]);
   });
 
+  it("applies the batch ground lane rule to single-note Inspector edits", () => {
+    useEditorStore.getState().execute("prepare single ground lane edits", (draft) => {
+      draft.charts.minimal!.notes.push(
+        { id: "single-side", type: "tap", timeUs: 100_000, laneStart: 0, laneSpan: 1 },
+        { id: "single-wide", type: "hold", timeUs: 200_000, durationUs: 100_000, laneStart: 2, laneSpan: 2 },
+        { id: "single-imported", type: "tap", timeUs: 300_000, laneStart: 0, laneSpan: 2 },
+      );
+    });
+    const noteById = (id: string) => useEditorStore.getState().bundle!.charts.minimal!.notes
+      .find((note) => note.id === id);
+    const setLanes = (id: string, laneStart: number, laneSpan: number) => {
+      useEditorStore.getState().updateNote(id, (target) => {
+        if (target.type !== "tap" && target.type !== "hold") return;
+        target.laneStart = laneStart;
+        target.laneSpan = laneSpan;
+      });
+    };
+    const historyBefore = useEditorStore.getState().past.length;
+
+    for (const [id, laneStart, laneSpan] of [
+      ["single-side", 0, 2],
+      ["single-wide", 4, 2],
+      ["single-wide", 2, 4],
+    ] as const) {
+      useEditorStore.getState().setStatusMessage("");
+      setLanes(id, laneStart, laneSpan);
+      expect(useEditorStore.getState().statusMessage).toBe("轨道或跨度超出地面按键范围，未修改");
+    }
+    expect(noteById("single-side")).toMatchObject({ laneStart: 0, laneSpan: 1 });
+    expect(noteById("single-wide")).toMatchObject({ laneStart: 2, laneSpan: 2 });
+    expect(useEditorStore.getState().past).toHaveLength(historyBefore);
+
+    setLanes("single-wide", 3, 2);
+    expect(noteById("single-wide")).toMatchObject({ laneStart: 3, laneSpan: 2 });
+    expect(useEditorStore.getState().past).toHaveLength(historyBefore + 1);
+
+    useEditorStore.getState().updateNote("single-imported", (target) => {
+      if (target.type === "tap") target.timeUs = 350_000;
+    });
+    expect(noteById("single-imported")).toMatchObject({ timeUs: 350_000, laneStart: 0, laneSpan: 2 });
+    setLanes("single-imported", 0, 3);
+    expect(noteById("single-imported")).toMatchObject({ laneStart: 0, laneSpan: 2 });
+    setLanes("single-imported", 0, 1);
+    expect(noteById("single-imported")).toMatchObject({ laneStart: 0, laneSpan: 1 });
+
+    useEditorStore.getState().setSelection(["single-side", "single-wide"]);
+    useEditorStore.getState().setStatusMessage("");
+    expect(useEditorStore.getState().applySelectionInspectorUpdate({ kind: "ground-shape", laneSpan: 2 })).toBe(false);
+    expect(useEditorStore.getState().statusMessage).toBe("轨道或跨度超出地面按键范围，未修改");
+  });
+
   it("mirrors only all-note selections and rejects a mirrored ground collision", () => {
     const leftId = useEditorStore.getState().addAt(100_000, 1)!;
     useEditorStore.getState().setTool("tap");

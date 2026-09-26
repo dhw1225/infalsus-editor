@@ -1380,6 +1380,22 @@ test("commits single Inspector drafts once and cancels with Escape", async ({ pa
   await expect(page.getByRole("alertdialog", { name: "无法修改数值" })).toBeVisible();
   await page.getByRole("button", { name: "知道了" }).click();
   await expect(lane).toHaveValue(originalLane);
+
+  // Single-note lane edits share the batch/drag rule: middle-lane spans stay on lanes 1-4.
+  expect(originalLane).toBe("2");
+  const span = page.getByText("跨度", { exact: true }).locator("..").locator("input");
+  await span.fill("3");
+  await span.press("Enter");
+  await expect(span).toHaveValue("3");
+  await lane.fill("3");
+  await lane.press("Enter");
+  await expect(lane).toHaveValue("2");
+  await expect(page.locator(".status-message")).toHaveText("轨道或跨度超出地面按键范围，未修改");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await lane.fill("0");
+  await lane.press("Enter");
+  await expect(lane).toHaveValue("2");
+  await expect(span).toHaveValue("3");
 });
 
 test("edits Flick and SkyArea coordinates as compact fractions", async ({ page }) => {

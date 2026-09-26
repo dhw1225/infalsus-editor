@@ -5,6 +5,7 @@ import {
   createId,
   createSkyAreaNote,
   groundConflictWitnesses,
+  isLegalGroundLaneRange,
   isSkyAreaNote,
   laneVisibleAt,
   mirroredNote,
@@ -219,11 +220,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         const candidate = structuredClone(note);
         if (laneStart !== undefined) candidate.laneStart = laneStart;
         if (laneSpan !== undefined) candidate.laneSpan = laneSpan;
-        const span = candidate.laneSpan;
-        const minimumLane = span === 1 ? 0 : 1;
-        const maximumLane = span === 1 ? 5 : 5 - span;
-        if (!Number.isInteger(span) || span < 1 || span > 4
-          || candidate.laneStart < minimumLane || candidate.laneStart > maximumLane) return undefined;
+        if (!isLegalGroundLaneRange(candidate.laneStart, candidate.laneSpan)) return undefined;
         return candidate;
       });
       if (nextNotes.some((note) => note === undefined)) {
@@ -394,8 +391,16 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const chart = state.bundle.charts[state.activeDifficulty];
     const index = chart?.notes.findIndex((item) => item.id === id) ?? -1;
     if (!chart || index < 0) return;
-    const candidate = structuredClone(chart.notes[index]);
+    const source = chart.notes[index];
+    const candidate = structuredClone(source);
     updater(candidate as Draft<NoteV1>);
+    // Only lane changes are checked, so an imported illegal range can still be retimed.
+    if (isGroundNote(source) && isGroundNote(candidate)
+      && (candidate.laneStart !== source.laneStart || candidate.laneSpan !== source.laneSpan)
+      && !isLegalGroundLaneRange(candidate.laneStart, candidate.laneSpan)) {
+      set({ statusMessage: "轨道或跨度超出地面按键范围，未修改" });
+      return;
+    }
     const nextNotes = chart.notes.map((note, noteIndex) => noteIndex === index ? candidate : note);
     if (introducesGroundConflict(chart.notes, nextNotes, new Set([id]))) {
       set({ statusMessage: "修改会导致地面按键轨道范围重叠，已拒绝" });
