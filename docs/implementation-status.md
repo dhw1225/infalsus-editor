@@ -1,4 +1,4 @@
-# Implementation status — 2026-09-06
+# Implementation status — 2026-09-26
 
 ## Delivered
 
@@ -15,7 +15,7 @@
 - same-name creator-resource replacement without empty history entries, with playback paused before manifest changes and desktop overwrite archives continuing through the normal atomic save path;
 - Tap, Hold, Flick, segmented SkyArea, BPM, Track, validated custom playback rate, per-kind hit-sound gain, audio transport, validation, undo/redo and autosave recovery;
 - editor-only visual-lane OFF/ON preview with aligned control-event anchors and horizontal lane-event movement;
-- marquee and Ctrl multi-selection for notes/events, batch time/horizontal transforms, session copy/cut/paste, track-centre mirror, and ground-note overlap protection.
+- marquee and Ctrl multi-selection for notes/events, batch time/horizontal transforms, session copy/cut/paste, track-centre mirror, and ground-note overlap protection that rejects only identical `laneStart`/`laneSpan` ranges with overlapping occupancy, so different ranges, including six simultaneous keys, remain assignable;
 - stable selection IDs across timeline viewport changes, gesture-pinned batch movement membership, and inclusive full-chart time-range selection with canvas or inspector endpoints;
 - draft-based Inspector submission with Enter/blur commit, Escape cancel, no-op history suppression, and atomic multi-selection time/horizontal transforms plus supported GROUND/Hold/Flick common properties;
 - restrained selected-layer tinting for GROUND/SKY note selections;
@@ -51,15 +51,24 @@
 - public-frame median colour calibration, scene-private immutable `CanvasPalette`/material configuration, an original generated abstract atmosphere texture, and no copied game bitmap, mesh, shader, material or container data;
 - a parameterized WebGL Mesh path with explicit UVs, scene-owned shader uniforms, deterministic scan/noise phases and bounded glow resolution, plus a matching multi-layer Canvas `Graphics` fallback;
 - independent Tap/Hold/Flick/SkyArea materials, palette-aware pooled selection/feedback geometry, capped node/graphics reuse, immutable visible-time indexing, and separate scene-update/GPU-render performance probes for 1k/10k/30k charts;
+- press-and-hold `预览` playback: a hold of at least 250 ms starts ordinary transport playback from the current cursor; release, pointer cancellation, focus loss and hidden pages pause and restore the press origin, editor interactions end the preview first, and chart data, dirty state and history are never touched;
+- left/right GROUND width handles on a selected middle-lane Tap/Hold head, with integer-lane snapping, a one-lane minimum, `1..5` bounds, snapshot preview and one undoable command;
+- per-segment SkyArea selection that directs the Inspector to the clicked segment, and an undoable split before the active segment that keeps segment data, retains the prefix's native group ID and gives the selected suffix a new one;
+- independently redrawn Tap/Hold/Flick silhouettes and materials with separate display and logical widths, research-informed Flick cap/backing proportions and head-anchored Hold ribs, as recorded in `note-appearance.md`;
+- one ground lane rule for single-note Inspector edits, batch Inspector edits and drag/keyboard clamping: a range is one side lane or one to four contiguous middle lanes. The shared `isLegalGroundLaneRange` predicate matches the validator's lane errors, and single-note lane edits outside it are rejected without history.
 
-## Current verification — 2026-09-06
+## Deferred
 
-- `pnpm test`: 256 tests passed across 32 TypeScript files. New coverage checks native physical-camera projection references within 0.1 px at 1920×1080, Horizontal Gate Fit (51.945° effective vertical FOV), and eight independent gameplay screenshot measurements within 1% (maximum observed error 0.542%), fixed 16:9 fitting, independent side-strip geometry, variable projected slopes, floor/side/SKY inversion, near/far clipping with UV interpolation, separate static and runtime lengths, thin-note pointer hits and non-overlapping width-handle regions.
+- Milestone 2 play simulation has not started: there is no input timestamping, judgement, scoring, offset calibration, practice mode or results UI. The judgement windows in `src/core/sampling.ts` and the SkyArea safety state machine in `src/core/skyArea.ts` are tested core helpers that the editor does not use yet.
+
+## Current verification — 2026-09-26
+
+- `pnpm test`: 280 tests passed across 33 TypeScript files.
 - `pnpm build`: production frontend build and strict TypeScript checks passed.
-- `pnpm test:e2e --workers=1 --ignore-snapshots`: all 46 Chromium tests passed. Seven affected visual baselines were then updated in the dedicated visual suites. A subsequent `pnpm test:e2e --workers=1` passed all 46 against those baselines, including the two performance tests.
-- `pnpm test:perf`: both dedicated SwiftShader performance tests passed again. Existing limits remain unchanged: 10k scene-update P95 <8 ms, >20 ms samples <1%, scene/update and render maxima <50 ms after warm-up, and bounded resources across 1k/30k seek/resize/project changes.
-- Browser coverage includes Canvas/WebGL physical-camera frame exports and geometry, inert letterboxing, side-lane Hold rendering, unsnapped keyboard movement with undo/redo, edit/focus reprojection, 960×640/1024×768 and DPR=2, the retained SKY backdrop, existing editor/persistence/audio workflows, and the StrictMode/fallback text-pool lifetime regression. No test depends on the external report path or game files.
+- `pnpm exec playwright test --workers=1`: all 53 Chromium tests passed in about 2.4 minutes against the existing screenshot baselines, including the two performance tests and the single-note Inspector lane-rule check; no baseline was updated.
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust library tests passed; no Rust implementation changes were needed.
 - `pnpm release:check`: passed for version 0.1.0, Windows x64, current-user NSIS. This work did not build a new installer.
+
+Earlier focused verification remains with its topic: the 2026-09-06 physical-camera and screenshot-measurement acceptance is recorded in `playfield-geometry.md` and `testing.md`, and the 2026-09-22 note-material baselines in `note-appearance.md`. No test depends on the external report path or game files.
 
 The native Camera resource, sensor/focal-length/Gate-Fit parameters, the report's missing physical projection step, and its Euler-vs-matrix discrepancy are documented in `playfield-geometry.md`. Original materials and the auxiliary SKY backdrop are explicitly distinguished from the report's measured geometry. No chart format or project migration is introduced.
