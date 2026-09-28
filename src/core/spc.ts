@@ -171,12 +171,23 @@ function microToNativeDecimal(value: number): string {
   return `${sign}${whole}.${String(fraction).padStart(6, "0").replace(/0+$/, "")}`;
 }
 
-function bpmMicroToNativeDecimal(value: number): string {
+function microToMinimumFractionDigits(value: number, minimumDigits: number): string {
   const decimal = microToNativeDecimal(value);
   const dotIndex = decimal.indexOf(".");
-  if (dotIndex < 0) return `${decimal}.00`;
+  if (dotIndex < 0) return `${decimal}.${"0".repeat(minimumDigits)}`;
   const fractionalDigits = decimal.length - dotIndex - 1;
-  return fractionalDigits >= 2 ? decimal : decimal.padEnd(decimal.length + 2 - fractionalDigits, "0");
+  return fractionalDigits >= minimumDigits
+    ? decimal
+    : decimal.padEnd(decimal.length + minimumDigits - fractionalDigits, "0");
+}
+
+function bpmMicroToNativeDecimal(value: number): string {
+  return microToMinimumFractionDigits(value, 2);
+}
+
+/** The native track multiplier is a float token, so whole values keep one decimal place. */
+function trackMultiplierMicroToNativeDecimal(value: number): string {
+  return microToMinimumFractionDigits(value, 1);
 }
 
 function nativeBeatsDecimal(value: Rational): { text: string; exact: boolean } {
@@ -517,7 +528,7 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
     } else if (event.type === "scroll-speed") {
       add(
         event.timeUs,
-        `track(${timeUsToMs(event.timeUs, "Track time", warnings)},${microToNativeDecimal(event.multiplierMicro)})`,
+        `track(${timeUsToMs(event.timeUs, "Track time", warnings)},${trackMultiplierMicroToNativeDecimal(event.multiplierMicro)})`,
       );
     } else {
       add(

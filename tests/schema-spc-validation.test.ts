@@ -230,7 +230,7 @@ describe("native chart text", () => {
         beats: { numerator: 4, denominator: 1 },
       },
       {
-        id: "track-keeps-general-format",
+        id: "track-keeps-fraction-digits",
         type: "scroll-speed",
         timeUs: 3_000_000,
         multiplierMicro: 1_500_000,
@@ -247,6 +247,27 @@ describe("native chart text", () => {
     expect(reparsed.baseTiming.bpmMicro).toBe(chart.baseTiming.bpmMicro);
     expect(reparsed.events.filter((event) => event.type === "tempo").map((event) => event.bpmMicro))
       .toEqual([170_500_000, 170_125_000]);
+  });
+
+  it("writes whole track multipliers as float tokens", () => {
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    chart.events.push(
+      { id: "track-one", type: "scroll-speed", timeUs: 1_000_000, multiplierMicro: 1_000_000 },
+      { id: "track-two", type: "scroll-speed", timeUs: 2_000_000, multiplierMicro: 2_000_000 },
+      { id: "track-fine", type: "scroll-speed", timeUs: 3_000_000, multiplierMicro: 1_250_001 },
+    );
+
+    const exported = exportNativeChart(chart);
+    expect(exported.warnings).toEqual([]);
+    expect(exported.text).toContain("track(1000,1.0)\n");
+    expect(exported.text).toContain("track(2000,2.0)\n");
+    expect(exported.text).toContain("track(3000,1.250001)\n");
+
+    const reparsed = parseNativeChart(exported.text);
+    expect(reparsed.warnings).toEqual([]);
+    expect(reparsed.chart.events.map((event) => (
+      event.type === "scroll-speed" ? event.multiplierMicro : undefined
+    ))).toEqual([1_000_000, 2_000_000, 1_250_001]);
   });
 
   it("rounds native beats to exactly two decimals and accepts padded input", () => {
