@@ -1,4 +1,4 @@
-# Implementation status — 2026-09-26
+# Implementation status — 2026-09-28
 
 ## Delivered
 
@@ -55,17 +55,20 @@
 - left/right GROUND width handles on a selected middle-lane Tap/Hold head, with integer-lane snapping, a one-lane minimum, `1..5` bounds, snapshot preview and one undoable command;
 - per-segment SkyArea selection that directs the Inspector to the clicked segment, and an undoable split before the active segment that keeps segment data, retains the prefix's native group ID and gives the selected suffix a new one;
 - independently redrawn Tap/Hold/Flick silhouettes and materials with separate display and logical widths, research-informed Flick cap/backing proportions and head-anchored Hold ribs, as recorded in `note-appearance.md`;
-- one ground lane rule for single-note Inspector edits, batch Inspector edits and drag/keyboard clamping: a range is one side lane or one to four contiguous middle lanes. The shared `isLegalGroundLaneRange` predicate matches the validator's lane errors, and single-note lane edits outside it are rejected without history.
+- one ground lane rule for single-note Inspector edits, batch Inspector edits and drag/keyboard clamping: a range is one side lane or one to four contiguous middle lanes. The shared `isLegalGroundLaneRange` predicate matches the validator's lane errors, and single-note lane edits outside it are rejected without history;
+- native `track` multipliers always written as float tokens (`1` → `1.0`, `2` → `2.0`, fractional values unchanged), while parsing still accepts integer tokens;
+- discrete horizontal SKY alignment for movement: pointer drags and Left/Right keys move only in whole grid steps like snapped time movement, less than half a step keeps the exact source geometry, off-grid centres step to the adjacent grid line in the movement direction, and aligned Left/Right repeats in whole steps after 300 ms;
+- native Flick/SkyArea position/width denominators capped at the same 128 limit as the compact Inspector display: pairs whose stored denominators fit are written unchanged, others use the nearest common-denominator pair by largest boundary shift without introducing width or boundary violations, and each difficulty reports one aggregated export warning.
 
 ## Deferred
 
 - Milestone 2 play simulation has not started: there is no input timestamping, judgement, scoring, offset calibration, practice mode or results UI. The judgement windows in `src/core/sampling.ts` and the SkyArea safety state machine in `src/core/skyArea.ts` are tested core helpers that the editor does not use yet.
 
-## Current verification — 2026-09-26
+## Current verification — 2026-09-28
 
-- `pnpm test`: 280 tests passed across 33 TypeScript files.
+- `pnpm test`: 287 tests passed across 33 TypeScript files, including float `track` export, the 128 native SKY denominator limit and discrete aligned SKY movement.
 - `pnpm build`: production frontend build and strict TypeScript checks passed.
-- `pnpm exec playwright test --workers=1`: all 53 Chromium tests passed in about 2.4 minutes against the existing screenshot baselines, including the two performance tests and the single-note Inspector lane-rule check; no baseline was updated.
+- `pnpm exec playwright test --workers=1`: all 55 Chromium tests passed in about 2.4 minutes against the existing screenshot baselines, including the two performance tests, the discrete aligned drag/arrow-key check and the portable-save precision check; no baseline was updated. The new drag check was also confirmed to fail against the previous continuous-zone implementation.
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust library tests passed; no Rust implementation changes were needed.
 - `pnpm release:check`: passed for version 0.1.0, Windows x64, current-user NSIS. This work did not build a new installer.
 

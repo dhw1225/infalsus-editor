@@ -9,10 +9,10 @@
 | `chart(bpm,beats)`                             | `baseTiming.bpmMicro` + Rational `beats` | 支持；解析时精确保留十进制语义，导出固定两位小数       |
 | `tap(timeMs,width,key)`                        | `TapNote` 的 `laneSpan` + `laneStart`    | 支持；注意宽度在第二参数                                 |
 | `hold(timeMs,key,width,lengthMs)`              | `HoldNote`                               | 支持                                                     |
-| `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告；导出以编辑后的 direction 为准 |
-| `skyarea(...,shape_l,shape_r,length,group_id)` | 一个内部 `SkyAreaSegment`               | 支持；持久化 DTO 仍使用 `type: "field"`；必须包含 group_id，shape_l/shape_r 是左/右边界缓动 |
+| `flick(timeMs,posB,widthA,widthB,direction)`   | `FlickNote`                              | 支持；16=左、4=右，其他方向码保留并警告；导出以编辑后的 direction 为准；位置/宽度共同分母不超过 128 |
+| `skyarea(...,shape_l,shape_r,length,group_id)` | 一个内部 `SkyAreaSegment`               | 支持；持久化 DTO 仍使用 `type: "field"`；必须包含 group_id，shape_l/shape_r 是左/右边界缓动；每个端点的共同分母不超过 128 |
 | `bpm(timeMs,bpm,beats)`                        | `TempoEvent`                             | 支持；三参数格式                                         |
-| `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率                                               |
+| `track(timeMs,multiplier)`                     | `ScrollSpeedEvent`                       | 支持正倍率；导出始终为浮点形式（`1` → `1.0`）             |
 | `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                        |
 | 其他命令、无法解析或无法表达的行               | `chart.native.unknownLines`              | 原文保留并产生警告                                       |
 
@@ -20,10 +20,12 @@
 
 ## 精度
 
-文本时间和时长按整数毫秒读取，内部转为整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并报告警告。BPM 与 Track 倍率使用百万分之一固定点。`chart` 与 `bpm` 的 BPM 导出至少保留两位小数，同时保留百分位之后的有效精度；该格式规则不影响 `track`、解析器或内部 micro-BPM。`beats` 的 decimal token 直接转换为约分后的 Rational，因此 `0.5`、`3`、`4`、`7` 不会经过浮点丢失；导出时 `beats` 始终固定为两位小数并按常规四舍五入，无法精确表示为百分之一时报告精度损失警告。
+文本时间和时长按整数毫秒读取，内部转为整数微秒；导出时内部亚毫秒值四舍五入到整数毫秒并报告警告。BPM 与 Track 倍率使用百万分之一固定点。`chart` 与 `bpm` 的 BPM 导出至少保留两位小数，同时保留百分位之后的有效精度；`track` 倍率导出至少保留一位小数，使整数倍率仍是浮点 token（`1.0`、`2.0`），其余有效小数原样保留（`1.25`）。这些格式规则不影响解析器、内部 micro-BPM 或倍率固定点。`beats` 的 decimal token 直接转换为约分后的 Rational，因此 `0.5`、`3`、`4`、`7` 不会经过浮点丢失；导出时 `beats` 始终固定为两位小数并按常规四舍五入，无法精确表示为百分之一时报告精度损失警告。
+
+Flick 与 SkyArea 端点的位置和宽度在原生文本中共用一个分母，导出时该分母与 Inspector 紧凑显示一样不超过 128。存储分母的最小公倍数不超过 128 时原样写出；否则在 `1..128` 中选择使左右边界最大偏移最小的共同分母（同误差取较小分母），能精确表示的值不警告，确需近似时每个难度汇总一条包含端点数与最大边界偏移的警告。单个值在分母 ≤128 时的最佳近似误差约为 `1/128²` 量级；位置与宽度必须共用分母，误差会稍大：对 5000 个百万分辨率随机端点的测量中，最大边界偏移中位数约 5×10⁻⁴、p99 约 2×10⁻³ 个 SKY 宽度，理论上界为 1/128（宽度不低于编辑器最小值 0.01 时）。近似不会引入源数据没有的宽度或越界问题，相同端点得到相同结果，因此 SkyArea 接缝保持一致。
 
 SkyArea 的内部编辑表示仍是中心/宽度，但插值语义是先计算左右边界，再分别应用 `shape_l` 与 `shape_r`，最后重建中心和宽度。这样可以表达非对称边界运动。
 
 ## 损失策略
 
-UTF-8 文本中的未知命令、参数数量错误、未知 SkyArea shape 或其他不能表达的行都不会被静默丢弃。解析结果携带警告，并保存原始行；导出时将其追加到文本末尾。Flick 的未知方向码在 direction 语义未改变时继续保留；用户改变方向后使用规范码 `16` 或 `4`，避免旧原生码覆盖编辑结果。无法解码的非 UTF-8 文件会在进入解析器前被明确拒绝。原始保留行可能不是游戏可接受的命令，因此导出警告必须由调用方展示。
+UTF-8 文本中的未知命令、参数数量错误、未知 SkyArea shape 或其他不能表达的行都不会被静默丢弃。解析结果携带警告，并保存原始行；导出时将其追加到文本末尾。超出 128 分母上限的 SKY 坐标近似同样以导出警告报告，编辑器内部的精确 Rational 不被改写。Flick 的未知方向码在 direction 语义未改变时继续保留；用户改变方向后使用规范码 `16` 或 `4`，避免旧原生码覆盖编辑结果。无法解码的非 UTF-8 文件会在进入解析器前被明确拒绝。原始保留行可能不是游戏可接受的命令，因此导出警告必须由调用方展示。
