@@ -1,5 +1,5 @@
 import { createEmptyChart, createId } from "./defaults";
-import { rational, rationalEquals } from "./rational";
+import { COMPACT_RATIONAL_MAX_DENOMINATOR, rational, rationalEquals } from "./rational";
 import { bpmNumberToMicro } from "./timing";
 import type {
   ChartV1,
@@ -442,13 +442,89 @@ function lcm(a: number, b: number): number {
   return Math.abs((a / gcd(a, b)) * b);
 }
 
-function commonNativePair(center: Rational, width: Rational): [number, number, number] {
-  const denominator = lcm(center.denominator, width.denominator);
-  return [
-    center.numerator * (denominator / center.denominator),
-    denominator,
-    width.numerator * (denominator / width.denominator),
-  ];
+interface NativeSkyPair {
+  position: number;
+  denominator: number;
+  width: number;
+  exact: boolean;
+  /** Larger left/right boundary shift introduced by the export. */
+  boundaryShift: number;
+}
+
+function absBigInt(value: bigint): bigint {
+  return value < 0n ? -value : value;
+}
+
+function floorDivisionBigInt(numerator: bigint, denominator: bigint): bigint {
+  const quotient = numerator / denominator;
+  return numerator % denominator !== 0n && (numerator < 0n) !== (denominator < 0n)
+    ? quotient - 1n
+    : quotient;
+}
+
+function roundHalfUpBigInt(numerator: bigint, denominator: bigint): bigint {
+  return floorDivisionBigInt(2n * numerator + denominator, 2n * denominator);
+}
+
+/**
+ * Native SKY rows share one denominator between position and width. A pair whose stored
+ * denominators fit the compact display limit is written unchanged. Any other pair becomes the
+ * closest pair on one common denominator up to that limit, measured by the larger boundary
+ * shift; the search never introduces a width or boundary violation the source did not already
+ * have, and ties keep the smallest denominator.
+ */
+function commonNativePair(center: Rational, width: Rational): NativeSkyPair {
+  const storedDenominator = lcm(center.denominator, width.denominator);
+  if (storedDenominator <= COMPACT_RATIONAL_MAX_DENOMINATOR) {
+    return {
+      position: center.numerator * (storedDenominator / center.denominator),
+      denominator: storedDenominator,
+      width: width.numerator * (storedDenominator / width.denominator),
+      exact: true,
+      boundaryShift: 0,
+    };
+  }
+
+  const normalizedCenter = rational(center.numerator, center.denominator);
+  const normalizedWidth = rational(width.numerator, width.denominator);
+  const centerNumerator = BigInt(normalizedCenter.numerator);
+  const centerDenominator = BigInt(normalizedCenter.denominator);
+  const widthNumerator = BigInt(normalizedWidth.numerator);
+  const widthDenominator = BigInt(normalizedWidth.denominator);
+  const keepsLeft = 2n * centerNumerator * widthDenominator >= widthNumerator * centerDenominator;
+  const keepsRight = 2n * centerNumerator * widthDenominator + widthNumerator * centerDenominator
+    <= 2n * centerDenominator * widthDenominator;
+  let best: { position: bigint; width: bigint; denominator: bigint; shift: bigint } | undefined;
+  for (let candidate = 1; candidate <= COMPACT_RATIONAL_MAX_DENOMINATOR; candidate += 1) {
+    const denominator = BigInt(candidate);
+    let widthUnits = roundHalfUpBigInt(widthNumerator * denominator, widthDenominator);
+    if (widthNumerator > 0n && widthUnits < 1n) widthUnits = 1n;
+    if (widthNumerator <= widthDenominator && widthUnits > denominator) widthUnits = denominator;
+    const minimumPosition = floorDivisionBigInt(widthUnits + 1n, 2n);
+    const maximumPosition = floorDivisionBigInt(2n * denominator - widthUnits, 2n);
+    let positionUnits = roundHalfUpBigInt(centerNumerator * denominator, centerDenominator);
+    if (keepsLeft && positionUnits < minimumPosition) positionUnits = minimumPosition;
+    if (keepsRight && positionUnits > maximumPosition) positionUnits = maximumPosition;
+    if ((keepsLeft && positionUnits < minimumPosition)
+      || (keepsRight && positionUnits > maximumPosition)) continue;
+    // |Δcenter| + |Δwidth| / 2, scaled by 2 * centerDenominator * widthDenominator * denominator.
+    const shift = 2n * absBigInt(positionUnits * centerDenominator - centerNumerator * denominator)
+      * widthDenominator
+      + absBigInt(widthUnits * widthDenominator - widthNumerator * denominator) * centerDenominator;
+    if (!best || shift * best.denominator < best.shift * denominator) {
+      best = { position: positionUnits, width: widthUnits, denominator, shift };
+    }
+  }
+  // Denominator 2 always admits a pair inside the source's own constraints.
+  const result = best!;
+  return {
+    position: Number(result.position),
+    denominator: Number(result.denominator),
+    width: Number(result.width),
+    exact: result.shift === 0n,
+    boundaryShift: Number(result.shift)
+      / (2 * normalizedCenter.denominator * normalizedWidth.denominator * Number(result.denominator)),
+  };
 }
 
 function allocateNativeGroupIds(chart: ChartV1): Map<string, number> {
@@ -477,10 +553,20 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
   const entries: Array<{ timeUs: number; order: number; line: string }> = [];
   const groupIds = allocateNativeGroupIds(chart);
   let order = 0;
+  let approximatedSkyPoints = 0;
+  let largestSkyBoundaryShift = 0;
 
   const add = (timeUs: number, line: string) => {
     entries.push({ timeUs, order, line });
     order += 1;
+  };
+  const nativeSkyPair = (center: Rational, width: Rational): string => {
+    const pair = commonNativePair(center, width);
+    if (!pair.exact) {
+      approximatedSkyPoints += 1;
+      largestSkyBoundaryShift = Math.max(largestSkyBoundaryShift, pair.boundaryShift);
+    }
+    return `${pair.position},${pair.denominator},${pair.width}`;
   };
 
   for (const note of chart.notes) {
@@ -495,26 +581,29 @@ export function exportNativeChart(chart: ChartV1): NativeChartExportResult {
         `hold(${timeUsToMs(note.timeUs, "Hold time", warnings)},${note.laneStart},${note.laneSpan},${timeUsToMs(note.durationUs, "Hold length", warnings, 1)})`,
       );
     } else if (note.type === "flick") {
-      const [position, denominator, width] = commonNativePair(note.center, note.width);
+      const pair = nativeSkyPair(note.center, note.width);
       const code = nativeFlickDirectionCode(note.direction, note.nativeCode);
       if (code !== 4 && code !== 16) {
         warnings.push(`Flick direction code ${code} is not documented; it was preserved in native output`);
       }
       add(
         note.timeUs,
-        `flick(${timeUsToMs(note.timeUs, "Flick time", warnings)},${position},${denominator},${width},${code})`,
+        `flick(${timeUsToMs(note.timeUs, "Flick time", warnings)},${pair},${code})`,
       );
     } else {
       const groupId = groupIds.get(note.id)!;
       note.segments.forEach((segment) => {
-        const start = commonNativePair(segment.start.center, segment.start.width);
-        const end = commonNativePair(segment.end.center, segment.end.width);
+        const start = nativeSkyPair(segment.start.center, segment.start.width);
+        const end = nativeSkyPair(segment.end.center, segment.end.width);
         add(
           segment.startUs,
-          `skyarea(${timeUsToMs(segment.startUs, "Skyarea time", warnings)},${start[0]},${start[1]},${start[2]},${end[0]},${end[1]},${end[2]},${EASING_TO_NATIVE[segment.leftEasing]},${EASING_TO_NATIVE[segment.rightEasing]},${timeUsToMs(segment.endUs - segment.startUs, "Skyarea length", warnings, 1)},${groupId})`,
+          `skyarea(${timeUsToMs(segment.startUs, "Skyarea time", warnings)},${start},${end},${EASING_TO_NATIVE[segment.leftEasing]},${EASING_TO_NATIVE[segment.rightEasing]},${timeUsToMs(segment.endUs - segment.startUs, "Skyarea length", warnings, 1)},${groupId})`,
         );
       });
     }
+  }
+  if (approximatedSkyPoints > 0) {
+    warnings.push(`${approximatedSkyPoints} Flick/SkyArea horizontal points need a native denominator above ${COMPACT_RATIONAL_MAX_DENOMINATOR}; exported the nearest values with a common denominator of at most ${COMPACT_RATIONAL_MAX_DENOMINATOR} (largest boundary shift ${largestSkyBoundaryShift.toPrecision(3)})`);
   }
 
   for (const event of chart.events) {

@@ -9,6 +9,7 @@ import {
   parsePortableProject,
   parseProjectBundle,
   rational,
+  rationalToNumber,
   rationalWithDenominator,
   serializePortableProject,
   stringifyProjectBundle,
@@ -400,6 +401,110 @@ describe("native chart text", () => {
     expect(exported.text).toContain("flick(0,32,64,15,16)");
     expect(exported.text).toContain("skyarea(100,32,64,15,40,64,16,0,0,100,3)");
     expect(parseNativeChart(exported.text).chart.notes).toHaveLength(2);
+  });
+
+  it("caps native SKY denominators at the compact display limit", () => {
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    const joined = { center: rational(172_839, 500_000), width: rational(1, 4) };
+    chart.notes.push(
+      { id: "exact-flick", type: "flick", timeUs: 0, center: rational(1, 3), width: rational(1, 7), direction: "left" },
+      {
+        id: "reduced-flick",
+        type: "flick",
+        timeUs: 100_000,
+        center: rationalWithDenominator(32, 64),
+        width: rational(1, 3),
+        direction: "right",
+      },
+      {
+        id: "fine-flick",
+        type: "flick",
+        timeUs: 200_000,
+        center: rational(123_457, 1_000_000),
+        width: rational(9, 50),
+        direction: "left",
+      },
+      { id: "edge-flick", type: "flick", timeUs: 300_000, center: rational(1, 127), width: rational(1, 128), direction: "left" },
+      {
+        id: "fine-field",
+        type: "field",
+        nativeGroupId: 4,
+        segments: [
+          {
+            id: "fine-first",
+            startUs: 400_000,
+            endUs: 500_000,
+            start: { center: rational(70_001, 1_000_000), width: rational(70_001, 500_000) },
+            end: joined,
+            leftEasing: "linear",
+            rightEasing: "linear",
+          },
+          {
+            id: "fine-next",
+            startUs: 500_000,
+            endUs: 600_000,
+            start: { center: { ...joined.center }, width: { ...joined.width } },
+            end: { center: rational(929_999, 1_000_000), width: rational(70_001, 500_000) },
+            leftEasing: "linear",
+            rightEasing: "linear",
+          },
+        ],
+      },
+    );
+
+    const exported = exportNativeChart(chart);
+    expect(exported.text).toContain("flick(0,7,21,3,16)\n");
+    expect(exported.text).toContain("flick(100,3,6,2,4)\n");
+    expect(exported.text).toContain("flick(200,11,89,16,16)\n");
+    expect(exported.text).toContain("flick(300,1,127,1,16)\n");
+    expect(exported.text).toContain("skyarea(400,7,100,14,29,84,21,0,0,100,4)\n");
+    expect(exported.text).toContain("skyarea(500,29,84,21,93,100,14,0,0,100,4)\n");
+    expect(exported.warnings).toEqual([
+      "6 Flick/SkyArea horizontal points need a native denominator above 128; exported the nearest values with a common denominator of at most 128 (largest boundary shift 0.000440)",
+    ]);
+
+    const reparsed = parseNativeChart(exported.text);
+    expect(reparsed.warnings).toEqual([]);
+    expect(validateChart(reparsed.chart).filter((issue) => issue.severity === "error")).toEqual([]);
+    const reexported = exportNativeChart(reparsed.chart);
+    expect(reexported.warnings).toEqual([]);
+    expect(reexported.text).toBe(exported.text);
+  });
+
+  it("keeps approximated native SKY pairs inside the source constraints", () => {
+    let seed = 0x5eed;
+    const next = (limit: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % limit;
+    };
+    const chart = createEmptyProject("minimal").charts.minimal!;
+    for (let index = 0; index < 400; index += 1) {
+      const resolution = 1_000_000 + next(999_983);
+      // The editor's minimum SKY width is 0.01.
+      const minimumWidthUnits = Math.ceil(resolution / 100);
+      const widthUnits = minimumWidthUnits + next(resolution - minimumWidthUnits + 1);
+      const leftUnits = next(resolution - widthUnits + 1);
+      const center = rational(2 * leftUnits + widthUnits, 2 * resolution);
+      const width = rational(widthUnits, resolution);
+      chart.notes.push({ id: `sample-${index}`, type: "flick", timeUs: index * 1_000, center, width, direction: "right" });
+    }
+
+    const exported = exportNativeChart(chart);
+    const reparsed = parseNativeChart(exported.text).chart;
+    expect(reparsed.notes).toHaveLength(chart.notes.length);
+    expect(validateChart(reparsed).filter((issue) => issue.severity === "error")).toEqual([]);
+    for (const line of exported.text.split("\n").filter((row) => row.startsWith("flick("))) {
+      const [, , denominator] = line.slice("flick(".length, -1).split(",").map(Number);
+      expect(denominator).toBeGreaterThanOrEqual(1);
+      expect(denominator).toBeLessThanOrEqual(128);
+    }
+    reparsed.notes.forEach((note, index) => {
+      const source = chart.notes[index];
+      if (note.type !== "flick" || source.type !== "flick") throw new Error("Expected Flick notes");
+      const shift = Math.abs(rationalToNumber(note.center) - rationalToNumber(source.center))
+        + Math.abs(rationalToNumber(note.width) - rationalToNumber(source.width)) / 2;
+      expect(shift).toBeLessThanOrEqual(1 / 128);
+    });
   });
 
   it("preserves native rows whose fixed-point values or tails exceed safe integers", () => {

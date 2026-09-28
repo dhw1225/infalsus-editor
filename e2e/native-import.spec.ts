@@ -19,6 +19,15 @@ const flickDirectionRoundTripChart = [
   "flick(124835,51,64,18,4)",
 ].join("\n");
 
+// Denominators above the compact 128 limit, plus an integer track multiplier.
+const nativePrecisionChart = [
+  "chart(120,4)",
+  "track(500,1)",
+  "track(900,1.25)",
+  "flick(1000,123457,1000000,180000,16)",
+  "skyarea(2000,70001,1000000,140002,172839,500000,125000,0,0,500,3)",
+].join("\n");
+
 const richSkyAreaChart = [
   "chart(120,4)",
   "hold(400,2,2,1800)",
@@ -119,6 +128,46 @@ test("round-trips edited native Flick directions through portable save and reope
   await expect(direction()).toHaveValue("right");
   await nextObject.click();
   await expect(direction()).toHaveValue("left");
+});
+
+test("writes float track multipliers and compact SKY denominators on portable save", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "导入原生谱面" }).click();
+  await page.locator('input[type="file"][accept=".spc,.txt,text/plain"]').setInputFiles({
+    name: "Native Precision.spc",
+    mimeType: "text/plain",
+    buffer: Buffer.from(nativePrecisionChart, "utf8"),
+  });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await dialog.getByRole("button", { name: "导入并创建工程" }).click();
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+
+  const save = async () => {
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /^保存/ }).click();
+    const download = await downloadPromise;
+    const projectPath = await download.path();
+    expect(projectPath).not.toBeNull();
+    return { projectPath: projectPath!, portable: JSON.parse(await readFile(projectPath!, "utf8")) };
+  };
+  const first = await save();
+  const text: string = first.portable.charts.forbidden;
+  expect(text).toContain("track(500,1.0)\n");
+  expect(text).toContain("track(900,1.25)\n");
+  expect(text).toContain("flick(1000,11,89,16,16)\n");
+  expect(text).toContain("skyarea(2000,7,100,14,29,84,21,0,0,500,3)\n");
+  await expect(page.locator(".status-message"))
+    .toContainText("3 Flick/SkyArea horizontal points need a native denominator above 128");
+
+  await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(first.projectPath);
+  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  const nextObject = page.getByRole("button", { name: "下一个对象" });
+  for (let index = 0; index < 3; index += 1) await nextObject.click();
+  await expect(page.getByText("中心", { exact: true }).locator("..").locator("input")).toHaveValue("11/89");
+  await expect(page.getByText("宽度", { exact: true }).locator("..").locator("input")).toHaveValue("16/89");
+  const second = await save();
+  expect(second.portable.charts.forbidden).toBe(text);
 });
 
 test("shows an explicit unsupported-file message for hashed sam input", async ({ page }) => {

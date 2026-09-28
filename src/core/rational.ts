@@ -2,6 +2,9 @@ import type { Rational } from "./types";
 
 export const RATIONAL_FLOAT_RESOLUTION = 1_000_000;
 
+/** Largest denominator of compact SKY coordinate display and native SKY rows. */
+export const COMPACT_RATIONAL_MAX_DENOMINATOR = 128;
+
 function gcd(a: number, b: number): number {
   let x = Math.abs(a);
   let y = Math.abs(b);
@@ -132,7 +135,7 @@ function rationalText(value: Rational): string {
 
 export function formatRationalDisplay(
   value: Rational,
-  maxDenominator = 128,
+  maxDenominator = COMPACT_RATIONAL_MAX_DENOMINATOR,
 ): RationalDisplay {
   if (!Number.isSafeInteger(maxDenominator) || maxDenominator < 1) {
     throw new Error("Maximum denominator must be a positive safe integer");
