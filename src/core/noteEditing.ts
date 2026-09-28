@@ -496,6 +496,44 @@ export function clampedSkyTranslation(
   return clamp(requestedDelta, -minimumLeft, 1 - maximumRight);
 }
 
+interface SkyGridMoveOrigin {
+  center: bigint;
+  width: bigint;
+  minimumCenter: bigint;
+  maximumCenter: bigint;
+}
+
+/**
+ * Grid origin of a fixed-denominator SKY move. The width snaps to its nearest unit, while an
+ * off-grid centre starts from the grid line behind it in the movement direction; one step
+ * therefore reaches the adjacent grid line instead of skipping the nearest one.
+ */
+function skyGridMoveOrigin(
+  point: SkyAreaPoint,
+  grid: SkyHorizontalDenominator,
+  direction: -1 | 1,
+): SkyGridMoveOrigin {
+  const width = BigInt(snapSkyPointToDenominator(point, grid).width.numerator);
+  const minimumCenter = ceilDivision(width, 2n);
+  const maximumCenter = floorDivision(2n * BigInt(grid) - width, 2n);
+  const center = normalizedParts(point.center);
+  const scaledCenter = center.numerator * BigInt(grid);
+  const directedCenter = direction > 0
+    ? floorDivision(scaledCenter, center.denominator)
+    : ceilDivision(scaledCenter, center.denominator);
+  return {
+    center: clampBigInt(directedCenter, minimumCenter, maximumCenter),
+    width,
+    minimumCenter,
+    maximumCenter,
+  };
+}
+
+/**
+ * Returns the shared SKY translation for a selection. With a horizontal denominator the
+ * request is quantized to whole grid steps: less than half a step keeps the source geometry,
+ * and every other result lands on the discrete grid rather than following the pointer.
+ */
 export function clampedSkyPointTranslation(
   points: readonly SkyAreaPoint[],
   requestedDelta: number,
@@ -505,18 +543,14 @@ export function clampedSkyPointTranslation(
   if (horizontalDenominator !== undefined) {
     const grid = normalizeSkyHorizontalDenominator(horizontalDenominator);
     const requestedDeltaUnits = Math.round(requestedDelta * grid);
-    if (!Number.isSafeInteger(requestedDeltaUnits)) return 0;
-    const denominatorUnits = BigInt(grid);
+    if (!Number.isSafeInteger(requestedDeltaUnits) || requestedDeltaUnits === 0) return 0;
+    const direction = requestedDeltaUnits > 0 ? 1 : -1;
     let minimumDeltaUnits: bigint | undefined;
     let maximumDeltaUnits: bigint | undefined;
     for (const point of points) {
-      const snapped = snapSkyPointToDenominator(point, grid);
-      const center = BigInt(snapped.center.numerator);
-      const width = BigInt(snapped.width.numerator);
-      const minimumCenter = ceilDivision(width, 2n);
-      const maximumCenter = floorDivision(2n * denominatorUnits - width, 2n);
-      const pointMinimum = minimumCenter - center;
-      const pointMaximum = maximumCenter - center;
+      const origin = skyGridMoveOrigin(point, grid, direction);
+      const pointMinimum = origin.minimumCenter - origin.center;
+      const pointMaximum = origin.maximumCenter - origin.center;
       minimumDeltaUnits = minimumDeltaUnits === undefined
         || pointMinimum > minimumDeltaUnits ? pointMinimum : minimumDeltaUnits;
       maximumDeltaUnits = maximumDeltaUnits === undefined
@@ -580,19 +614,22 @@ export function translatedSkyCenter(center: Rational, delta: number): Rational {
   return addRational(center, rational(deltaUnits, SKY_CENTER_RESOLUTION));
 }
 
-/** Translates a SKY point on a shared fixed-denominator horizontal grid. */
+/**
+ * Translates a SKY point by whole steps of a shared fixed-denominator horizontal grid.
+ * A zero-step move keeps the exact source point.
+ */
 export function translatedSkyPoint(
   point: SkyAreaPoint,
   delta: number,
   denominator: number,
 ): SkyAreaPoint {
   const grid = normalizeSkyHorizontalDenominator(denominator);
-  const snapped = snapSkyPointToDenominator(point, grid);
   const deltaUnits = Math.round(delta * grid);
-  if (!Number.isSafeInteger(deltaUnits)) return snapped;
+  if (!Number.isSafeInteger(deltaUnits) || deltaUnits === 0) return point;
+  const origin = skyGridMoveOrigin(point, grid, deltaUnits > 0 ? 1 : -1);
   return skyPointFromGridValues(
-    BigInt(snapped.center.numerator) + BigInt(deltaUnits),
-    BigInt(snapped.width.numerator),
+    origin.center + BigInt(deltaUnits),
+    origin.width,
     grid,
     SKY_MIN_WIDTH,
   );

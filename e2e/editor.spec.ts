@@ -573,6 +573,59 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   await expect(skyAreaStartCenter).toHaveValue("1/3");
 });
 
+test("keeps aligned SKY drags and arrow keys on discrete grid positions", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Discrete Horizontal Snap Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await waitForSceneReady(viewport);
+  await expect(page.getByLabel("水平对齐")).toBeChecked();
+  await page.getByLabel("水平分母").selectOption("16");
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+
+  await page.getByText("右 Flick", { exact: true }).click();
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.12) });
+  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  const center = page.getByText("中心", { exact: true }).locator("..").locator("input");
+  const time = page.getByText("时间 (ms)", { exact: true }).locator("..").locator("input");
+  await expect(center).toHaveValue("1/2");
+  const startTime = Number(await time.inputValue());
+  const depth = startTime * 1_000 / Number(await viewport.getAttribute("data-visible-end-us"));
+  const moveTo = async (ratio: number, targetDepth: number) => {
+    const point = skyPoint(layout, ratio, targetDepth);
+    await page.mouse.move(box!.x + point.x, box!.y + point.y, { steps: 3 });
+  };
+
+  await viewport.hover({ position: skyPoint(layout, 0.5, depth) });
+  await page.mouse.down();
+  // Less than half a grid step keeps the exact source position instead of following the pointer.
+  await moveTo(0.5 + 0.3 / 16, depth + 0.08);
+  await expect.poll(async () => Number(await time.inputValue())).toBeGreaterThan(startTime);
+  await expect(center).toHaveValue("1/2");
+  await moveTo(0.5 + 1.3 / 16, depth + 0.08);
+  await expect(center).toHaveValue("9/16");
+  await moveTo(0.5 + 0.2 / 16, depth + 0.08);
+  await expect(center).toHaveValue("1/2");
+  await page.mouse.up();
+  await expect(center).toHaveValue("1/2");
+  const movedTime = Number(await time.inputValue());
+  expect(movedTime).toBeGreaterThan(startTime);
+
+  await page.keyboard.press("ArrowRight");
+  await expect(center).toHaveValue("9/16");
+  await page.keyboard.press("ArrowLeft");
+  await expect(center).toHaveValue("1/2");
+  await page.keyboard.press("ArrowLeft");
+  await expect(center).toHaveValue("7/16");
+  expect(Number(await time.inputValue())).toBe(movedTime);
+  await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
+});
+
 test("falls back to Canvas when WebGL is unavailable for a dense native chart", async ({ page }) => {
   await page.addInitScript(() => {
     const originalGetContext = HTMLCanvasElement.prototype.getContext;

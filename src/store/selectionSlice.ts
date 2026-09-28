@@ -525,11 +525,8 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const sourceEvents = sourceChart.events.filter((event) => selected.has(event.id));
     if (sourceNotes.length + sourceEvents.length === 0) return state;
     const safeDeltaTimeUs = Math.round(deltaTimeUs);
-    const skyDenominator = state.skySnapEnabled
-      && Number.isFinite(horizontalDelta)
-      && Math.round(horizontalDelta * state.skySnapDenominator) !== 0
-      ? state.skySnapDenominator
-      : undefined;
+    // Aligned SKY movement is always whole grid steps; less than half a step keeps the source.
+    const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
     const { groundDelta, skyDelta } = selectionHorizontalDeltas(
       sourceNotes,
       sourceEvents,

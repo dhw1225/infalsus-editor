@@ -54,6 +54,8 @@ export interface KeyboardEdit {
   anchorTimeUs: number;
   snapEnabled: boolean;
   subdivision: number;
+  /** Horizontal SKY grid for Left/Right; undefined keeps continuous movement. */
+  skySnapDenominator: number | undefined;
   startedAt: number;
   stepCount: number;
   animationFrame: number;

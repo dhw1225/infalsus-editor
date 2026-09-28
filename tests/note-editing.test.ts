@@ -18,6 +18,7 @@ import {
   rationalEquals,
   rationalFromFloat,
   rationalToNumber,
+  rationalWithDenominator,
   resizeSkyPoint,
   resizeSkyWidthSymmetric,
   resizeGroundSpan,
@@ -204,6 +205,56 @@ describe("note editing geometry", () => {
       expect(point.width).toEqual(snapSkyPointToDenominator(points[index], 64).width);
       expect(skyPointBoundsWithinTrack(point)).toBe(true);
     });
+  });
+
+  it("moves aligned SKY points only in whole grid steps", () => {
+    const onGrid = { center: rationalWithDenominator(20, 64), width: rationalWithDenominator(16, 64) };
+    for (const requested of [0.001, 0.3 / 64, -0.3 / 64, 0.49 / 64]) {
+      const delta = clampedSkyPointTranslation([onGrid], requested, 64);
+      expect(delta).toBe(0);
+      expect(translatedSkyPoint(onGrid, delta, 64)).toBe(onGrid);
+    }
+    const steps = [0.6, 1, 1.4, 1.6, 2.2, -0.6, -1.4, -1.6].map((units) => (
+      clampedSkyPointTranslation([onGrid], units / 64, 64) * 64
+    ));
+    expect(steps).toEqual([1, 1, 1, 2, 2, -1, -1, -2]);
+    expect(translatedSkyPoint(onGrid, 3 / 64, 64)).toEqual({
+      center: { numerator: 23, denominator: 64 },
+      width: { numerator: 16, denominator: 64 },
+    });
+  });
+
+  it("steps an off-grid SKY centre to the adjacent grid line in the drag direction", () => {
+    const offGrid = { center: rational(3, 10), width: rational(1, 4) };
+    const moves = [1, 2, -1, -2].map((units) => (
+      translatedSkyPoint(offGrid, clampedSkyPointTranslation([offGrid], units / 64, 64), 64)
+    ));
+    expect(moves.map((point) => point.center)).toEqual([
+      { numerator: 20, denominator: 64 },
+      { numerator: 21, denominator: 64 },
+      { numerator: 19, denominator: 64 },
+      { numerator: 18, denominator: 64 },
+    ]);
+    for (const point of moves) {
+      expect(point.width).toEqual({ numerator: 16, denominator: 64 });
+      expect(skyPointBoundsWithinTrack(point)).toBe(true);
+    }
+    expect(translatedSkyPoint(offGrid, clampedSkyPointTranslation([offGrid], 0.2 / 64, 64), 64))
+      .toBe(offGrid);
+
+    const halfUnit = { center: rationalWithDenominator(19, 64), width: rationalWithDenominator(8, 64) };
+    expect(translatedSkyPoint(halfUnit, 1 / 32, 32).center).toEqual({ numerator: 10, denominator: 32 });
+    expect(translatedSkyPoint(halfUnit, -1 / 32, 32).center).toEqual({ numerator: 9, denominator: 32 });
+  });
+
+  it("clamps aligned SKY steps without reversing the requested direction", () => {
+    const edge = { center: rationalWithDenominator(56, 64), width: rationalWithDenominator(16, 64) };
+    const inner = { center: rational(3, 10), width: rational(1, 4) };
+    expect(clampedSkyPointTranslation([edge, inner], 5 / 64, 64)).toBe(0);
+    expect(clampedSkyPointTranslation([edge, inner], -2 / 64, 64)).toBe(-2 / 64);
+    const leftEdge = { center: rational(1, 8), width: rational(1, 4) };
+    expect(clampedSkyPointTranslation([leftEdge], -1 / 64, 64)).toBe(0);
+    expect(clampedSkyPointTranslation([leftEdge], 1 / 64, 64)).toBe(1 / 64);
   });
 
   it("keeps ground notes in legal side and multi-lane ranges", () => {

@@ -100,7 +100,8 @@ export function usePerspectiveKeyboardInteractions({
     const isContinuous = (edit: KeyboardEdit) => (
       ((edit.key === "ArrowUp" || edit.key === "ArrowDown") && !edit.snapEnabled)
       || ((edit.key === "ArrowLeft" || edit.key === "ArrowRight")
-        && edit.horizontalMode === "sky")
+        && edit.horizontalMode === "sky"
+        && edit.skySnapDenominator === undefined)
     );
     const preview = (edit: KeyboardEdit, timestamp: number) => {
       const direction = edit.key === "ArrowUp" || edit.key === "ArrowRight" ? 1 : -1;
@@ -129,6 +130,8 @@ export function usePerspectiveKeyboardInteractions({
         }
       } else if (edit.horizontalMode === "ground") {
         horizontalDelta = direction * edit.stepCount;
+      } else if (edit.horizontalMode === "sky" && edit.skySnapDenominator !== undefined) {
+        horizontalDelta = direction * edit.stepCount / edit.skySnapDenominator;
       } else if (edit.horizontalMode === "sky") {
         const distance = 2 + Math.max(0, timestamp - edit.startedAt) * 0.18;
         horizontalDelta = direction * distance / edit.skyPixelWidth;
@@ -223,6 +226,7 @@ export function usePerspectiveKeyboardInteractions({
         anchorTimeUs,
         snapEnabled: state.snapEnabled,
         subdivision: Math.max(1, state.snapSubdivision),
+        skySnapDenominator: state.skySnapEnabled ? state.skySnapDenominator : undefined,
         startedAt: performance.now(),
         stepCount: 1,
         animationFrame: 0,

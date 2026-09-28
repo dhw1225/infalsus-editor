@@ -694,6 +694,73 @@ describe("command history", () => {
     expect(useEditorStore.getState().past).toHaveLength(historyBeforeMove + 1);
   });
 
+  it("previews aligned SKY drags only on discrete grid positions", () => {
+    const state = useEditorStore.getState();
+    state.execute("准备离散水平拖动", (draft) => {
+      draft.charts.minimal!.notes.push(
+        {
+          id: "discrete-flick",
+          type: "flick",
+          timeUs: 100_000,
+          center: { numerator: 20, denominator: 64 },
+          width: { numerator: 16, denominator: 64 },
+          direction: "left",
+        },
+        {
+          id: "offgrid-flick",
+          type: "flick",
+          timeUs: 200_000,
+          center: rational(3, 10),
+          width: rational(1, 4),
+          direction: "right",
+        },
+      );
+    });
+    const flickOf = (id: string) => {
+      const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === id);
+      if (note?.type !== "flick") throw new Error("Expected Flick");
+      return note;
+    };
+
+    state.setSelection(["discrete-flick"]);
+    const historyBefore = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("离散水平拖动")).toBe(true);
+    const centers: string[] = [];
+    for (const units of [0.1, 0.3, 0.49, 0.6, 1.2, 1.49, 1.8, 0.2, -0.7, -2.4]) {
+      state.previewSelectionMove(25_000, units / 64);
+      const flick = flickOf("discrete-flick");
+      expect(flick.timeUs).toBe(125_000);
+      expect(flick.width).toEqual({ numerator: 16, denominator: 64 });
+      centers.push(`${flick.center.numerator}/${flick.center.denominator}`);
+    }
+    expect(centers).toEqual([
+      "20/64", "20/64", "20/64", "21/64", "21/64", "21/64", "22/64", "20/64", "19/64", "18/64",
+    ]);
+    state.previewSelectionMove(0, 0.2 / 64);
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyBefore);
+    expect(flickOf("discrete-flick").center).toEqual({ numerator: 20, denominator: 64 });
+
+    state.setSelection(["offgrid-flick"]);
+    expect(state.beginNoteEdit("离散水平拖动偏离网格的 Flick")).toBe(true);
+    state.previewSelectionMove(50_000, 0.4 / 64);
+    expect(flickOf("offgrid-flick")).toMatchObject({
+      timeUs: 250_000,
+      center: rational(3, 10),
+      width: rational(1, 4),
+    });
+    state.previewSelectionMove(50_000, -0.8 / 64);
+    expect(flickOf("offgrid-flick")).toMatchObject({
+      center: { numerator: 19, denominator: 64 },
+      width: { numerator: 16, denominator: 64 },
+    });
+    state.previewSelectionMove(50_000, 0.8 / 64);
+    expect(flickOf("offgrid-flick").center).toEqual({ numerator: 20, denominator: 64 });
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(historyBefore + 1);
+    expect(flickOf("offgrid-flick").center).toEqual({ numerator: 20, denominator: 64 });
+  });
+
   it("keeps normalized track speed as a session-only preference", () => {
     useEditorStore.getState().setTrackSpeed(7.26);
     expect(useEditorStore.getState().trackSpeed).toBe(7.3);
