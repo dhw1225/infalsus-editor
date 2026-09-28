@@ -24,12 +24,42 @@ interface FeedbackRenderContext {
   depthFor: (timeUs: number) => number;
 }
 
+export interface VerticalHitBounds {
+  /** Smallest screen y (towards the horizon) the hit area may reach. */
+  top: number;
+  /** Largest screen y the hit area may reach. */
+  bottom: number;
+}
+
+/**
+ * Splits the vertical hit space between the chain points on screen rows `rowYs` at their
+ * midpoints, so every boundary of a short, distant SkyArea stays reachable. Points on the same
+ * row (a stepped join) are separated horizontally instead.
+ */
+export function chainHandleVerticalBounds(rowYs: readonly number[], y: number): VerticalHitBounds {
+  let top = -Infinity;
+  let bottom = Infinity;
+  for (const other of rowYs) {
+    if (Math.abs(other - y) < 1) continue;
+    if (other < y) top = Math.max(top, (y + other) / 2);
+    else bottom = Math.min(bottom, (y + other) / 2);
+  }
+  return { top, bottom };
+}
+
 /** Leave the middle of even a narrow note available for whole-object dragging. */
-export function widthHandleHitArea(point: PerspectivePoint, centerX: number, edge: "left" | "right"): Rectangle {
+export function widthHandleHitArea(
+  point: PerspectivePoint,
+  centerX: number,
+  edge: "left" | "right",
+  vertical?: VerticalHitBounds,
+): Rectangle {
   const midpoint = (point.x + centerX) / 2;
   const left = edge === "right" ? Math.max(point.x - 8, midpoint) : point.x - 8;
   const right = edge === "left" ? Math.min(point.x + 8, midpoint) : point.x + 8;
-  return new Rectangle(left, point.y - 13, Math.max(0, right - left), 26);
+  const top = Math.max(point.y - 13, vertical?.top ?? -Infinity);
+  const bottom = Math.min(point.y + 13, vertical?.bottom ?? Infinity);
+  return new Rectangle(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
 }
 
 export function renderWidthHandle(
@@ -41,6 +71,7 @@ export function renderWidthHandle(
     centerRatio: number;
     edge: "left" | "right";
     timeUs: number;
+    verticalBounds?: VerticalHitBounds;
     onPointerDown: (event: FederatedPointerEvent) => void;
   },
 ): boolean {
@@ -60,7 +91,12 @@ export function renderWidthHandle(
     .stroke({ color: theme.hovered, alpha: 0.95, width: 1.2 });
   node.interaction.roundRect(point.x - 8, point.y - 13, 16, 26, 5)
     .fill({ color: 0xffffff, alpha: 0.001 });
-  node.interaction.hitArea = widthHandleHitArea(point, skyPoint(context.layout, options.centerRatio, depth).x, options.edge);
+  node.interaction.hitArea = widthHandleHitArea(
+    point,
+    skyPoint(context.layout, options.centerRatio, depth).x,
+    options.edge,
+    options.verticalBounds,
+  );
   node.interaction.cursor = "ew-resize";
   node.interaction.on("pointerdown", options.onPointerDown);
   return true;
@@ -132,6 +168,8 @@ export function renderDurationHandle(
     context.layers.edit,
     "时长手柄",
   );
+  // On distant, narrow notes the time handle stays below every width handle.
+  context.layers.edit.setChildIndex(node.container, 0);
   line(node.detail, [endpoint, point])
     .stroke({ color: theme.selected, alpha: 0.9, width: 1.5 });
   node.body.poly([

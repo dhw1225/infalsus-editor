@@ -187,7 +187,7 @@ export class PerspectiveInteractionController {
         const left = skyPoint(layout, 0, depth).x;
         const right = skyPoint(layout, 1, depth).x;
         const ratio = Math.min(1, Math.max(0, (event.global.x - left) / Math.max(1, right - left)));
-        state.previewSkyResize(edit.noteId, edit.edge, ratio, edit.segmentId, edit.endpoint);
+        state.previewSkyResize(edit.noteId, edit.edge, ratio, edit.target);
         return;
       }
       if (!edit.started && Math.hypot(event.global.x - edit.startX, event.global.y - edit.startY) < 4) return;

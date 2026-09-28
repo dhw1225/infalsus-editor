@@ -659,7 +659,7 @@ describe("command history", () => {
     const historyBeforeFieldResize = useEditorStore.getState().past.length;
     expect(state.beginNoteEdit("调整固定水平网格 SkyArea 对称宽度")).toBe(true);
     for (const requestedEdge of [0.624, 0.625, 0.626]) {
-      state.previewSkyResize("grid-field", "right", requestedEdge, "grid-segment-a", "start");
+      state.previewSkyResize("grid-field", "right", requestedEdge, { segmentId: "grid-segment-a", endpoint: "start" });
     }
     const resizedField = useEditorStore.getState().bundle!.charts.minimal!.notes
       .find((note) => note.id === "grid-field");
@@ -692,6 +692,69 @@ describe("command history", () => {
     }
     state.commitNoteEdit();
     expect(useEditorStore.getState().past).toHaveLength(historyBeforeMove + 1);
+  });
+
+  it("resizes a continuous SkyArea join on both sides and keeps a stepped join independent", () => {
+    const state = useEditorStore.getState();
+    state.execute("准备 SkyArea 连接点", (draft) => {
+      draft.charts.minimal!.notes.push(
+        storeSkyArea("join-chain", [
+          storeSkySegment("join-first", 0, 400_000, storeSkyPoint([1, 4], [1, 8]), storeSkyPoint([1, 2], [1, 4])),
+          storeSkySegment("join-second", 400_000, 800_000, storeSkyPoint([1, 2], [1, 4]), storeSkyPoint([3, 4], [1, 8])),
+        ]),
+        storeSkyArea("step-chain", [
+          storeSkySegment("step-first", 1_000_000, 1_400_000, storeSkyPoint([1, 2], [1, 4])),
+          storeSkySegment("step-second", 1_400_000, 1_800_000, storeSkyPoint([1, 2], [1, 3])),
+        ]),
+      );
+    });
+    const segmentsOf = (id: string) => {
+      const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === id);
+      if (note?.type !== "field") throw new Error("Expected SkyArea");
+      return note.segments;
+    };
+    const before = structuredClone(segmentsOf("join-chain"));
+    const joinTarget = {
+      segmentId: "join-first",
+      endpoint: "end" as const,
+      linked: { segmentId: "join-second", endpoint: "start" as const },
+    };
+
+    state.setSelection(["join-chain"], "join-first");
+    const history = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("调整连接点宽度")).toBe(true);
+    for (const requestedEdge of [0.7, 0.75]) state.previewSkyResize("join-chain", "right", requestedEdge, joinTarget);
+    let segments = segmentsOf("join-chain");
+    const resizedJoin = { center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } };
+    expect(segments[0].end).toEqual(resizedJoin);
+    expect(segments[1].start).toEqual(resizedJoin);
+    expect(segments[0].start).toEqual(before[0].start);
+    expect(segments[1].end).toEqual(before[1].end);
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+    expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
+      .filter((issue) => issue.objectId === "join-chain")).toEqual([]);
+
+    state.undo();
+    expect(segmentsOf("join-chain")).toEqual(before);
+    state.redo();
+    segments = segmentsOf("join-chain");
+    expect([segments[0].end, segments[1].start]).toEqual([resizedJoin, resizedJoin]);
+
+    // A stale link never overwrites a side that already differs.
+    const stepBefore = structuredClone(segmentsOf("step-chain"));
+    state.setSelection(["step-chain"], "step-first");
+    expect(state.beginNoteEdit("调整台阶连接点宽度")).toBe(true);
+    state.previewSkyResize("step-chain", "left", 0.25, {
+      segmentId: "step-first",
+      endpoint: "end",
+      linked: { segmentId: "step-second", endpoint: "start" },
+    });
+    const stepSegments = segmentsOf("step-chain");
+    expect(stepSegments[0].end).toEqual({ center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } });
+    expect(stepSegments[1].start).toEqual(stepBefore[1].start);
+    state.cancelNoteEdit();
+    expect(segmentsOf("step-chain")).toEqual(stepBefore);
   });
 
   it("previews aligned SKY drags only on discrete grid positions", () => {
@@ -1287,7 +1350,7 @@ describe("command history", () => {
     const unchanged = structuredClone(skyArea.segments[1].end);
     const unchangedPreviousEndpoint = structuredClone(skyArea.segments[0].end);
     expect(useEditorStore.getState().beginNoteEdit("调整 SkyArea 宽度")).toBe(true);
-    useEditorStore.getState().previewSkyResize(noteId, "left", 0.8, segmentId, "start");
+    useEditorStore.getState().previewSkyResize(noteId, "left", 0.8, { segmentId, endpoint: "start" });
     useEditorStore.getState().commitNoteEdit();
     skyArea = useEditorStore.getState().bundle?.charts.minimal?.notes[0];
     if (skyArea?.type !== "field") throw new Error("Expected SkyArea");
@@ -1386,8 +1449,7 @@ describe("command history", () => {
         "boundary-field",
         resize.edge,
         resize.requested,
-        "boundary-segment",
-        resize.endpoint,
+        { segmentId: "boundary-segment", endpoint: resize.endpoint },
       );
       const chart = useEditorStore.getState().bundle!.charts.minimal!;
       expect(validateChart(chart).filter((issue) => issue.objectId === "boundary-field")).toEqual([]);

@@ -7,6 +7,7 @@ import {
   skyAreaJoinable,
   skyAreaJoinSpans,
   skyAreaBoundsAt,
+  skyAreaEditPoints,
   skyAreaPointAt,
   skyAreaRenderEndUs,
   skyAreaTimeToleranceUs,
@@ -15,6 +16,7 @@ import {
   orderSkyAreasForMerge,
   rational,
   rationalToNumber,
+  rationalWithDenominator,
   splitSkyAreaAtSegment,
   skyPointBoundsWithinTrack,
   TimingMap,
@@ -301,5 +303,56 @@ describe("SkyArea merge eligibility", () => {
     expect(splitSkyAreaAtSegment(source, "missing", "unused")).toBeUndefined();
     expect(splitSkyAreaAtSegment({ ...source, segments: [source.segments[0]] }, "first", "unused"))
       .toBeUndefined();
+  });
+});
+
+describe("SkyArea edit points", () => {
+  it("lists the chain start, one linked point per continuous join and the chain end", () => {
+    const single = skyArea("single", [skySegment("only", 0, 500_000, skyPoint([1, 2], [1, 4]), skyPoint([3, 4], [1, 5]))]);
+    expect(skyAreaEditPoints(single, lowBpmTiming)).toEqual([
+      { segmentId: "only", endpoint: "start", timeUs: 0, point: skyPoint([1, 2], [1, 4]) },
+      { segmentId: "only", endpoint: "end", timeUs: 500_000, point: skyPoint([3, 4], [1, 5]) },
+    ]);
+
+    const chain = skyArea("chain", [
+      skySegment("first", 0, 400_000, skyPoint([1, 4], [1, 5]), skyPoint([1, 2], [1, 4])),
+      skySegment("second", 400_000, 800_000, skyPoint([1, 2], [1, 4]), skyPoint([3, 5], [1, 5])),
+      // Equal values in a different stored representation still form one join point.
+      skySegment(
+        "third",
+        800_000,
+        1_200_000,
+        { center: rationalWithDenominator(96, 160), width: rationalWithDenominator(32, 160) },
+        skyPoint([3, 4], [1, 8]),
+      ),
+    ]);
+    const points = skyAreaEditPoints(chain, lowBpmTiming);
+    expect(points.map(({ segmentId, endpoint, timeUs, linked }) => ({ segmentId, endpoint, timeUs, linked })))
+      .toEqual([
+        { segmentId: "first", endpoint: "start", timeUs: 0, linked: undefined },
+        { segmentId: "first", endpoint: "end", timeUs: 400_000, linked: { segmentId: "second", endpoint: "start" } },
+        { segmentId: "second", endpoint: "end", timeUs: 800_000, linked: { segmentId: "third", endpoint: "start" } },
+        { segmentId: "third", endpoint: "end", timeUs: 1_200_000, linked: undefined },
+      ]);
+  });
+
+  it("keeps both sides of a discontinuous or separated join editable", () => {
+    const chain = skyArea("chain", [
+      skySegment("first", 0, 400_000, skyPoint([1, 2], [1, 4])),
+      // Same time, different width: a deliberate geometric step.
+      skySegment("step", 400_000, 800_000, skyPoint([1, 2], [1, 3])),
+      // Same geometry, but beyond the 120 BPM connection tolerance.
+      skySegment("gap", 810_000, 1_200_000, skyPoint([1, 2], [1, 3])),
+    ]);
+    expect(skyAreaEditPoints(chain, lowBpmTiming).map(({ segmentId, endpoint, linked }) => (
+      `${segmentId}:${endpoint}${linked ? "+" : ""}`
+    ))).toEqual([
+      "first:start",
+      "first:end",
+      "step:start",
+      "step:end",
+      "gap:start",
+      "gap:end",
+    ]);
   });
 });

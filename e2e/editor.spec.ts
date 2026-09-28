@@ -626,6 +626,76 @@ test("keeps aligned SKY drags and arrow keys on discrete grid positions", async 
   await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
 });
 
+test("resizes every SkyArea chain point and keeps continuous joins together", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("SkyArea Chain Handle Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+
+  const viewport = page.getByTestId("perspective-editor");
+  await waitForSceneReady(viewport);
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const cursor = () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor);
+  const field = (label: string) => page.getByText(label, { exact: true }).locator("..").locator("input");
+  const tab = (index: number) => page.locator(".segment-tabs button").nth(index);
+
+  await page.getByText("SkyArea", { exact: true }).click();
+  await viewport.click({ position: skyPoint(layout, 0.5, 0.1) });
+  await page.getByTitle("从当前末端连续追加").click();
+  await page.getByTitle("从当前末端连续追加").click();
+  await expect(page.getByText("分段链 · 共 3 段", { exact: true })).toBeVisible();
+  // Start, two continuous joins and the chain end each expose a left/right pair.
+  await expect(viewport).toHaveAttribute("data-active-width-handles", "8");
+
+  await tab(0).click();
+  const chainStart = Number(await field("整链开始 (ms)").inputValue());
+  const segmentDuration = Number(await field("持续时间 (ms)").inputValue());
+  const visibleEndUs = Number(await viewport.getAttribute("data-visible-end-us"));
+  const depthAt = (pointIndex: number) => (chainStart + segmentDuration * pointIndex) * 1_000 / visibleEndUs;
+  const dragRightHandle = async (pointIndex: number, fromRatio: number, toRatio: number) => {
+    const from = skyPoint(layout, fromRatio, depthAt(pointIndex));
+    const to = skyPoint(layout, toRatio, depthAt(pointIndex));
+    await viewport.hover({ position: from });
+    await expect.poll(cursor).toBe("ew-resize");
+    await page.mouse.down();
+    await page.mouse.move(box!.x + to.x, box!.y + to.y, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  // The first join moves both sides, so the chain stays continuous.
+  await dragRightHandle(1, 0.625, 0.6875);
+  await expect(tab(0)).toHaveClass(/active/);
+  await expect(field("终点宽度")).toHaveValue("3/8");
+  await expect(field("起点宽度")).toHaveValue("1/4");
+  await tab(1).click();
+  await expect(field("起点宽度")).toHaveValue("3/8");
+  await expect(field("终点宽度")).toHaveValue("1/4");
+
+  // The chain end is resizable without selecting its segment first.
+  await dragRightHandle(3, 0.625, 0.65625);
+  await expect(tab(2)).toHaveClass(/active/);
+  await expect(field("终点宽度")).toHaveValue("5/16");
+  await expect(field("起点宽度")).toHaveValue("1/4");
+
+  // The second join is editable too and also keeps both sides together.
+  await dragRightHandle(2, 0.625, 0.5625);
+  await expect(tab(1)).toHaveClass(/active/);
+  await expect(field("终点宽度")).toHaveValue("1/8");
+  await tab(2).click();
+  await expect(field("起点宽度")).toHaveValue("1/8");
+  await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
+
+  await page.keyboard.press("Control+z");
+  await page.getByRole("button", { name: "下一个对象" }).click();
+  await tab(2).click();
+  await expect(field("起点宽度")).toHaveValue("1/4");
+  await tab(1).click();
+  await expect(field("终点宽度")).toHaveValue("1/4");
+});
+
 test("falls back to Canvas when WebGL is unavailable for a dense native chart", async ({ page }) => {
   await page.addInitScript(() => {
     const originalGetContext = HTMLCanvasElement.prototype.getContext;

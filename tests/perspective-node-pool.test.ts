@@ -5,6 +5,7 @@ import type { VisualNode } from "../src/components/perspective/pixiScene";
 
 let EventBoundary: typeof import("pixi.js").EventBoundary;
 let widthHandleHitArea: typeof import("../src/components/perspective/perspectiveFeedbackRenderer").widthHandleHitArea;
+let chainHandleVerticalBounds: typeof import("../src/components/perspective/perspectiveFeedbackRenderer").chainHandleVerticalBounds;
 let Container: typeof import("pixi.js").Container;
 let PerspectiveNodePool: typeof import("../src/components/perspective/perspectiveNodePool").PerspectiveNodePool;
 
@@ -21,7 +22,7 @@ beforeAll(async () => {
   });
 
   ({ Container, EventBoundary } = await import("pixi.js"));
-  ({ widthHandleHitArea } = await import("../src/components/perspective/perspectiveFeedbackRenderer"));
+  ({ chainHandleVerticalBounds, widthHandleHitArea } = await import("../src/components/perspective/perspectiveFeedbackRenderer"));
   ({ PerspectiveNodePool } = await import("../src/components/perspective/perspectiveNodePool"));
 });
 
@@ -34,6 +35,23 @@ describe("PerspectiveNodePool", () => {
     expect(left.contains(102, 50)).toBe(false);
     expect(right.contains(98, 50)).toBe(false);
     expect(left.contains(100, 50) || right.contains(100, 50)).toBe(false);
+  });
+
+  it("splits crowded SkyArea chain handles between neighbouring screen rows", () => {
+    // Rows of a distant chain: start, first join, second join, end, plus a stepped join row.
+    const rows = [184, 102.3, 77.6, 65.7, 77.6];
+    const join = chainHandleVerticalBounds(rows, 77.6);
+    const end = chainHandleVerticalBounds(rows, 65.7);
+    expect(join).toEqual({ top: (77.6 + 65.7) / 2, bottom: (77.6 + 102.3) / 2 });
+    expect(end).toEqual({ top: -Infinity, bottom: (77.6 + 65.7) / 2 });
+    const joinArea = widthHandleHitArea({ x: 544.3, y: 77.6 }, 533.1, "right", join);
+    const endArea = widthHandleHitArea({ x: 541.4, y: 65.7 }, 533.1, "right", end);
+    expect(joinArea.contains(544.3, 77.6)).toBe(true);
+    expect(endArea.contains(541.4, 65.7)).toBe(true);
+    expect(endArea.contains(544.3, 77.6)).toBe(false);
+    expect(joinArea.contains(541.4, 65.7)).toBe(false);
+    // A lone point keeps the default 26 px row.
+    expect(widthHandleHitArea({ x: 10, y: 50 }, 0, "right", chainHandleVerticalBounds([50], 50)).height).toBe(26);
   });
   it("keeps a distant note's decorative outline from swallowing pointer hits", () => {
     const parent = new Container();

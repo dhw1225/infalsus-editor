@@ -14,6 +14,7 @@ import {
   noteSamples,
   rationalToNumber,
   skyAreaBoundsAt,
+  skyAreaEditPoints,
   skyAreaJoinSpans,
   skyAreaRenderEndUs,
   skyAreaTimesConnected,
@@ -25,11 +26,13 @@ import {
   type GroundNote,
   type NoteV1,
   type PerspectivePoint,
+  type SkyAreaEditPoint,
   type SkyAreaNote,
   type SkyAreaSegment,
   type TimingMap,
 } from "../../core";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
+import { chainHandleVerticalBounds, type VerticalHitBounds } from "./perspectiveFeedbackRenderer";
 import { NOTE_MATERIAL } from "./noteMaterials";
 import {
   acquireGraphics,
@@ -76,8 +79,8 @@ interface PerspectiveObjectRendererOptions {
     ratio: number,
     timeUs: number,
     edge: "left" | "right",
-    segmentId?: string,
-    endpoint?: "start" | "end",
+    skyAreaPoint?: SkyAreaEditPoint,
+    verticalBounds?: VerticalHitBounds,
   ) => void;
   renderGroundWidthHandle: (
     key: string,
@@ -428,35 +431,31 @@ export function renderPerspectiveObjects(
         decorateSelection(node, polygon);
       }
       if (selected.size === 1 && selected.has(note.id)) {
-        const activeSegment = note.segments.find((segment) => segment.id === activeSkyAreaSegmentId)
-          ?? note.segments[0];
-        if (activeSegment) {
-          for (const endpoint of ["start", "end"] as const) {
-            const point = activeSegment[endpoint];
-            const timeUs = endpoint === "start" ? activeSegment.startUs : activeSegment.endUs;
-            const center = rationalToNumber(point.center);
-            const half = rationalToNumber(point.width) / 2;
+        // Every chain boundary is resizable: the start, each join and the end.
+        const visiblePoints = skyAreaEditPoints(note, timing).flatMap((editPoint) => {
+          const depth = depthFor(editPoint.timeUs);
+          return inView(depth) ? [{ editPoint, rowY: skyPoint(layout, 0.5, depth).y }] : [];
+        });
+        const visibleRows = visiblePoints.map(({ rowY }) => rowY);
+        for (const { editPoint, rowY } of visiblePoints) {
+          const center = rationalToNumber(editPoint.point.center);
+          const half = rationalToNumber(editPoint.point.width) / 2;
+          const verticalBounds = chainHandleVerticalBounds(visibleRows, rowY);
+          for (const edge of ["left", "right"] as const) {
             renderWidthHandle(
-              `${note.id}:resize:${activeSegment.id}:${endpoint}:left`,
+              `${note.id}:resize:${editPoint.segmentId}:${editPoint.endpoint}:${edge}`,
               note,
-              center - half,
-              timeUs,
-              "left",
-              activeSegment.id,
-              endpoint,
-            );
-            renderWidthHandle(
-              `${note.id}:resize:${activeSegment.id}:${endpoint}:right`,
-              note,
-              center + half,
-              timeUs,
-              "right",
-              activeSegment.id,
-              endpoint,
+              edge === "left" ? center - half : center + half,
+              editPoint.timeUs,
+              edge,
+              editPoint,
+              verticalBounds,
             );
           }
-          renderDurationHandle(note, activeSegment);
         }
+        const activeSegment = note.segments.find((segment) => segment.id === activeSkyAreaSegmentId)
+          ?? note.segments[0];
+        if (activeSegment) renderDurationHandle(note, activeSegment);
       }
     }
 

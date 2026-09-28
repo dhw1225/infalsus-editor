@@ -21,6 +21,7 @@ import {
   type FlickNote,
   type NoteV1,
   type PerspectivePoint,
+  type SkyAreaEditPoint,
   type SkyAreaNote,
   type SkyAreaSegment,
 } from "../core";
@@ -58,6 +59,7 @@ import {
   renderGroundWidthHandle as renderFeedbackGroundWidthHandle,
   renderTimeRangeMarker,
   renderWidthHandle as renderFeedbackWidthHandle,
+  type VerticalHitBounds,
 } from "./perspective/perspectiveFeedbackRenderer";
 import { PerspectiveInteractionController } from "./perspective/perspectiveInteractionController";
 import { usePerspectiveKeyboardInteractions } from "./perspective/usePerspectiveKeyboardInteractions";
@@ -329,9 +331,16 @@ export function PerspectiveEditor({
       ratio: number,
       timeUs: number,
       edge: "left" | "right",
-      segmentId?: string,
-      endpoint?: "start" | "end",
+      skyAreaPoint?: SkyAreaEditPoint,
+      verticalBounds?: VerticalHitBounds,
     ) => {
+      const center = note.type === "flick" ? note.center : skyAreaPoint?.point.center;
+      if (!center) return;
+      const target = skyAreaPoint && {
+        segmentId: skyAreaPoint.segmentId,
+        endpoint: skyAreaPoint.endpoint,
+        linked: skyAreaPoint.linked,
+      };
       const visible = renderFeedbackWidthHandle(
         { nodePool, layers, layout, depthFor },
         {
@@ -339,9 +348,9 @@ export function PerspectiveEditor({
           note,
           ratio,
           edge,
-          centerRatio: rationalToNumber(note.type === "flick" ? note.center
-            : note.segments.find((segment) => segment.id === segmentId)![endpoint ?? "start"].center),
+          centerRatio: rationalToNumber(center),
           timeUs,
+          verticalBounds,
           onPointerDown: (event) => {
             event.stopPropagation();
             if (event.button === 2) {
@@ -352,15 +361,14 @@ export function PerspectiveEditor({
             if (event.button !== 0) return;
             onSelectionIntent();
             const state = useEditorStore.getState();
-            state.setSelection([note.id], segmentId);
+            state.setSelection([note.id], target?.segmentId);
             if (!state.beginNoteEdit(`调整 ${isSkyAreaNote(note) ? "SkyArea 对称" : "Flick 对称"} 宽度`)) return;
             pointerEditRef.current = {
               kind: "resize",
               noteId: note.id,
               edge,
               anchorTimeUs: timeUs,
-              segmentId,
-              endpoint,
+              target,
             };
           },
         },

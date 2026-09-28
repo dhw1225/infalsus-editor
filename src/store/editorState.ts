@@ -9,6 +9,7 @@ import type {
   NoteV1,
   ProjectBundleV1,
   Rational,
+  SkyAreaEditTarget,
   SkyHorizontalDenominator,
   TimelineObject,
   TimelineView,
@@ -110,12 +111,12 @@ export interface SelectionSlice {
   previewNoteMove: (noteId: string, deltaTimeUs: number, horizontalDelta: number) => void;
   previewSelectionMove: (deltaTimeUs: number, horizontalDelta: number) => void;
   previewGroundResize: (noteId: string, edge: "left" | "right", requestedBoundary: number) => void;
+  /** A SkyArea target is required for SkyAreas and omitted for Flicks. */
   previewSkyResize: (
     noteId: string,
     edge: "left" | "right",
     requestedEdge: number,
-    segmentId?: string,
-    endpoint?: "start" | "end",
+    target?: SkyAreaEditTarget,
   ) => void;
   previewSkyAreaSegmentEnd: (
     noteId: string,

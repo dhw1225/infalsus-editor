@@ -1,4 +1,4 @@
-import type { TimingMap, VisualTimingMap, PlayfieldViewport } from "../../core";
+import type { SkyAreaEditTarget, TimingMap, VisualTimingMap, PlayfieldViewport } from "../../core";
 
 export interface ObjectPointerEdit {
   kind: "move";
@@ -16,8 +16,8 @@ export interface ResizePointerEdit {
   noteId: string;
   edge: "left" | "right";
   anchorTimeUs: number;
-  segmentId?: string;
-  endpoint?: "start" | "end";
+  /** SkyArea endpoint edited by the handle; undefined for a Flick. */
+  target?: SkyAreaEditTarget;
 }
 
 export interface DurationResizePointerEdit {

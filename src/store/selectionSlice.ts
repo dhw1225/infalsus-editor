@@ -19,6 +19,7 @@ import {
   resizeGroundSpan,
   resizeSkyWidthSymmetric,
   selectionHorizontalMode,
+  skyAreaPointsEqual,
   snapSkyPointToDenominator,
   splitSkyAreaAtSegment,
   TimingMap,
@@ -592,16 +593,16 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     };
   }),
 
-  previewSkyResize: (noteId, edge, requestedEdge, segmentId, endpoint) => set((state) => {
+  previewSkyResize: (noteId, edge, requestedEdge, target) => set((state) => {
     const gesture = state.noteEditGesture;
     if (!gesture) return state;
     const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
     const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
     if (!source || (source.type !== "flick" && !isSkyAreaNote(source))) return state;
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
-      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
-      if (!target || target.type !== source.type) return;
-      if (target.type === "flick" && source.type === "flick") {
+      const draftNote = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      if (!draftNote || draftNote.type !== source.type) return;
+      if (draftNote.type === "flick" && source.type === "flick") {
         const resized = resizeSkyWidthSymmetric(
           { center: source.center, width: source.width },
           edge,
@@ -609,21 +610,31 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
           undefined,
           skyDenominator,
         );
-        target.center = resized.center;
-        target.width = resized.width;
+        draftNote.center = resized.center;
+        draftNote.width = resized.width;
         return;
       }
-      if (!isSkyAreaNote(target) || !isSkyAreaNote(source) || !segmentId || !endpoint) return;
-      const sourceSegment = source.segments.find((segment) => segment.id === segmentId);
-      const targetSegment = target.segments.find((segment) => segment.id === segmentId);
-      if (!sourceSegment || !targetSegment) return;
-      targetSegment[endpoint] = resizeSkyWidthSymmetric(
-        sourceSegment[endpoint],
+      if (!isSkyAreaNote(draftNote) || !isSkyAreaNote(source) || !target) return;
+      const sourcePoint = source.segments.find((segment) => segment.id === target.segmentId)?.[target.endpoint];
+      const targetSegment = draftNote.segments.find((segment) => segment.id === target.segmentId);
+      if (!sourcePoint || !targetSegment) return;
+      const resized = resizeSkyWidthSymmetric(
+        sourcePoint,
         edge,
         requestedEdge,
         undefined,
         skyDenominator,
       );
+      targetSegment[target.endpoint] = resized;
+      // A continuous join moves both sides together; a join whose sides already differ keeps
+      // the other side unchanged.
+      const linked = target.linked;
+      if (!linked) return;
+      const linkedSource = source.segments.find((segment) => segment.id === linked.segmentId)?.[linked.endpoint];
+      const linkedSegment = draftNote.segments.find((segment) => segment.id === linked.segmentId);
+      if (linkedSource && linkedSegment && skyAreaPointsEqual(linkedSource, sourcePoint)) {
+        linkedSegment[linked.endpoint] = structuredClone(resized);
+      }
     });
     return {
       bundle,
