@@ -702,19 +702,18 @@ test("drags a selected Hold tail to change its duration", async ({ page }) => {
   await expect(viewport).toHaveAttribute("data-active-duration-handles", "1");
 });
 
-test("resizes every SkyArea chain point and keeps continuous joins together", async ({ page }) => {
+/** Creates a three-segment SkyArea chain and returns helpers for its endpoint rows. */
+async function createSkyAreaChain(page: Page, title: string) {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("工程名").fill("SkyArea Chain Handle Test");
+  await dialog.getByLabel("工程名").fill(title);
   await dialog.getByRole("button", { name: "创建工程" }).click();
 
   const viewport = page.getByTestId("perspective-editor");
   await waitForSceneReady(viewport);
-  const box = await viewport.boundingBox();
-  expect(box).not.toBeNull();
-  const layout = createPerspectiveLayout(box!.width, box!.height);
-  const cursor = () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor);
+  const box = (await viewport.boundingBox())!;
+  const layout = createPerspectiveLayout(box.width, box.height);
   const field = (label: string) => page.getByText(label, { exact: true }).locator("..").locator("input");
   const tab = (index: number) => page.locator(".segment-tabs button").nth(index);
 
@@ -723,53 +722,150 @@ test("resizes every SkyArea chain point and keeps continuous joins together", as
   await page.getByTitle("从当前末端连续追加").click();
   await page.getByTitle("从当前末端连续追加").click();
   await expect(page.getByText("分段链 · 共 3 段", { exact: true })).toBeVisible();
-  // Start, two continuous joins and the chain end each expose a left/right pair.
-  await expect(viewport).toHaveAttribute("data-active-width-handles", "8");
-
   await tab(0).click();
-  const chainStart = Number(await field("整链开始 (ms)").inputValue());
-  const segmentDuration = Number(await field("持续时间 (ms)").inputValue());
+  const chainStartMs = Number(await field("整链开始 (ms)").inputValue());
+  const segmentMs = Number(await field("持续时间 (ms)").inputValue());
   const visibleEndUs = Number(await viewport.getAttribute("data-visible-end-us"));
-  const depthAt = (pointIndex: number) => (chainStart + segmentDuration * pointIndex) * 1_000 / visibleEndUs;
-  const dragRightHandle = async (pointIndex: number, fromRatio: number, toRatio: number) => {
+  /** Depth of chain point 0 (start) to 3 (end) for a chain starting at `startMs`. */
+  const depthAt = (pointIndex: number, startMs = chainStartMs) => (
+    (startMs + segmentMs * pointIndex) * 1_000 / visibleEndUs
+  );
+  return { viewport, box, layout, field, tab, depthAt };
+}
+
+test("edits each SkyArea endpoint independently with width and centre handles", async ({ page }) => {
+  const { viewport, box, layout, field, tab, depthAt } = await createSkyAreaChain(page, "SkyArea Endpoint Handle Test");
+  const cursor = () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor);
+  // Every endpoint of the three segments has its own width pair and centre handle.
+  await expect(viewport).toHaveAttribute("data-active-width-handles", "12");
+  await expect(viewport).toHaveAttribute("data-active-center-handles", "6");
+
+  /**
+   * Drags a handle of chain point `pointIndex`. At a join the previous segment's end owns the
+   * lower half of the row (+2 px) and the next segment's start the upper half (-2 px).
+   */
+  const dragHandle = async (pointIndex: number, fromRatio: number, toRatio: number, rowOffset = 0) => {
     const from = skyPoint(layout, fromRatio, depthAt(pointIndex));
     const to = skyPoint(layout, toRatio, depthAt(pointIndex));
-    await viewport.hover({ position: from });
+    await viewport.hover({ position: { x: from.x, y: from.y + rowOffset } });
     await expect.poll(cursor).toBe("ew-resize");
     await page.mouse.down();
-    await page.mouse.move(box!.x + to.x, box!.y + to.y, { steps: 4 });
+    await page.mouse.move(box.x + to.x, box.y + to.y + rowOffset, { steps: 4 });
     await page.mouse.up();
   };
 
-  // The first join moves both sides, so the chain stays continuous.
-  await dragRightHandle(1, 0.625, 0.6875);
+  // Lower half of the first join: only the first segment's end widens.
+  await dragHandle(1, 0.625, 0.6875, 2);
   await expect(tab(0)).toHaveClass(/active/);
   await expect(field("终点宽度")).toHaveValue("3/8");
-  await expect(field("起点宽度")).toHaveValue("1/4");
+  await expect(field("终点中心")).toHaveValue("1/2");
   await tab(1).click();
-  await expect(field("起点宽度")).toHaveValue("3/8");
-  await expect(field("终点宽度")).toHaveValue("1/4");
-
-  // The chain end is resizable without selecting its segment first.
-  await dragRightHandle(3, 0.625, 0.65625);
-  await expect(tab(2)).toHaveClass(/active/);
-  await expect(field("终点宽度")).toHaveValue("5/16");
   await expect(field("起点宽度")).toHaveValue("1/4");
 
-  // The second join is editable too and also keeps both sides together.
-  await dragRightHandle(2, 0.625, 0.5625);
+  // Upper half of the same join: only the second segment's start centre moves.
+  await dragHandle(1, 0.5, 0.5 + 3 / 64, -2);
   await expect(tab(1)).toHaveClass(/active/);
-  await expect(field("终点宽度")).toHaveValue("1/8");
-  await tab(2).click();
-  await expect(field("起点宽度")).toHaveValue("1/8");
+  await expect(field("起点中心")).toHaveValue("35/64");
+  await expect(field("起点宽度")).toHaveValue("1/4");
+  await expect(field("终点中心")).toHaveValue("1/2");
+  await tab(0).click();
+  await expect(field("终点中心")).toHaveValue("1/2");
+  await expect(field("终点宽度")).toHaveValue("3/8");
+
+  // The chain end has a full centre handle and keeps its width while moving.
+  await dragHandle(3, 0.5, 0.5 - 4 / 64);
+  await expect(tab(2)).toHaveClass(/active/);
+  await expect(field("终点中心")).toHaveValue("7/16");
+  await expect(field("终点宽度")).toHaveValue("1/4");
+  await expect(field("起点中心")).toHaveValue("1/2");
   await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
 
   await page.keyboard.press("Control+z");
   await page.getByRole("button", { name: "下一个对象" }).click();
   await tab(2).click();
-  await expect(field("起点宽度")).toHaveValue("1/4");
+  await expect(field("终点中心")).toHaveValue("1/2");
   await tab(1).click();
-  await expect(field("终点宽度")).toHaveValue("1/4");
+  await expect(field("起点中心")).toHaveValue("35/64");
+});
+
+test("moves the clicked SkyArea segment and the whole chain after a double-click", async ({ page }) => {
+  const { viewport, box, layout, field, tab, depthAt } = await createSkyAreaChain(page, "SkyArea Segment Move Test");
+  /**
+   * Depth of the second segment's middle for a chain starting at `startMs`: halfway between the
+   * endpoint rows on screen, clear of the handles of both rows.
+   */
+  const secondSegmentMiddleDepth = (startMs?: number) => depthAtY(
+    layout,
+    "sky",
+    (skyPoint(layout, 0.5, depthAt(1, startMs)).y + skyPoint(layout, 0.5, depthAt(2, startMs)).y) / 2,
+  )!;
+  const middleDepth = secondSegmentMiddleDepth();
+  // Off the centre line, beside the first segment's time diamond just above the first join.
+  const at = (ratio: number, depth = middleDepth) => skyPoint(layout, ratio, depth);
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(box.x + from.x, box.y + from.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + to.x, box.y + to.y, { steps: 5 });
+  };
+  const scope = page.locator(".skyarea-scope-note");
+  const chainStart = field("整链开始 (ms)");
+
+  await page.keyboard.press("v");
+  await viewport.click({ position: at(0.5 + 5 / 64) });
+  await expect(viewport).toHaveAttribute("data-skyarea-selection-scope", "segment");
+  await expect(tab(1)).toHaveClass(/active/);
+  await expect(scope).toHaveAttribute("data-scope", "segment");
+
+  // A segment drag moves only that segment sideways; the chain keeps its time. Waiting past the
+  // double-click interval keeps the drag's press from completing a double-click on the segment.
+  await page.waitForTimeout(600);
+  const segmentTarget = at(0.5 + 8 / 64);
+  await drag(at(0.5 + 5 / 64), { x: segmentTarget.x, y: segmentTarget.y - 12 });
+  await expect(page.locator(".status-message"))
+    .toHaveText("分段选择只水平移动当前段；双击 SkyArea 选中整体后可移动时间");
+  await page.mouse.up();
+  await expect(field("起点中心")).toHaveValue("35/64");
+  await expect(field("终点中心")).toHaveValue("35/64");
+  await tab(0).click();
+  const originalStartMs = Number(await chainStart.inputValue());
+  await expect(field("终点中心")).toHaveValue("1/2");
+  await tab(2).click();
+  await expect(field("起点中心")).toHaveValue("1/2");
+
+  // Left/Right apply the same segment scope, one grid step per press.
+  await viewport.click({ position: at(0.5 + 8 / 64) });
+  await expect(tab(1)).toHaveClass(/active/);
+  await page.keyboard.press("ArrowLeft");
+  await expect(field("起点中心")).toHaveValue("17/32");
+  await tab(0).click();
+  await expect(field("终点中心")).toHaveValue("1/2");
+
+  // A double-click selects the whole SkyArea; dragging it then moves every segment and time.
+  await page.waitForTimeout(600);
+  await viewport.dblclick({ position: at(0.5 + 7 / 64) });
+  await expect(viewport).toHaveAttribute("data-skyarea-selection-scope", "whole");
+  await expect(scope).toHaveAttribute("data-scope", "whole");
+  await drag(at(0.5 + 7 / 64), at(0.5 + 5 / 64, middleDepth + 0.08));
+  await page.mouse.up();
+  await expect(viewport).toHaveAttribute("data-skyarea-selection-scope", "whole");
+  await tab(0).click();
+  await expect.poll(async () => Number(await chainStart.inputValue())).toBeGreaterThan(originalStartMs);
+  await expect(field("起点中心")).toHaveValue("15/32");
+  await tab(1).click();
+  await expect(field("起点中心")).toHaveValue("1/2");
+  await tab(2).click();
+  await expect(field("终点中心")).toHaveValue("15/32");
+  await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
+
+  // Clicking a segment of the whole selection without dragging selects just that segment.
+  await tab(0).click();
+  const movedStartMs = Number(await chainStart.inputValue());
+  await viewport.click({ position: at(0.5 + 5 / 64, secondSegmentMiddleDepth(movedStartMs)) });
+  await expect(viewport).toHaveAttribute("data-skyarea-selection-scope", "segment");
+  await expect(tab(1)).toHaveClass(/active/);
+  await expect(field("起点中心")).toHaveValue("1/2");
+  await tab(0).click();
+  expect(Number(await chainStart.inputValue())).toBe(movedStartMs);
 });
 
 test("falls back to Canvas when WebGL is unavailable for a dense native chart", async ({ page }) => {
@@ -1318,9 +1414,11 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.keyboard.up("ArrowRight");
   expect(rationalInputNumber(await flickCenterInput.inputValue())).toBeGreaterThan(beforeFreeNudge);
 
-  // Make room for symmetric widening after the preceding continuous right nudge.
+  // Make room for symmetric widening after the preceding continuous right nudge. The field shows
+  // its old value until the committed edit re-renders the Inspector.
   await flickCenterInput.fill("1/2");
   await flickCenterInput.press("Enter");
+  await expect(flickCenterInput).toHaveValue("1/2");
   const flickCenter = rationalInputNumber(await flickCenterInput.inputValue());
   const flickTimeUs = Number(await noteTime.inputValue()) * 1_000;
   const flickDepth = flickTimeUs / Number(await viewport.getAttribute("data-visible-end-us"));

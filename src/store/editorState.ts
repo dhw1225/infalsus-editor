@@ -9,7 +9,7 @@ import type {
   NoteV1,
   ProjectBundleV1,
   Rational,
-  SkyAreaEditTarget,
+  SkyAreaEndpointRef,
   SkyHorizontalDenominator,
   TimelineObject,
   TimelineView,
@@ -29,6 +29,8 @@ export interface NoteEditGesture {
   before: ProjectBundleV1;
   activeDifficulty: Difficulty;
   selectedIds: string[];
+  /** A segment-scoped SkyArea move translates only this segment and keeps the chain's time. */
+  skyAreaSegmentId?: string;
   patches: Patch[];
   inversePatches: Patch[];
 }
@@ -85,6 +87,11 @@ export interface SelectionSlice {
   timeRangeEndUs?: number;
   timeRangePhase: "start" | "end";
   activeSkyAreaSegmentId?: string;
+  /**
+   * The single selected SkyArea whose selection is scoped to its active segment. Any other
+   * selection, including a double-click, selects SkyAreas as a whole.
+   */
+  skyAreaSegmentScopeId?: string;
   noteEditGesture?: NoteEditGesture;
   clipboard?: EditorClipboard;
   alert?: EditorAlert;
@@ -97,6 +104,10 @@ export interface SelectionSlice {
   clearTimeRangeSelection: () => void;
   applySelectionInspectorUpdate: (update: SelectionInspectorUpdate) => boolean;
   setActiveSkyAreaSegment: (segmentId?: string) => void;
+  /** Selects one SkyArea segment; moving the selection then translates only that segment. */
+  selectSkyAreaSegment: (noteId: string, segmentId: string) => void;
+  /** Selects every segment of a SkyArea so moving it translates the whole chain. */
+  selectWholeSkyArea: (noteId: string, segmentId?: string) => void;
   showAlert: (title: string, message: string) => void;
   dismissAlert: () => void;
   setStatusMessage: (message: string) => void;
@@ -116,8 +127,10 @@ export interface SelectionSlice {
     noteId: string,
     edge: "left" | "right",
     requestedEdge: number,
-    target?: SkyAreaEditTarget,
+    target?: SkyAreaEndpointRef,
   ) => void;
+  /** Translates one SkyArea endpoint centre horizontally while keeping its width. */
+  previewSkyAreaCenter: (noteId: string, target: SkyAreaEndpointRef, horizontalDelta: number) => void;
   previewSkyAreaSegmentEnd: (
     noteId: string,
     segmentId: string,

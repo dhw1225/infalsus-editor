@@ -694,67 +694,155 @@ describe("command history", () => {
     expect(useEditorStore.getState().past).toHaveLength(historyBeforeMove + 1);
   });
 
-  it("resizes a continuous SkyArea join on both sides and keeps a stepped join independent", () => {
+  it("resizes and moves each side of a SkyArea join independently", () => {
     const state = useEditorStore.getState();
     state.execute("准备 SkyArea 连接点", (draft) => {
-      draft.charts.minimal!.notes.push(
-        storeSkyArea("join-chain", [
-          storeSkySegment("join-first", 0, 400_000, storeSkyPoint([1, 4], [1, 8]), storeSkyPoint([1, 2], [1, 4])),
-          storeSkySegment("join-second", 400_000, 800_000, storeSkyPoint([1, 2], [1, 4]), storeSkyPoint([3, 4], [1, 8])),
-        ]),
-        storeSkyArea("step-chain", [
-          storeSkySegment("step-first", 1_000_000, 1_400_000, storeSkyPoint([1, 2], [1, 4])),
-          storeSkySegment("step-second", 1_400_000, 1_800_000, storeSkyPoint([1, 2], [1, 3])),
-        ]),
-      );
+      draft.charts.minimal!.notes.push(storeSkyArea("join-chain", [
+        storeSkySegment("join-first", 0, 400_000, storeSkyPoint([1, 4], [1, 8]), storeSkyPoint([1, 2], [1, 4])),
+        storeSkySegment("join-second", 400_000, 800_000, storeSkyPoint([1, 2], [1, 4]), storeSkyPoint([3, 4], [1, 8])),
+      ]));
     });
-    const segmentsOf = (id: string) => {
-      const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === id);
+    const segmentsOf = () => {
+      const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "join-chain");
       if (note?.type !== "field") throw new Error("Expected SkyArea");
       return note.segments;
     };
-    const before = structuredClone(segmentsOf("join-chain"));
-    const joinTarget = {
-      segmentId: "join-first",
-      endpoint: "end" as const,
-      linked: { segmentId: "join-second", endpoint: "start" as const },
-    };
-
+    const before = structuredClone(segmentsOf());
     state.setSelection(["join-chain"], "join-first");
     const history = useEditorStore.getState().past.length;
+
+    // Width: only the previous segment's end changes; the next start keeps its geometry.
     expect(state.beginNoteEdit("调整连接点宽度")).toBe(true);
-    for (const requestedEdge of [0.7, 0.75]) state.previewSkyResize("join-chain", "right", requestedEdge, joinTarget);
-    let segments = segmentsOf("join-chain");
-    const resizedJoin = { center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } };
-    expect(segments[0].end).toEqual(resizedJoin);
-    expect(segments[1].start).toEqual(resizedJoin);
-    expect(segments[0].start).toEqual(before[0].start);
-    expect(segments[1].end).toEqual(before[1].end);
+    state.previewSkyResize("join-chain", "right", 0.75, { segmentId: "join-first", endpoint: "end" });
+    let segments = segmentsOf();
+    expect(segments[0].end).toEqual({ center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } });
+    expect(segments[1].start).toEqual(before[1].start);
     state.commitNoteEdit();
-    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+
+    // Centre on the aligned grid: whole steps only, less than half a step keeps the source.
+    expect(state.beginNoteEdit("移动连接点中心")).toBe(true);
+    const target = { segmentId: "join-second", endpoint: "start" as const };
+    state.previewSkyAreaCenter("join-chain", target, 0.4 / 64);
+    expect(segmentsOf()[1].start).toEqual(before[1].start);
+    state.previewSkyAreaCenter("join-chain", target, 5.3 / 64);
+    segments = segmentsOf();
+    expect(segments[1].start).toEqual({ center: { numerator: 37, denominator: 64 }, width: { numerator: 16, denominator: 64 } });
+    expect(segments[0].end).toEqual({ center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } });
+    expect(segments[1].end).toEqual(before[1].end);
+    // The width keeps the centre inside the closed SKY interval.
+    state.previewSkyAreaCenter("join-chain", target, 2);
+    expect(segmentsOf()[1].start).toEqual({ center: { numerator: 56, denominator: 64 }, width: { numerator: 16, denominator: 64 } });
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 2);
     expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
       .filter((issue) => issue.objectId === "join-chain")).toEqual([]);
 
-    state.undo();
-    expect(segmentsOf("join-chain")).toEqual(before);
-    state.redo();
-    segments = segmentsOf("join-chain");
-    expect([segments[0].end, segments[1].start]).toEqual([resizedJoin, resizedJoin]);
-
-    // A stale link never overwrites a side that already differs.
-    const stepBefore = structuredClone(segmentsOf("step-chain"));
-    state.setSelection(["step-chain"], "step-first");
-    expect(state.beginNoteEdit("调整台阶连接点宽度")).toBe(true);
-    state.previewSkyResize("step-chain", "left", 0.25, {
-      segmentId: "step-first",
-      endpoint: "end",
-      linked: { segmentId: "step-second", endpoint: "start" },
-    });
-    const stepSegments = segmentsOf("step-chain");
-    expect(stepSegments[0].end).toEqual({ center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } });
-    expect(stepSegments[1].start).toEqual(stepBefore[1].start);
+    // Without alignment the centre follows the pointer offset exactly and keeps the width.
+    state.setSkySnapEnabled(false);
+    expect(state.beginNoteEdit("精细移动端点中心")).toBe(true);
+    state.previewSkyAreaCenter("join-chain", { segmentId: "join-first", endpoint: "start" }, -0.1);
+    segments = segmentsOf();
+    expect(rationalToNumber(segments[0].start.center)).toBeCloseTo(0.15);
+    expect(segments[0].start.width).toEqual(rational(1, 8));
+    state.previewSkyAreaCenter("join-chain", { segmentId: "join-first", endpoint: "start" }, -1);
+    expect(segmentsOf()[0].start.center).toEqual(rational(1, 16));
     state.cancelNoteEdit();
-    expect(segmentsOf("step-chain")).toEqual(stepBefore);
+    expect(segmentsOf()[0].start).toEqual(before[0].start);
+    expect(useEditorStore.getState().past).toHaveLength(history + 2);
+
+    state.undo();
+    state.undo();
+    expect(segmentsOf()).toEqual(before);
+  });
+
+  it("scopes a SkyArea move to the selected segment and moves everything after a whole selection", () => {
+    const state = useEditorStore.getState();
+    state.execute("准备分段 SkyArea", (draft) => {
+      draft.charts.minimal!.notes.push(
+        storeSkyArea("scope-chain", [
+          storeSkySegment("scope-first", 1_000_000, 1_400_000, storeSkyPoint([1, 4], [1, 8]), storeSkyPoint([1, 2], [1, 4])),
+          storeSkySegment("scope-second", 1_400_000, 1_800_000, storeSkyPoint([1, 2], [1, 4])),
+          storeSkySegment("scope-third", 1_800_000, 2_200_000, storeSkyPoint([1, 2], [1, 4]), storeSkyPoint([3, 4], [1, 8])),
+        ]),
+        storeSkyArea("scope-single", [
+          storeSkySegment("scope-only", 3_000_000, 3_400_000, storeSkyPoint([1, 2], [1, 4])),
+        ]),
+      );
+    });
+    const noteOf = (id: string) => {
+      const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === id);
+      if (note?.type !== "field") throw new Error("Expected SkyArea");
+      return note;
+    };
+    const before = structuredClone(noteOf("scope-chain"));
+    const history = useEditorStore.getState().past.length;
+
+    state.selectSkyAreaSegment("scope-chain", "scope-second");
+    expect(useEditorStore.getState()).toMatchObject({
+      selectedIds: ["scope-chain"],
+      activeSkyAreaSegmentId: "scope-second",
+      skyAreaSegmentScopeId: "scope-chain",
+    });
+    expect(state.beginNoteEdit("平移当前段")).toBe(true);
+    expect(useEditorStore.getState().noteEditGesture?.skyAreaSegmentId).toBe("scope-second");
+    state.previewSelectionMove(250_000, 3 / 64);
+    let chain = noteOf("scope-chain");
+    // Only the selected segment moves, and the chain keeps its time.
+    expect(chain.segments.map(({ startUs, endUs }) => [startUs, endUs]))
+      .toEqual(before.segments.map(({ startUs, endUs }) => [startUs, endUs]));
+    expect(chain.segments[1].start).toEqual({ center: { numerator: 35, denominator: 64 }, width: { numerator: 16, denominator: 64 } });
+    expect(chain.segments[1].end).toEqual({ center: { numerator: 35, denominator: 64 }, width: { numerator: 16, denominator: 64 } });
+    expect(chain.segments[0]).toEqual(before.segments[0]);
+    expect(chain.segments[2]).toEqual(before.segments[2]);
+    expect(useEditorStore.getState().statusMessage).toBe("分段选择只水平移动当前段；双击 SkyArea 选中整体后可移动时间");
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+
+    // Time-only movement of a selected segment changes nothing and records no history.
+    expect(state.beginNoteEdit("时间移动当前段")).toBe(true);
+    state.previewSelectionMove(250_000, 0);
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+
+    state.selectWholeSkyArea("scope-chain", "scope-second");
+    expect(useEditorStore.getState()).toMatchObject({
+      selectedIds: ["scope-chain"],
+      activeSkyAreaSegmentId: "scope-second",
+      skyAreaSegmentScopeId: undefined,
+    });
+    const beforeWholeMove = structuredClone(noteOf("scope-chain"));
+    expect(state.beginNoteEdit("整体平移")).toBe(true);
+    expect(useEditorStore.getState().noteEditGesture?.skyAreaSegmentId).toBeUndefined();
+    state.previewSelectionMove(250_000, -2 / 64);
+    chain = noteOf("scope-chain");
+    chain.segments.forEach((segment, index) => {
+      const source = beforeWholeMove.segments[index];
+      expect([segment.startUs, segment.endUs]).toEqual([source.startUs + 250_000, source.endUs + 250_000]);
+      expect(rationalToNumber(segment.start.center)).toBeCloseTo(rationalToNumber(source.start.center) - 2 / 64);
+      expect(rationalToNumber(segment.end.center)).toBeCloseTo(rationalToNumber(source.end.center) - 2 / 64);
+    });
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 2);
+
+    // A single-segment SkyArea is its own whole chain, so a segment selection still moves time.
+    state.selectSkyAreaSegment("scope-single", "scope-only");
+    expect(state.beginNoteEdit("移动单段 SkyArea")).toBe(true);
+    expect(useEditorStore.getState().noteEditGesture?.skyAreaSegmentId).toBeUndefined();
+    state.previewSelectionMove(100_000, 0);
+    state.commitNoteEdit();
+    expect(noteOf("scope-single").segments[0].startUs).toBe(3_100_000);
+
+    // Any other selection change returns to whole selection.
+    state.selectSkyAreaSegment("scope-chain", "scope-first");
+    state.setSelection(["scope-chain"], "scope-first");
+    expect(useEditorStore.getState().skyAreaSegmentScopeId).toBeUndefined();
+    state.selectSkyAreaSegment("scope-chain", "scope-first");
+    state.toggleSelection("scope-single", "scope-only");
+    expect(useEditorStore.getState().skyAreaSegmentScopeId).toBeUndefined();
+    state.selectSkyAreaSegment("scope-chain", "scope-first");
+    state.undo();
+    state.setSelection([]);
+    expect(useEditorStore.getState().skyAreaSegmentScopeId).toBeUndefined();
   });
 
   it("drags a Hold tail with ground overlap protection and one history entry", () => {

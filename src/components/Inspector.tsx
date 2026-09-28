@@ -468,6 +468,7 @@ function SkyAreaSegmentInspector({
   const setSkyAreaSegmentDuration = useEditorStore((state) => state.setSkyAreaSegmentDuration);
   const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
   const setActiveSkyAreaSegment = useEditorStore((state) => state.setActiveSkyAreaSegment);
+  const segmentScoped = useEditorStore((state) => state.skyAreaSegmentScopeId === note.id);
   const playing = useEditorStore((state) => state.playing);
   const noteEditGesture = useEditorStore((state) => state.noteEditGesture);
   const requestedIndex = note.segments.findIndex((item) => item.id === activeSkyAreaSegmentId);
@@ -520,6 +521,13 @@ function SkyAreaSegmentInspector({
           </button>
         ))}
       </div>
+      {note.segments.length > 1 && (
+        <p className="skyarea-scope-note" data-scope={segmentScoped ? "segment" : "whole"}>
+          {segmentScoped
+            ? `拖动或左右键只水平移动第 ${safeIndex + 1} 段；双击 SkyArea 选中整体`
+            : "已选中整体：拖动整体平移；单击某段只编辑该段"}
+        </p>
+      )}
       <NumberField
         key={`${note.id}:${segment.id}:start`}
         label={safeIndex === 0 ? "整链开始 (ms)" : "分段开始 (ms)"}

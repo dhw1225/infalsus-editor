@@ -98,11 +98,44 @@ export function isFlickNote(note: NoteV1): note is FlickNote {
   return note.type === "flick";
 }
 
+/**
+ * Returns the segment a move of the current selection is scoped to: the active segment of a
+ * single, segment-selected SkyArea chain. A single-segment SkyArea moves as a whole.
+ */
+export function skyAreaMoveSegmentId(
+  notes: readonly NoteV1[],
+  selection: {
+    selectedIds: readonly string[];
+    activeSkyAreaSegmentId?: string;
+    skyAreaSegmentScopeId?: string;
+  },
+): string | undefined {
+  const { activeSkyAreaSegmentId, selectedIds, skyAreaSegmentScopeId } = selection;
+  if (selectedIds.length !== 1 || selectedIds[0] !== skyAreaSegmentScopeId) return undefined;
+  const note = notes.find((item) => item.id === skyAreaSegmentScopeId);
+  if (!note || !isSkyAreaNote(note) || note.segments.length < 2) return undefined;
+  return note.segments.some((segment) => segment.id === activeSkyAreaSegmentId)
+    ? activeSkyAreaSegmentId
+    : undefined;
+}
+
+function movedSkyPoints(
+  note: FlickNote | SkyAreaNote,
+  skyAreaSegmentId?: string,
+) {
+  return isSkyAreaNote(note) && skyAreaSegmentId !== undefined
+    ? note.segments
+      .filter((segment) => segment.id === skyAreaSegmentId)
+      .flatMap((segment) => [segment.start, segment.end])
+    : noteSkyPoints(note);
+}
+
 export function selectionHorizontalDeltas(
   notes: readonly NoteV1[],
   events: readonly ControlEvent[],
   requestedDelta: number,
   skyDenominator?: number,
+  skyAreaSegmentId?: string,
 ): { groundDelta: number; skyDelta: number } {
   const groundNotes = notes.filter(
     (note): note is GroundNote => note.type === "tap" || note.type === "hold",
@@ -119,7 +152,11 @@ export function selectionHorizontalDeltas(
       ? clampedGroundTranslation(groundNotes, requestedDelta, laneEvents.map((event) => event.lane))
       : 0,
     skyDelta: horizontalMode === "sky" && skyNotes.length > 0
-      ? clampedSkyPointTranslation(skyNotes.flatMap(noteSkyPoints), requestedDelta, skyDenominator)
+      ? clampedSkyPointTranslation(
+        skyNotes.flatMap((note) => movedSkyPoints(note, skyAreaSegmentId)),
+        requestedDelta,
+        skyDenominator,
+      )
       : 0,
   };
 }
@@ -130,6 +167,7 @@ export function translateNote(
   groundDelta: number,
   skyDelta: number,
   skyDenominator?: number,
+  skyAreaSegmentId?: string,
 ): void {
   shiftNoteTime(note, deltaTimeUs);
   if (groundDelta === 0 && skyDelta === 0) return;
@@ -149,6 +187,7 @@ export function translateNote(
     }
   } else {
     for (const segment of note.segments) {
+      if (skyAreaSegmentId !== undefined && segment.id !== skyAreaSegmentId) continue;
       segment.start = skyDenominator === undefined
         ? { ...segment.start, center: translatedSkyCenter(segment.start.center, skyDelta) }
         : translatedSkyPoint(segment.start, skyDelta, skyDenominator);

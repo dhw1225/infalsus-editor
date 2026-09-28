@@ -1,4 +1,4 @@
-import { rational, rationalEquals, rationalToNumber } from "./rational";
+import { rational, rationalToNumber } from "./rational";
 import { skyPointFromBounds } from "./noteEditing";
 import { noteEndUs, noteStartUs } from "./types";
 import type { Easing, Rational, SkyAreaNote, SkyAreaPoint, SkyAreaSegment } from "./types";
@@ -128,49 +128,42 @@ export interface SkyAreaEndpointRef {
   endpoint: "start" | "end";
 }
 
-/** A SkyArea width edit; `linked` is the coincident other side of a continuous join. */
-export interface SkyAreaEditTarget extends SkyAreaEndpointRef {
-  linked?: SkyAreaEndpointRef;
-}
-
-export interface SkyAreaEditPoint extends SkyAreaEditTarget {
+export interface SkyAreaEditPoint extends SkyAreaEndpointRef {
   timeUs: number;
   point: SkyAreaPoint;
-}
-
-export function skyAreaPointsEqual(left: SkyAreaPoint, right: SkyAreaPoint): boolean {
-  return rationalEquals(left.center, right.center) && rationalEquals(left.width, right.width);
+  /** The endpoint meets the neighbouring segment's opposite endpoint within the time tolerance. */
+  joined: boolean;
 }
 
 /**
- * Lists every editable boundary of a SkyArea chain: its start, each join and its end. A join
- * whose sides are connected in time and share one centre/width is a single point that edits
- * both sides together; any other join keeps both endpoints separately editable.
+ * Lists every editable SkyArea endpoint: the start and end of each segment. Both sides of a
+ * join stay separately editable, so neighbouring segments need not meet at the same geometry;
+ * `joined` marks the sides that share a join's time.
  */
 export function skyAreaEditPoints(
   note: SkyAreaNote,
   timing: SkyAreaTimingTolerance,
 ): SkyAreaEditPoint[] {
-  const continuousJoin = (previous: SkyAreaSegment, next: SkyAreaSegment) => (
-    skyAreaTimesConnected(previous.endUs, next.startUs, timing)
-    && skyAreaPointsEqual(previous.end, next.start)
-  );
-  const points: SkyAreaEditPoint[] = [];
-  note.segments.forEach((segment, index) => {
+  return note.segments.flatMap((segment, index) => {
     const previous = note.segments[index - 1];
-    if (!previous || !continuousJoin(previous, segment)) {
-      points.push({ segmentId: segment.id, endpoint: "start", timeUs: segment.startUs, point: segment.start });
-    }
     const next = note.segments[index + 1];
-    points.push({
-      segmentId: segment.id,
-      endpoint: "end",
-      timeUs: segment.endUs,
-      point: segment.end,
-      linked: next && continuousJoin(segment, next) ? { segmentId: next.id, endpoint: "start" } : undefined,
-    });
+    return [
+      {
+        segmentId: segment.id,
+        endpoint: "start" as const,
+        timeUs: segment.startUs,
+        point: segment.start,
+        joined: previous !== undefined && skyAreaTimesConnected(previous.endUs, segment.startUs, timing),
+      },
+      {
+        segmentId: segment.id,
+        endpoint: "end" as const,
+        timeUs: segment.endUs,
+        point: segment.end,
+        joined: next !== undefined && skyAreaTimesConnected(segment.endUs, next.startUs, timing),
+      },
+    ];
   });
-  return points;
 }
 
 /** Returns whether two SkyAreas can be joined without changing either endpoint. */

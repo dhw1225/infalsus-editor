@@ -28,9 +28,21 @@ import type {
   MarqueeSelection,
   MutableRef,
   PointerEdit,
+  SkyAreaClick,
 } from "./perspectiveInteractionTypes";
 import type { PerspectiveSelectionRegistry } from "./perspectiveSelection";
 import { updateMarqueeGraphic } from "./perspectiveFeedbackRenderer";
+
+/** SKY ratio of a screen x at a depth; not clamped, so drag offsets beyond the track still count. */
+export function skyRatioAtScreenX(
+  layout: ReturnType<typeof import("../../core").createPerspectiveLayout>,
+  x: number,
+  depth: number,
+): number {
+  const left = skyPoint(layout, 0, depth).x;
+  const right = skyPoint(layout, 1, depth).x;
+  return (x - left) / Math.max(1, right - left);
+}
 
 interface PerspectiveInteractionControllerOptions {
   chart: ChartV1;
@@ -46,11 +58,13 @@ interface PerspectiveInteractionControllerOptions {
   pointerEditRef: MutableRef<PointerEdit | null>;
   marqueeRef: MutableRef<MarqueeSelection | null>;
   marqueeGraphicRef: MutableRef<Graphics | null>;
+  skyAreaClickRef: MutableRef<SkyAreaClick | null>;
   selectionRegistry: PerspectiveSelectionRegistry;
   handleRangePointer: (event: FederatedPointerEvent, fallbackTimeUs?: number) => boolean;
   placeAtPointer: (event: FederatedPointerEvent) => boolean;
   onSelectionIntent: () => void;
   onSeek: (timeUs: number) => void;
+  onSkyAreaSegmentClick: (noteId: string, segmentId: string) => void;
 }
 
 export class PerspectiveInteractionController {
@@ -81,10 +95,12 @@ export class PerspectiveInteractionController {
       marqueeRef,
       onSelectionIntent,
       onSeek,
+      onSkyAreaSegmentClick,
       placeAtPointer,
       pointerEditRef,
       scrubRef,
       selectionRegistry,
+      skyAreaClickRef,
       timing,
       trackSpeed,
       visualTiming,
@@ -134,6 +150,17 @@ export class PerspectiveInteractionController {
       const state = useEditorStore.getState();
       if (cancel) state.cancelNoteEdit();
       else if (edit.kind !== "move" || edit.started) state.commitNoteEdit();
+      if (edit.kind !== "move" || !edit.skyAreaPress) return;
+      const press = edit.skyAreaPress;
+      // Only a completed click can start a double-click; a drag or cancel never does.
+      if (cancel || edit.started) {
+        skyAreaClickRef.current = null;
+        return;
+      }
+      if (press.selectsSegmentOnClick) onSkyAreaSegmentClick(press.noteId, press.segmentId);
+      skyAreaClickRef.current = press.doubleClick
+        ? null
+        : { noteId: press.noteId, atMs: press.pressedAtMs, x: edit.startX, y: edit.startY };
     };
 
     app.stage.removeAllListeners();
@@ -184,11 +211,13 @@ export class PerspectiveInteractionController {
         return;
       }
       if (edit.kind === "resize") {
-        const depth = depthFor(edit.anchorTimeUs);
-        const left = skyPoint(layout, 0, depth).x;
-        const right = skyPoint(layout, 1, depth).x;
-        const ratio = Math.min(1, Math.max(0, (event.global.x - left) / Math.max(1, right - left)));
-        state.previewSkyResize(edit.noteId, edit.edge, ratio, edit.target);
+        const ratio = skyRatioAtScreenX(layout, event.global.x, depthFor(edit.anchorTimeUs));
+        state.previewSkyResize(edit.noteId, edit.edge, Math.min(1, Math.max(0, ratio)), edit.target);
+        return;
+      }
+      if (edit.kind === "sky-center") {
+        const ratio = skyRatioAtScreenX(layout, event.global.x, depthFor(edit.anchorTimeUs));
+        state.previewSkyAreaCenter(edit.noteId, edit.target, ratio - edit.startRatio);
         return;
       }
       if (!edit.started && Math.hypot(event.global.x - edit.startX, event.global.y - edit.startY) < 4) return;
@@ -218,10 +247,16 @@ export class PerspectiveInteractionController {
         ? laneAtX(layout, event.global.x, pointerDepth)
           ?? (event.global.x < layout.centerX ? 0 : 5)
         : undefined;
-      const horizontal = groundPosition?.laneCoordinate
-        ?? skyPosition?.ratio
-        ?? lanePosition
-        ?? edit.startHorizontal;
+      // A segment of a SkyArea chain keeps its time, so the pointer's SKY ratio is read at the
+      // depth where the drag started rather than at the pointer's current depth.
+      const segmentScoped = edit.layer === "sky"
+        && useEditorStore.getState().noteEditGesture?.skyAreaSegmentId !== undefined;
+      const horizontal = segmentScoped
+        ? skyRatioAtScreenX(layout, event.global.x, edit.startDepth)
+        : groundPosition?.laneCoordinate
+          ?? skyPosition?.ratio
+          ?? lanePosition
+          ?? edit.startHorizontal;
       state.previewSelectionMove(
         targetTimeUs - edit.anchorTimeUs,
         horizontal - edit.startHorizontal,

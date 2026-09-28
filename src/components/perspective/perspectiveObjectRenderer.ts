@@ -33,7 +33,11 @@ import {
   type TimingMap,
 } from "../../core";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
-import { chainHandleVerticalBounds, type VerticalHitBounds } from "./perspectiveFeedbackRenderer";
+import {
+  chainHandleVerticalBounds,
+  type JoinHandleSide,
+  type VerticalHitBounds,
+} from "./perspectiveFeedbackRenderer";
 import { NOTE_MATERIAL } from "./noteMaterials";
 import {
   acquireGraphics,
@@ -58,6 +62,8 @@ interface PerspectiveObjectRendererOptions {
   selected: ReadonlySet<string>;
   hoveredId?: string;
   activeSkyAreaSegmentId?: string;
+  /** Segment of the single selected SkyArea that a move is scoped to; unset for a whole selection. */
+  skyAreaMoveSegmentId?: string;
   currentTimeUs: number;
   visibleEndUs: number;
   timing: TimingMap;
@@ -76,12 +82,17 @@ interface PerspectiveObjectRendererOptions {
   ) => void;
   renderWidthHandle: (
     key: string,
-    note: FlickNote | SkyAreaNote,
+    note: FlickNote,
     ratio: number,
     timeUs: number,
     edge: "left" | "right",
-    skyAreaPoint?: SkyAreaEditPoint,
-    verticalBounds?: VerticalHitBounds,
+  ) => void;
+  /** Width and centre handles of one SkyArea endpoint. */
+  renderSkyAreaEndpointHandles: (
+    note: SkyAreaNote,
+    editPoint: SkyAreaEditPoint,
+    verticalBounds: VerticalHitBounds,
+    side?: JoinHandleSide,
   ) => void;
   renderGroundWidthHandle: (
     key: string,
@@ -117,8 +128,10 @@ export function renderPerspectiveObjects(
     registerSelectionShape,
     renderDurationHandle,
     renderGroundWidthHandle,
+    renderSkyAreaEndpointHandles,
     renderWidthHandle,
     selected,
+    skyAreaMoveSegmentId,
     timing,
     visibleEndUs,
   } = options;
@@ -129,14 +142,17 @@ export function renderPerspectiveObjects(
     node: VisualNode,
     points: PerspectivePoint[],
     closed = true,
+    /** Selected, but outside the segment a move is scoped to. */
+    secondary = false,
   ) => {
     if (hoveredId !== node.objectId && !selected.has(node.objectId)) return;
     if (closed) node.edit.poly(flatten(points));
     else line(node.edit, points);
+    const isSelected = selected.has(node.objectId);
     node.edit.stroke({
-      color: selected.has(node.objectId) ? THEME.selected : THEME.hovered,
-      alpha: selected.has(node.objectId) ? 0.98 : 0.78,
-      width: selected.has(node.objectId) ? 2.2 : 1.4,
+      color: isSelected ? THEME.selected : THEME.hovered,
+      alpha: isSelected ? (secondary ? 0.5 : 0.98) : 0.78,
+      width: isSelected ? (secondary ? 1.2 : 2.2) : 1.4,
     });
   };
   let visibleNoteHeads = 0;
@@ -431,30 +447,28 @@ export function renderPerspectiveObjects(
         }
         node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
         bindNoteInteraction(node, note, "SKYAREA", segment.id);
-        decorateSelection(node, polygon);
+        decorateSelection(
+          node,
+          polygon,
+          true,
+          skyAreaMoveSegmentId !== undefined && segment.id !== skyAreaMoveSegmentId,
+        );
       }
       if (selected.size === 1 && selected.has(note.id)) {
-        // Every chain boundary is resizable: the start, each join and the end.
+        // Every segment endpoint is editable. At a join the next segment's start owns the
+        // upper half of the row and the previous segment's end the lower half.
         const visiblePoints = skyAreaEditPoints(note, timing).flatMap((editPoint) => {
           const depth = depthFor(editPoint.timeUs);
           return inView(depth) ? [{ editPoint, rowY: skyPoint(layout, 0.5, depth).y }] : [];
         });
         const visibleRows = visiblePoints.map(({ rowY }) => rowY);
         for (const { editPoint, rowY } of visiblePoints) {
-          const center = rationalToNumber(editPoint.point.center);
-          const half = rationalToNumber(editPoint.point.width) / 2;
-          const verticalBounds = chainHandleVerticalBounds(visibleRows, rowY);
-          for (const edge of ["left", "right"] as const) {
-            renderWidthHandle(
-              `${note.id}:resize:${editPoint.segmentId}:${editPoint.endpoint}:${edge}`,
-              note,
-              edge === "left" ? center - half : center + half,
-              editPoint.timeUs,
-              edge,
-              editPoint,
-              verticalBounds,
-            );
-          }
+          renderSkyAreaEndpointHandles(
+            note,
+            editPoint,
+            chainHandleVerticalBounds(visibleRows, rowY),
+            editPoint.joined ? (editPoint.endpoint === "start" ? "upper" : "lower") : undefined,
+          );
         }
         const activeSegment = note.segments.find((segment) => segment.id === activeSkyAreaSegmentId)
           ?? note.segments[0];

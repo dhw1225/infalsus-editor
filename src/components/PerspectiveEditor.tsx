@@ -27,6 +27,7 @@ import {
   type SkyAreaSegment,
 } from "../core";
 import { useEditorStore } from "../store/editorStore";
+import { skyAreaMoveSegmentId } from "../store/editorStoreHelpers";
 import {
   playbackPositionUs,
   usePlaybackPositionStore,
@@ -52,20 +53,31 @@ import { usePerspectivePixi } from "./perspective/usePerspectivePixi";
 import type {
   MarqueeSelection,
   PointerEdit,
+  SkyAreaBodyPress,
+  SkyAreaClick,
 } from "./perspective/perspectiveInteractionTypes";
 import {
   addJudgementScrubHandles,
   createMarqueeGraphic,
+  renderCenterHandle as renderFeedbackCenterHandle,
   renderDurationHandle as renderFeedbackDurationHandle,
   renderGroundWidthHandle as renderFeedbackGroundWidthHandle,
   renderTimeRangeMarker,
   renderWidthHandle as renderFeedbackWidthHandle,
+  type JoinHandleSide,
   type VerticalHitBounds,
 } from "./perspective/perspectiveFeedbackRenderer";
-import { PerspectiveInteractionController } from "./perspective/perspectiveInteractionController";
+import {
+  PerspectiveInteractionController,
+  skyRatioAtScreenX,
+} from "./perspective/perspectiveInteractionController";
 import { usePerspectiveKeyboardInteractions } from "./perspective/usePerspectiveKeyboardInteractions";
 import { createPerspectiveVisibilityIndex } from "./perspective/perspectiveVisibilityIndex";
 import { currentPerspectiveVisualTestConfig } from "./perspective/visualTestConfig";
+
+/** A second SkyArea body click within this interval and distance selects the whole SkyArea. */
+const SKY_AREA_DOUBLE_CLICK_MS = 500;
+const SKY_AREA_DOUBLE_CLICK_DISTANCE = 8;
 
 export function PerspectiveEditor({
   chart,
@@ -91,6 +103,7 @@ export function PerspectiveEditor({
   const pointerEditRef = useRef<PointerEdit | null>(null);
   const marqueeRef = useRef<MarqueeSelection | null>(null);
   const marqueeGraphicRef = useRef<Graphics | null>(null);
+  const skyAreaClickRef = useRef<SkyAreaClick | null>(null);
   const sceneReadyGenerationRef = useRef(0);
   const [hoveredId, setHoveredId] = useState<string>();
   const playbackTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
@@ -102,6 +115,7 @@ export function PerspectiveEditor({
   const timeRangeEndUs = useEditorStore((state) => state.timeRangeEndUs);
   const timeRangePhase = useEditorStore((state) => state.timeRangePhase);
   const activeSkyAreaSegmentId = useEditorStore((state) => state.activeSkyAreaSegmentId);
+  const skyAreaSegmentScopeId = useEditorStore((state) => state.skyAreaSegmentScopeId);
   const tool = useEditorStore((state) => state.tool);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const skySnapEnabled = useEditorStore((state) => state.skySnapEnabled);
@@ -153,6 +167,7 @@ export function PerspectiveEditor({
     const layout = createPerspectiveLayout(width, height);
     const pointerEdit = pointerEditRef.current;
     const skyEditActive = pointerEdit?.kind === "resize"
+      || pointerEdit?.kind === "sky-center"
       || (pointerEdit?.kind === "move" && pointerEdit.layer === "sky");
     const horizontalGridLines = renderSkyHorizontalGrid(
       layers,
@@ -166,6 +181,14 @@ export function PerspectiveEditor({
       .filter((note): note is NoteV1 => note !== undefined);
     const selectedGround = selectedNotes.some((note) => note.type === "tap" || note.type === "hold");
     const selectedSky = selectedNotes.some((note) => note.type === "flick" || isSkyAreaNote(note));
+    const selectedSkyArea = selectedIds.length === 1 && selectedNotes[0] && isSkyAreaNote(selectedNotes[0])
+      ? selectedNotes[0]
+      : undefined;
+    const skyAreaMoveSegment = skyAreaMoveSegmentId(chart.notes, {
+      selectedIds,
+      activeSkyAreaSegmentId,
+      skyAreaSegmentScopeId,
+    });
     const singleGridSurface = showGroundGrid !== showSkyGrid;
     const highlightedGround = singleGridSurface ? showGroundGrid : selectedGround;
     const highlightedSky = singleGridSurface ? showSkyGrid : selectedSky;
@@ -183,6 +206,7 @@ export function PerspectiveEditor({
       events: visibleObjects.events.filter((event) => controlEventVisible(event, controlEventFocus)),
     };
     let visibleWidthHandles = 0;
+    let visibleCenterHandles = 0;
     let visibleGroundWidthHandles = 0;
     let visibleDurationHandles = 0;
     let activeDurationHandle: PerspectivePoint | undefined;
@@ -265,6 +289,68 @@ export function PerspectiveEditor({
       return false;
     };
 
+    const selectSkyAreaSegment = (note: SkyAreaNote, segmentId: string) => {
+      const state = useEditorStore.getState();
+      state.selectSkyAreaSegment(note.id, segmentId);
+      const segmentIndex = note.segments.findIndex((segment) => segment.id === segmentId);
+      state.setStatusMessage(note.segments.length > 1
+        ? `已选择 SkyArea 第 ${segmentIndex + 1} 段；双击选中整个 SkyArea`
+        : "已选择 SKYAREA");
+    };
+
+    /**
+     * A click selects one SkyArea segment and a double-click the whole SkyArea. Pressing a
+     * SkyArea that is already selected as a whole, or as part of a larger selection, keeps that
+     * selection so it can be dragged; a click without a drag then selects the pressed segment.
+     */
+    const pressSkyAreaBody = (
+      note: SkyAreaNote,
+      segmentId: string,
+      event: FederatedPointerEvent,
+    ): SkyAreaBodyPress => {
+      const state = useEditorStore.getState();
+      const pressedAtMs = performance.now();
+      const lastClick = skyAreaClickRef.current;
+      const doubleClick = lastClick !== null
+        && lastClick.noteId === note.id
+        && pressedAtMs - lastClick.atMs <= SKY_AREA_DOUBLE_CLICK_MS
+        && Math.hypot(event.global.x - lastClick.x, event.global.y - lastClick.y) <= SKY_AREA_DOUBLE_CLICK_DISTANCE;
+      const segmentSelected = state.selectedIds.length === 1
+        && state.selectedIds[0] === note.id
+        && state.skyAreaSegmentScopeId === note.id;
+      const selectsSegmentOnClick = !doubleClick && state.selectedIds.includes(note.id) && !segmentSelected;
+      if (doubleClick) {
+        state.selectWholeSkyArea(note.id, segmentId);
+      } else if (!selectsSegmentOnClick) {
+        selectSkyAreaSegment(note, segmentId);
+      }
+      return { noteId: note.id, segmentId, pressedAtMs, selectsSegmentOnClick, doubleClick };
+    };
+
+    /** Right-click on a handle force-places like the surface below; returns true for a primary press. */
+    const primaryHandlePress = (event: FederatedPointerEvent): boolean => {
+      event.stopPropagation();
+      if (event.button === 2) {
+        onSelectionIntent();
+        placeAtPointer(event);
+        return false;
+      }
+      if (event.button !== 0) return false;
+      onSelectionIntent();
+      return true;
+    };
+
+    /** Focuses a handle's SkyArea segment without changing a whole or segment selection. */
+    const focusSkyAreaSegment = (note: SkyAreaNote, segmentId: string) => {
+      const state = useEditorStore.getState();
+      if (state.selectedIds.length === 1 && state.selectedIds[0] === note.id) {
+        state.setActiveSkyAreaSegment(segmentId);
+      } else {
+        state.setSelection([note.id], segmentId);
+      }
+      return useEditorStore.getState();
+    };
+
     const bindNoteInteraction = (
       node: VisualNode,
       note: NoteV1,
@@ -297,11 +383,13 @@ export function PerspectiveEditor({
           state.toggleSelection(note.id, skyAreaSegmentId);
           return;
         }
-        const alreadySelected = state.selectedIds.includes(note.id);
-        if (!alreadySelected || (isSkyAreaNote(note) && skyAreaSegmentId !== undefined)) {
-          state.setSelection([note.id], skyAreaSegmentId);
+        let skyAreaPress: SkyAreaBodyPress | undefined;
+        if (isSkyAreaNote(note) && skyAreaSegmentId !== undefined) {
+          skyAreaPress = pressSkyAreaBody(note, skyAreaSegmentId, event);
+        } else {
+          if (!state.selectedIds.includes(note.id)) state.setSelection([note.id]);
+          state.setStatusMessage(`已选择 ${label}`);
         }
-        state.setStatusMessage(`已选择 ${label}`);
         const layer = note.type === "tap" || note.type === "hold" ? "ground" : "sky";
         const groundPosition = layer === "ground"
           ? groundPositionAtScreen(layout, event.global.x, event.global.y)
@@ -320,6 +408,7 @@ export function PerspectiveEditor({
           startHorizontal: groundPosition?.laneCoordinate ?? skyPosition!.ratio,
           anchorTimeUs: isSkyAreaNote(note) ? note.segments[0]?.startUs ?? 0 : note.timeUs,
           started: false,
+          skyAreaPress,
         };
       });
       node.interaction.on("pointerover", () => setHoveredId(note.id));
@@ -328,20 +417,11 @@ export function PerspectiveEditor({
 
     const renderWidthHandle = (
       key: string,
-      note: FlickNote | SkyAreaNote,
+      note: FlickNote,
       ratio: number,
       timeUs: number,
       edge: "left" | "right",
-      skyAreaPoint?: SkyAreaEditPoint,
-      verticalBounds?: VerticalHitBounds,
     ) => {
-      const center = note.type === "flick" ? note.center : skyAreaPoint?.point.center;
-      if (!center) return;
-      const target = skyAreaPoint && {
-        segmentId: skyAreaPoint.segmentId,
-        endpoint: skyAreaPoint.endpoint,
-        linked: skyAreaPoint.linked,
-      };
       const visible = renderFeedbackWidthHandle(
         { nodePool, layers, layout, depthFor },
         {
@@ -349,32 +429,78 @@ export function PerspectiveEditor({
           note,
           ratio,
           edge,
-          centerRatio: rationalToNumber(center),
+          centerRatio: rationalToNumber(note.center),
           timeUs,
-          verticalBounds,
           onPointerDown: (event) => {
-            event.stopPropagation();
-            if (event.button === 2) {
-              onSelectionIntent();
-              placeAtPointer(event);
-              return;
-            }
-            if (event.button !== 0) return;
-            onSelectionIntent();
+            if (!primaryHandlePress(event)) return;
             const state = useEditorStore.getState();
-            state.setSelection([note.id], target?.segmentId);
-            if (!state.beginNoteEdit(`调整 ${isSkyAreaNote(note) ? "SkyArea 对称" : "Flick 对称"} 宽度`)) return;
-            pointerEditRef.current = {
-              kind: "resize",
-              noteId: note.id,
-              edge,
-              anchorTimeUs: timeUs,
-              target,
-            };
+            state.setSelection([note.id]);
+            if (!state.beginNoteEdit("调整 Flick 对称宽度")) return;
+            pointerEditRef.current = { kind: "resize", noteId: note.id, edge, anchorTimeUs: timeUs };
           },
         },
       );
       if (visible) visibleWidthHandles += 1;
+    };
+
+    const renderSkyAreaEndpointHandles = (
+      note: SkyAreaNote,
+      editPoint: SkyAreaEditPoint,
+      verticalBounds: VerticalHitBounds,
+      side?: JoinHandleSide,
+    ) => {
+      const target = { segmentId: editPoint.segmentId, endpoint: editPoint.endpoint };
+      const center = rationalToNumber(editPoint.point.center);
+      const halfWidth = rationalToNumber(editPoint.point.width) / 2;
+      const context = { nodePool, layers, layout, depthFor };
+      for (const edge of ["left", "right"] as const) {
+        const visible = renderFeedbackWidthHandle(context, {
+          key: `${note.id}:resize:${editPoint.segmentId}:${editPoint.endpoint}:${edge}`,
+          note,
+          ratio: edge === "left" ? center - halfWidth : center + halfWidth,
+          centerRatio: center,
+          edge,
+          timeUs: editPoint.timeUs,
+          verticalBounds,
+          side,
+          onPointerDown: (event) => {
+            if (!primaryHandlePress(event)) return;
+            const state = focusSkyAreaSegment(note, target.segmentId);
+            if (!state.beginNoteEdit("调整 SkyArea 端点宽度")) return;
+            pointerEditRef.current = {
+              kind: "resize",
+              noteId: note.id,
+              edge,
+              anchorTimeUs: editPoint.timeUs,
+              target,
+            };
+          },
+        });
+        if (visible) visibleWidthHandles += 1;
+      }
+      const centerVisible = renderFeedbackCenterHandle(context, {
+        key: `${note.id}:center:${editPoint.segmentId}:${editPoint.endpoint}`,
+        note,
+        ratio: center,
+        leftRatio: center - halfWidth,
+        rightRatio: center + halfWidth,
+        timeUs: editPoint.timeUs,
+        verticalBounds,
+        side,
+        onPointerDown: (event) => {
+          if (!primaryHandlePress(event)) return;
+          const state = focusSkyAreaSegment(note, target.segmentId);
+          if (!state.beginNoteEdit("移动 SkyArea 端点中心")) return;
+          pointerEditRef.current = {
+            kind: "sky-center",
+            noteId: note.id,
+            target,
+            anchorTimeUs: editPoint.timeUs,
+            startRatio: skyRatioAtScreenX(layout, event.global.x, depthFor(editPoint.timeUs)),
+          };
+        },
+      });
+      if (centerVisible) visibleCenterHandles += 1;
     };
 
     const renderGroundWidthHandle = (
@@ -393,14 +519,7 @@ export function PerspectiveEditor({
           edge,
           timeUs,
           onPointerDown: (event) => {
-            event.stopPropagation();
-            if (event.button === 2) {
-              onSelectionIntent();
-              placeAtPointer(event);
-              return;
-            }
-            if (event.button !== 0) return;
-            onSelectionIntent();
+            if (!primaryHandlePress(event)) return;
             const state = useEditorStore.getState();
             state.setSelection([note.id]);
             if (!state.beginNoteEdit("Resize ground width")) return;
@@ -428,16 +547,10 @@ export function PerspectiveEditor({
           note,
           segment,
           onPointerDown: (event, endpoint, handlePoint) => {
-            event.stopPropagation();
-            if (event.button === 2) {
-              onSelectionIntent();
-              placeAtPointer(event);
-              return;
-            }
-            if (event.button !== 0) return;
-            onSelectionIntent();
-            const state = useEditorStore.getState();
-            state.setSelection([note.id], segment?.id);
+            if (!primaryHandlePress(event)) return;
+            let state = useEditorStore.getState();
+            if (note.type === "hold" || !segment) state.setSelection([note.id]);
+            else state = focusSkyAreaSegment(note, segment.id);
             if (!state.beginNoteEdit(note.type === "hold" ? "调整 Hold 时长" : "调整 SkyArea 时长")) return;
             pointerEditRef.current = {
               kind: "duration-resize",
@@ -477,6 +590,7 @@ export function PerspectiveEditor({
       selected,
       hoveredId,
       activeSkyAreaSegmentId,
+      skyAreaMoveSegmentId: skyAreaMoveSegment,
       currentTimeUs,
       visibleEndUs,
       timing,
@@ -484,6 +598,7 @@ export function PerspectiveEditor({
       registerSelectionShape,
       bindNoteInteraction,
       renderWidthHandle,
+      renderSkyAreaEndpointHandles,
       renderGroundWidthHandle,
       renderDurationHandle,
       bindEventInteraction: (marker, event, depth) => {
@@ -555,11 +670,16 @@ export function PerspectiveEditor({
       pointerEditRef,
       marqueeRef,
       marqueeGraphicRef,
+      skyAreaClickRef,
       selectionRegistry,
       handleRangePointer,
       placeAtPointer,
       onSelectionIntent,
       onSeek,
+      onSkyAreaSegmentClick: (noteId, segmentId) => {
+        const note = notesById.get(noteId);
+        if (note && isSkyAreaNote(note)) selectSkyAreaSegment(note, segmentId);
+      },
     });
     addJudgementScrubHandles(layers, layout, interactionController.beginScrub);
     const marqueeGraphic = createMarqueeGraphic(layers);
@@ -568,6 +688,11 @@ export function PerspectiveEditor({
     hostRef.current?.setAttribute("data-visible-end-us", String(visibleEndUs));
     hostRef.current?.setAttribute("data-visible-skyarea-segments", String(visibleSkyAreaSegments));
     hostRef.current?.setAttribute("data-active-width-handles", String(visibleWidthHandles));
+    hostRef.current?.setAttribute("data-active-center-handles", String(visibleCenterHandles));
+    hostRef.current?.setAttribute(
+      "data-skyarea-selection-scope",
+      selectedSkyArea ? (skyAreaMoveSegment ? "segment" : "whole") : "",
+    );
     hostRef.current?.setAttribute("data-active-ground-width-handles", String(visibleGroundWidthHandles));
     hostRef.current?.setAttribute("data-active-duration-handles", String(visibleDurationHandles));
     hostRef.current?.setAttribute("data-duration-handle-x", activeDurationHandle ? String(activeDurationHandle.x) : "");
@@ -651,6 +776,7 @@ export function PerspectiveEditor({
   }, [
     activeSkyAreaSegmentId,
     chart,
+    skyAreaSegmentScopeId,
     controlEventFocus,
     currentTimeUs,
     hoveredId,

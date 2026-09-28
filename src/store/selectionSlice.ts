@@ -1,6 +1,7 @@
 import { produceWithPatches, type Draft } from "immer";
 import {
   canMergeSkyAreas,
+  clampedSkyPointTranslation,
   compareRational,
   createId,
   createSkyAreaNote,
@@ -19,10 +20,11 @@ import {
   resizeGroundSpan,
   resizeSkyWidthSymmetric,
   selectionHorizontalMode,
-  skyAreaPointsEqual,
   snapSkyPointToDenominator,
   splitSkyAreaAtSegment,
   TimingMap,
+  translatedSkyCenter,
+  translatedSkyPoint,
   type ChartV1,
   type ControlEvent,
   type NoteV1,
@@ -37,6 +39,7 @@ import {
   isGroundNote,
   selectionHorizontalDeltas,
   shiftNoteTime,
+  skyAreaMoveSegmentId,
   translateControlEvent,
   translateNote,
 } from "./editorStoreHelpers";
@@ -54,6 +57,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
   timeRangeEndUs: undefined,
   timeRangePhase: "start",
   activeSkyAreaSegmentId: undefined,
+  skyAreaSegmentScopeId: undefined,
   noteEditGesture: undefined,
   clipboard: undefined,
   alert: undefined,
@@ -67,6 +71,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
   setSelection: (selectedIds, activeSkyAreaSegmentId) => set({
     selectedIds: [...new Set(selectedIds)],
     activeSkyAreaSegmentId: new Set(selectedIds).size === 1 ? activeSkyAreaSegmentId : undefined,
+    skyAreaSegmentScopeId: undefined,
   }),
   toggleSelection: (id, skyAreaSegmentId) => set((state) => {
     const selectedIds = state.selectedIds.includes(id)
@@ -77,6 +82,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       activeSkyAreaSegmentId: selectedIds.length === 1 && selectedIds[0] === id
         ? skyAreaSegmentId
         : undefined,
+      skyAreaSegmentScopeId: undefined,
     };
   }),
   setTimeRangeStart: (timeUs) => set((state) => {
@@ -104,6 +110,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       timeRangePhase: "start",
       selectedIds,
       activeSkyAreaSegmentId: undefined,
+      skyAreaSegmentScopeId: undefined,
       statusMessage: selectedIds.length > 0
         ? `时间范围内已选择 ${selectedIds.length} 个对象`
         : "时间范围内未找到对象",
@@ -286,6 +293,20 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     return false;
   },
   setActiveSkyAreaSegment: (activeSkyAreaSegmentId) => set({ activeSkyAreaSegmentId }),
+  selectSkyAreaSegment: (noteId, segmentId) => set({
+    selectedIds: [noteId],
+    activeSkyAreaSegmentId: segmentId,
+    skyAreaSegmentScopeId: noteId,
+  }),
+  selectWholeSkyArea: (noteId, segmentId) => set((state) => ({
+    selectedIds: [noteId],
+    activeSkyAreaSegmentId: segmentId
+      ?? (state.selectedIds.length === 1 && state.selectedIds[0] === noteId
+        ? state.activeSkyAreaSegmentId
+        : undefined),
+    skyAreaSegmentScopeId: undefined,
+    statusMessage: "已选中整个 SkyArea，拖动将整体平移",
+  })),
   showAlert: (title, message) => set({ alert: { title, message } }),
   dismissAlert: () => set({ alert: undefined }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
@@ -313,6 +334,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         set({
           selectedIds: conflictId ? [conflictId] : [],
           activeSkyAreaSegmentId: undefined,
+          skyAreaSegmentScopeId: undefined,
           statusMessage: "该位置与已有地面按键轨道范围重叠",
         });
         return undefined;
@@ -382,7 +404,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       }
     });
     if (!committed || tool === "select") return undefined;
-    set({ selectedIds: [id] });
+    set({ selectedIds: [id], skyAreaSegmentScopeId: undefined });
     return id;
   },
 
@@ -509,6 +531,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         before: state.bundle,
         activeDifficulty: state.activeDifficulty,
         selectedIds: [...state.selectedIds],
+        skyAreaSegmentId: skyAreaMoveSegmentId(state.bundle.charts[state.activeDifficulty]?.notes ?? [], state),
         patches: [],
         inversePatches: [],
       },
@@ -525,7 +548,10 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const sourceNotes = sourceChart.notes.filter((note) => selected.has(note.id));
     const sourceEvents = sourceChart.events.filter((event) => selected.has(event.id));
     if (sourceNotes.length + sourceEvents.length === 0) return state;
-    const safeDeltaTimeUs = Math.round(deltaTimeUs);
+    const segmentScope = gesture.skyAreaSegmentId;
+    const requestedDeltaTimeUs = Math.round(deltaTimeUs);
+    // A segment keeps its chain's time; only a whole SkyArea selection moves through time.
+    const safeDeltaTimeUs = segmentScope === undefined ? requestedDeltaTimeUs : 0;
     // Aligned SKY movement is always whole grid steps; less than half a step keeps the source.
     const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
     const { groundDelta, skyDelta } = selectionHorizontalDeltas(
@@ -533,6 +559,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       sourceEvents,
       horizontalDelta,
       skyDenominator,
+      segmentScope,
     );
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
       const chart = draft.charts[gesture.activeDifficulty];
@@ -545,6 +572,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
           groundDelta,
           skyDelta,
           skyDenominator,
+          segmentScope,
         );
       }
       for (const target of chart.events) {
@@ -559,12 +587,17 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     return {
       bundle,
       noteEditGesture: { ...gesture, patches, inversePatches },
+      ...(segmentScope !== undefined && requestedDeltaTimeUs !== 0
+        ? { statusMessage: "分段选择只水平移动当前段；双击 SkyArea 选中整体后可移动时间" }
+        : {}),
     };
   }),
 
   previewNoteMove: (noteId, deltaTimeUs, horizontalDelta) => {
     const state = get();
-    if (!state.selectedIds.includes(noteId)) set({ selectedIds: [noteId], activeSkyAreaSegmentId: undefined });
+    if (!state.selectedIds.includes(noteId)) {
+      set({ selectedIds: [noteId], activeSkyAreaSegmentId: undefined, skyAreaSegmentScopeId: undefined });
+    }
     get().previewSelectionMove(deltaTimeUs, horizontalDelta);
   },
 
@@ -618,23 +651,41 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       const sourcePoint = source.segments.find((segment) => segment.id === target.segmentId)?.[target.endpoint];
       const targetSegment = draftNote.segments.find((segment) => segment.id === target.segmentId);
       if (!sourcePoint || !targetSegment) return;
-      const resized = resizeSkyWidthSymmetric(
+      // Only the handled endpoint changes; the other side of a join keeps its own geometry.
+      targetSegment[target.endpoint] = resizeSkyWidthSymmetric(
         sourcePoint,
         edge,
         requestedEdge,
         undefined,
         skyDenominator,
       );
-      targetSegment[target.endpoint] = resized;
-      // A continuous join moves both sides together; a join whose sides already differ keeps
-      // the other side unchanged.
-      const linked = target.linked;
-      if (!linked) return;
-      const linkedSource = source.segments.find((segment) => segment.id === linked.segmentId)?.[linked.endpoint];
-      const linkedSegment = draftNote.segments.find((segment) => segment.id === linked.segmentId);
-      if (linkedSource && linkedSegment && skyAreaPointsEqual(linkedSource, sourcePoint)) {
-        linkedSegment[linked.endpoint] = structuredClone(resized);
-      }
+    });
+    return {
+      bundle,
+      noteEditGesture: { ...gesture, patches, inversePatches },
+    };
+  }),
+
+  previewSkyAreaCenter: (noteId, target, horizontalDelta) => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture || !Number.isFinite(horizontalDelta)) return state;
+    const source = gesture.before.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+    if (!source || !isSkyAreaNote(source)) return state;
+    const sourcePoint = source.segments.find((segment) => segment.id === target.segmentId)?.[target.endpoint];
+    if (!sourcePoint) return state;
+    const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
+    // The same bounded, grid-aware translation as a whole-object move, applied to one endpoint.
+    const delta = clampedSkyPointTranslation([sourcePoint], horizontalDelta, skyDenominator);
+    const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
+      if (delta === 0) return;
+      const draftNote = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      const targetSegment = draftNote && isSkyAreaNote(draftNote)
+        ? draftNote.segments.find((segment) => segment.id === target.segmentId)
+        : undefined;
+      if (!targetSegment) return;
+      targetSegment[target.endpoint] = skyDenominator === undefined
+        ? { ...sourcePoint, center: translatedSkyCenter(sourcePoint.center, delta) }
+        : translatedSkyPoint(sourcePoint, delta, skyDenominator);
     });
     return {
       bundle,
@@ -753,7 +804,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       target.events = target.events.filter((event) => !selected.has(event.id));
     });
     if (!committed) return false;
-    set({ clipboard, selectedIds: [], activeSkyAreaSegmentId: undefined });
+    set({ clipboard, selectedIds: [], activeSkyAreaSegmentId: undefined, skyAreaSegmentScopeId: undefined });
     return true;
   },
 
@@ -792,6 +843,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     set({
       selectedIds: [...notes.map((note) => note.id), ...events.map((event) => event.id)],
       activeSkyAreaSegmentId: undefined,
+      skyAreaSegmentScopeId: undefined,
     });
     return true;
   },
@@ -880,6 +932,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     set({
       selectedIds: [split.after.id],
       activeSkyAreaSegmentId: split.after.segments[0]?.id,
+      skyAreaSegmentScopeId: undefined,
     });
     return true;
   },
@@ -924,7 +977,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       target.notes = nextNotes as Draft<NoteV1>[];
     });
     if (!committed) return false;
-    set({ selectedIds: [survivor.id], activeSkyAreaSegmentId: undefined });
+    set({ selectedIds: [survivor.id], activeSkyAreaSegmentId: undefined, skyAreaSegmentScopeId: undefined });
     return true;
   },
 
@@ -938,6 +991,6 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
       chart.notes = chart.notes.filter((note) => !selected.has(note.id));
       chart.events = chart.events.filter((event) => !selected.has(event.id));
     });
-    if (deleted) set({ selectedIds: [], activeSkyAreaSegmentId: undefined });
+    if (deleted) set({ selectedIds: [], activeSkyAreaSegmentId: undefined, skyAreaSegmentScopeId: undefined });
   },
 });

@@ -60,7 +60,8 @@
 - discrete horizontal SKY alignment for movement: pointer drags and Left/Right keys move only in whole grid steps like snapped time movement, less than half a step keeps the exact source geometry, off-grid centres step to the adjacent grid line in the movement direction, and aligned Left/Right repeats in whole steps after 300 ms;
 - native Flick/SkyArea position/width denominators capped at the same 128 limit as the compact Inspector display: pairs whose stored denominators fit are written unchanged, others use the nearest common-denominator pair by largest boundary shift without introducing width or boundary violations, and each difficulty reports one aggregated export warning;
 - a Hold tail time handle: under the Select or Hold tool the selected Hold shows the same diamond as SkyArea segments, dragging follows the visual timing map and snap setting with the head fixed, a 1 µs minimum and ground-overlap protection, and commits one undoable command;
-- SkyArea width handles at every chain boundary instead of only the active segment: the chain start, each join and the chain end; a continuous join resizes both sides together, stepped or separated joins keep independent sides, crowded distant boundaries split their vertical hit space, and the active segment's time diamond stays below the width handles.
+- independent SkyArea endpoint handles: every segment start and end exposes symmetric width handles and a centre handle that slides the endpoint while keeping its width, including both sides of each join (upper half for the next start, lower half for the previous end), so neighbouring segments need not meet at the same geometry; crowded distant rows leave the middle third of each segment to its body, and the time diamond stays below the endpoint handles with a hit circle close to its drawn size;
+- segment and whole SkyArea selection: a click selects one segment, which moves only horizontally and alone while the chain keeps its time; a double-click selects the whole SkyArea, which moves every segment through time and horizontally; pressing a whole or multi-object selection keeps it for dragging and a click without a drag selects the pressed segment; the Inspector states the current scope for multi-segment chains.
 
 ## Deferred
 
@@ -68,9 +69,9 @@
 
 ## Current verification — 2026-09-28
 
-- `pnpm test`: 292 tests passed across 33 TypeScript files, including float `track` export, the 128 native SKY denominator limit, discrete aligned SKY movement, SkyArea chain edit points, linked join resizing, crowded handle hit splitting and Hold tail dragging.
+- `pnpm test`: 295 tests passed across 33 TypeScript files, including float `track` export, the 128 native SKY denominator limit, discrete aligned SKY movement, independent SkyArea endpoint width/centre edits, segment and whole SkyArea move scopes, join-side and centre hit areas and Hold tail dragging.
 - `pnpm build`: production frontend build and strict TypeScript checks passed.
-- `pnpm exec playwright test --workers=1`: all 57 Chromium tests passed in about 2.5 minutes against the existing screenshot baselines, including the two performance tests, the discrete aligned drag/arrow-key check, the portable-save precision check, the Hold tail handle and the every-boundary SkyArea width handles; no baseline was updated. The new drag check was also confirmed to fail against the previous continuous-zone implementation.
+- `pnpm exec playwright test --workers=1`: all 58 Chromium tests passed in about 2.5 minutes against the existing screenshot baselines, including the two performance tests, the discrete aligned drag/arrow-key check, the portable-save precision check, the Hold tail handle, the independent SkyArea endpoint handles and the segment/whole SkyArea moves; no baseline was updated. The new drag check was also confirmed to fail against the previous continuous-zone implementation. The existing SKY move/resize test read the Flick centre field before the committed Inspector edit re-rendered and failed intermittently on the previous code as well; it now waits for the committed value.
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust library tests passed; no Rust implementation changes were needed.
 - `pnpm release:check`: passed for version 0.1.0, Windows x64, current-user NSIS. This work did not build a new installer.
 

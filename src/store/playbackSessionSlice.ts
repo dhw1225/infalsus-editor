@@ -117,6 +117,7 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     set({
       selectedIds: [target.id],
       activeSkyAreaSegmentId: undefined,
+      skyAreaSegmentScopeId: undefined,
       statusMessage: `${direction < 0 ? "上一个" : "下一个"}对象：${timelineObjectLabel(target.kind)}`,
     });
     return target;
@@ -200,7 +201,12 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
     if (!Number.isSafeInteger(timeUs)) return undefined;
     const existing = chart.events.filter((event) => event.type === "tempo" && event.timeUs === timeUs).at(-1);
     if (existing) {
-      set({ selectedIds: [existing.id], activeSkyAreaSegmentId: undefined, controlEventFocus: "tempo" });
+      set({
+        selectedIds: [existing.id],
+        activeSkyAreaSegmentId: undefined,
+        skyAreaSegmentScopeId: undefined,
+        controlEventFocus: "tempo",
+      });
       return existing.id;
     }
     const source = tempoSourceAt(chart, timeUs);
@@ -223,7 +229,7 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
       });
     });
     if (!inserted) return undefined;
-    set({ selectedIds: [id], activeSkyAreaSegmentId: undefined, controlEventFocus: "tempo" });
+    set({ selectedIds: [id], activeSkyAreaSegmentId: undefined, skyAreaSegmentScopeId: undefined, controlEventFocus: "tempo" });
     return id;
   },
   setPlaying: (playing) => set({ playing }),

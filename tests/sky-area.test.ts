@@ -16,7 +16,6 @@ import {
   orderSkyAreasForMerge,
   rational,
   rationalToNumber,
-  rationalWithDenominator,
   splitSkyAreaAtSegment,
   skyPointBoundsWithinTrack,
   TimingMap,
@@ -307,50 +306,49 @@ describe("SkyArea merge eligibility", () => {
 });
 
 describe("SkyArea edit points", () => {
-  it("lists the chain start, one linked point per continuous join and the chain end", () => {
+  it("lists every segment endpoint and marks the sides of each join", () => {
     const single = skyArea("single", [skySegment("only", 0, 500_000, skyPoint([1, 2], [1, 4]), skyPoint([3, 4], [1, 5]))]);
     expect(skyAreaEditPoints(single, lowBpmTiming)).toEqual([
-      { segmentId: "only", endpoint: "start", timeUs: 0, point: skyPoint([1, 2], [1, 4]) },
-      { segmentId: "only", endpoint: "end", timeUs: 500_000, point: skyPoint([3, 4], [1, 5]) },
+      { segmentId: "only", endpoint: "start", timeUs: 0, point: skyPoint([1, 2], [1, 4]), joined: false },
+      { segmentId: "only", endpoint: "end", timeUs: 500_000, point: skyPoint([3, 4], [1, 5]), joined: false },
     ]);
 
     const chain = skyArea("chain", [
       skySegment("first", 0, 400_000, skyPoint([1, 4], [1, 5]), skyPoint([1, 2], [1, 4])),
+      // Coincident geometry still yields two independently editable sides.
       skySegment("second", 400_000, 800_000, skyPoint([1, 2], [1, 4]), skyPoint([3, 5], [1, 5])),
-      // Equal values in a different stored representation still form one join point.
-      skySegment(
-        "third",
-        800_000,
-        1_200_000,
-        { center: rationalWithDenominator(96, 160), width: rationalWithDenominator(32, 160) },
-        skyPoint([3, 4], [1, 8]),
-      ),
+      // A step: the next start deliberately differs from the previous end.
+      skySegment("third", 800_000, 1_200_000, skyPoint([1, 3], [1, 6]), skyPoint([3, 4], [1, 8])),
     ]);
-    const points = skyAreaEditPoints(chain, lowBpmTiming);
-    expect(points.map(({ segmentId, endpoint, timeUs, linked }) => ({ segmentId, endpoint, timeUs, linked })))
-      .toEqual([
-        { segmentId: "first", endpoint: "start", timeUs: 0, linked: undefined },
-        { segmentId: "first", endpoint: "end", timeUs: 400_000, linked: { segmentId: "second", endpoint: "start" } },
-        { segmentId: "second", endpoint: "end", timeUs: 800_000, linked: { segmentId: "third", endpoint: "start" } },
-        { segmentId: "third", endpoint: "end", timeUs: 1_200_000, linked: undefined },
-      ]);
+    expect(skyAreaEditPoints(chain, lowBpmTiming).map(({ segmentId, endpoint, timeUs, point, joined }) => ({
+      id: `${segmentId}:${endpoint}`,
+      timeUs,
+      point,
+      joined,
+    }))).toEqual([
+      { id: "first:start", timeUs: 0, point: skyPoint([1, 4], [1, 5]), joined: false },
+      { id: "first:end", timeUs: 400_000, point: skyPoint([1, 2], [1, 4]), joined: true },
+      { id: "second:start", timeUs: 400_000, point: skyPoint([1, 2], [1, 4]), joined: true },
+      { id: "second:end", timeUs: 800_000, point: skyPoint([3, 5], [1, 5]), joined: true },
+      { id: "third:start", timeUs: 800_000, point: skyPoint([1, 3], [1, 6]), joined: true },
+      { id: "third:end", timeUs: 1_200_000, point: skyPoint([3, 4], [1, 8]), joined: false },
+    ]);
   });
 
-  it("keeps both sides of a discontinuous or separated join editable", () => {
+  it("treats only joins inside the BPM connection tolerance as joined", () => {
     const chain = skyArea("chain", [
       skySegment("first", 0, 400_000, skyPoint([1, 2], [1, 4])),
-      // Same time, different width: a deliberate geometric step.
-      skySegment("step", 400_000, 800_000, skyPoint([1, 2], [1, 3])),
-      // Same geometry, but beyond the 120 BPM connection tolerance.
-      skySegment("gap", 810_000, 1_200_000, skyPoint([1, 2], [1, 3])),
+      // 1 ms is inside the 120 BPM tolerance; 10 ms is beyond it.
+      skySegment("near", 401_000, 800_000, skyPoint([1, 2], [1, 4])),
+      skySegment("gap", 810_000, 1_200_000, skyPoint([1, 2], [1, 4])),
     ]);
-    expect(skyAreaEditPoints(chain, lowBpmTiming).map(({ segmentId, endpoint, linked }) => (
-      `${segmentId}:${endpoint}${linked ? "+" : ""}`
+    expect(skyAreaEditPoints(chain, lowBpmTiming).map(({ segmentId, endpoint, joined }) => (
+      `${segmentId}:${endpoint}${joined ? "+" : ""}`
     ))).toEqual([
       "first:start",
-      "first:end",
-      "step:start",
-      "step:end",
+      "first:end+",
+      "near:start+",
+      "near:end",
       "gap:start",
       "gap:end",
     ]);
