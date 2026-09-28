@@ -669,6 +669,27 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     };
   }),
 
+  previewHoldEnd: (noteId, requestedEndUs) => set((state) => {
+    const gesture = state.noteEditGesture;
+    if (!gesture || !Number.isSafeInteger(Math.round(requestedEndUs))) return state;
+    const sourceChart = gesture.before.charts[gesture.activeDifficulty];
+    const source = sourceChart?.notes.find((note) => note.id === noteId);
+    if (!sourceChart || source?.type !== "hold") return state;
+    const durationUs = Math.max(source.timeUs + 1, Math.round(requestedEndUs)) - source.timeUs;
+    const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
+      const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
+      if (target?.type === "hold") target.durationUs = durationUs;
+    });
+    const nextChart = bundle.charts[gesture.activeDifficulty];
+    if (nextChart && introducesGroundConflict(sourceChart.notes, nextChart.notes, new Set([noteId]))) {
+      return { ...state, statusMessage: "时长调整会导致地面按键轨道范围重叠，已保留最后的合法时长" };
+    }
+    return {
+      bundle,
+      noteEditGesture: { ...gesture, patches, inversePatches },
+    };
+  }),
+
   commitNoteEdit: () => set((state) => {
     const gesture = state.noteEditGesture;
     if (!gesture || !state.bundle) return state;

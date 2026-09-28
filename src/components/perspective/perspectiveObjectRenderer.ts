@@ -24,6 +24,7 @@ import {
   type ControlEvent,
   type FlickNote,
   type GroundNote,
+  type HoldNote,
   type NoteV1,
   type PerspectivePoint,
   type SkyAreaEditPoint,
@@ -89,7 +90,8 @@ interface PerspectiveObjectRendererOptions {
     timeUs: number,
     edge: "left" | "right",
   ) => void;
-  renderDurationHandle: (note: SkyAreaNote, segment: SkyAreaSegment) => void;
+  /** A SkyArea handle moves one segment tail; a Hold handle moves the Hold tail. */
+  renderDurationHandle: (note: HoldNote | SkyAreaNote, segment?: SkyAreaSegment) => void;
 }
 
 export interface PerspectiveObjectRenderStats {
@@ -359,6 +361,7 @@ export function renderPerspectiveObjects(
         bindNoteInteraction(node, note, "HOLD");
         decorateSelection(node, polygon);
       }
+      if (selected.size === 1 && selected.has(note.id)) renderDurationHandle(note);
       renderGroundHead(note);
     } else if (note.type === "tap") {
       renderGroundHead(note);

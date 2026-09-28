@@ -123,6 +123,7 @@ export interface SelectionSlice {
     segmentId: string,
     requestedEndUs: number,
   ) => void;
+  previewHoldEnd: (noteId: string, requestedEndUs: number) => void;
   commitNoteEdit: () => void;
   cancelNoteEdit: () => void;
   copySelected: () => boolean;

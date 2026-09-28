@@ -19,6 +19,7 @@ import {
   VisualTimingMap,
   type ChartV1,
   type FlickNote,
+  type HoldNote,
   type NoteV1,
   type PerspectivePoint,
   type SkyAreaEditPoint,
@@ -416,9 +417,11 @@ export function PerspectiveEditor({
     };
 
     const renderDurationHandle = (
-      note: SkyAreaNote,
-      segment: SkyAreaSegment,
+      note: HoldNote | SkyAreaNote,
+      segment?: SkyAreaSegment,
     ) => {
+      // The Hold diamond sits beyond the tail, where it would swallow other tools' placements.
+      if (note.type === "hold" && tool !== "select" && tool !== "hold") return;
       const point = renderFeedbackDurationHandle(
         { nodePool, layers, layout, depthFor },
         {
@@ -434,12 +437,13 @@ export function PerspectiveEditor({
             if (event.button !== 0) return;
             onSelectionIntent();
             const state = useEditorStore.getState();
-            state.setSelection([note.id], segment.id);
-            if (!state.beginNoteEdit("调整 SkyArea 时长")) return;
+            state.setSelection([note.id], segment?.id);
+            if (!state.beginNoteEdit(note.type === "hold" ? "调整 Hold 时长" : "调整 SkyArea 时长")) return;
             pointerEditRef.current = {
               kind: "duration-resize",
               noteId: note.id,
-              segmentId: segment.id,
+              segmentId: note.type === "hold" ? undefined : segment?.id,
+              layer: note.type === "hold" ? "ground" : "sky",
               pointerOffsetY: endpoint.y - handlePoint.y,
             };
           },

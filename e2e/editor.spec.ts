@@ -626,6 +626,82 @@ test("keeps aligned SKY drags and arrow keys on discrete grid positions", async 
   await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
 });
 
+test("drags a selected Hold tail to change its duration", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "新建工程" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("工程名").fill("Hold Duration Handle Test");
+  await dialog.getByRole("button", { name: "创建工程" }).click();
+  const bpm = page.getByText("基础 BPM", { exact: true }).locator("..").locator("input");
+  await bpm.fill("120");
+  await bpm.press("Enter");
+
+  const viewport = page.getByTestId("perspective-editor");
+  await waitForSceneReady(viewport);
+  const box = await viewport.boundingBox();
+  expect(box).not.toBeNull();
+  const layout = createPerspectiveLayout(box!.width, box!.height);
+  const cursor = () => viewport.locator("canvas").evaluate((canvas) => getComputedStyle(canvas).cursor);
+  const durationHandle = async () => ({
+    x: Number(await viewport.getAttribute("data-duration-handle-x")),
+    y: Number(await viewport.getAttribute("data-duration-handle-y")),
+  });
+
+  await page.getByText("Hold", { exact: true }).click();
+  await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.12) });
+  await expect(page.locator(".note-chip.hold")).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-active-duration-handles", "1");
+  const duration = page.getByText("持续时间 (ms)", { exact: true }).locator("..").locator("input");
+  const originalDuration = Number(await duration.inputValue());
+  expect(originalDuration).toBe(500);
+  const holdTime = Number(await page.getByText("时间 (ms)", { exact: true }).locator("..").locator("input").inputValue());
+  const holdHead = groundLaneCoordinatePoint(
+    layout,
+    2.5,
+    holdTime * 1_000 / Number(await viewport.getAttribute("data-visible-end-us")),
+  );
+  // Undo and redo clear the selection, so the Hold is selected again before reading it.
+  const reselectHold = async () => {
+    await viewport.click({ position: holdHead });
+    await expect(page.locator(".note-chip.hold")).toBeVisible();
+  };
+
+  const handle = await durationHandle();
+  await viewport.hover({ position: handle });
+  await expect.poll(cursor).toBe("ns-resize");
+  await page.mouse.down();
+  await page.mouse.move(box!.x + handle.x, box!.y + handle.y - 70, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await duration.inputValue())).toBeGreaterThan(originalDuration);
+  const longerDuration = Number(await duration.inputValue());
+  // Snapped at 120 BPM with the default 16th-note grid.
+  expect(longerDuration % 125).toBe(0);
+  await expect(page.locator(".validation-heading .issue-count")).toHaveText("0");
+
+  await page.keyboard.press("v");
+  await page.keyboard.press("Control+z");
+  await reselectHold();
+  await expect.poll(async () => Number(await duration.inputValue())).toBe(originalDuration);
+  await page.keyboard.press("Control+y");
+  await reselectHold();
+  await expect.poll(async () => Number(await duration.inputValue())).toBe(longerDuration);
+
+  const longerHandle = await durationHandle();
+  await viewport.hover({ position: longerHandle });
+  await page.mouse.down();
+  await page.mouse.move(box!.x + longerHandle.x, box!.y + longerHandle.y + 40, { steps: 3 });
+  await expect.poll(async () => Number(await duration.inputValue())).toBeLessThan(longerDuration);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect.poll(async () => Number(await duration.inputValue())).toBe(longerDuration);
+
+  // Beyond the tail the diamond would swallow other tools' placement clicks.
+  await page.getByText("右 Flick", { exact: true }).click();
+  await expect(viewport).toHaveAttribute("data-active-duration-handles", "0");
+  await page.keyboard.press("v");
+  await expect(viewport).toHaveAttribute("data-active-duration-handles", "1");
+});
+
 test("resizes every SkyArea chain point and keeps continuous joins together", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "新建工程" }).click();

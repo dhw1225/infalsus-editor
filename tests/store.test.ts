@@ -757,6 +757,50 @@ describe("command history", () => {
     expect(segmentsOf("step-chain")).toEqual(stepBefore);
   });
 
+  it("drags a Hold tail with ground overlap protection and one history entry", () => {
+    const state = useEditorStore.getState();
+    state.setTool("hold");
+    const holdId = state.addAt(100_000, 2)!;
+    state.setTool("tap");
+    state.addAt(900_000, 2);
+    const holdOf = () => {
+      const note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === holdId);
+      if (note?.type !== "hold") throw new Error("Expected Hold");
+      return note;
+    };
+    const originalDurationUs = holdOf().durationUs;
+    state.setSelection([holdId]);
+    const history = useEditorStore.getState().past.length;
+
+    expect(state.beginNoteEdit("调整 Hold 时长")).toBe(true);
+    state.previewHoldEnd(holdId, 600_000);
+    expect(holdOf()).toMatchObject({ timeUs: 100_000, durationUs: 500_000 });
+    state.previewHoldEnd(holdId, 950_000);
+    expect(holdOf().durationUs).toBe(500_000);
+    expect(useEditorStore.getState().statusMessage).toBe("时长调整会导致地面按键轨道范围重叠，已保留最后的合法时长");
+    // Holds occupy [start, end), so the tail may end exactly on the next same-range Tap.
+    state.previewHoldEnd(holdId, 900_000);
+    expect(holdOf().durationUs).toBe(800_000);
+    state.previewHoldEnd(holdId, 50_000);
+    expect(holdOf().durationUs).toBe(1);
+    state.previewHoldEnd(holdId, 700_000.4);
+    expect(holdOf().durationUs).toBe(600_000);
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+
+    state.undo();
+    expect(holdOf().durationUs).toBe(originalDurationUs);
+    state.redo();
+    expect(holdOf().durationUs).toBe(600_000);
+
+    expect(state.beginNoteEdit("取消 Hold 时长")).toBe(true);
+    state.previewHoldEnd(holdId, 800_000);
+    expect(holdOf().durationUs).toBe(700_000);
+    state.cancelNoteEdit();
+    expect(holdOf().durationUs).toBe(600_000);
+    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+  });
+
   it("previews aligned SKY drags only on discrete grid positions", () => {
     const state = useEditorStore.getState();
     state.execute("准备离散水平拖动", (draft) => {

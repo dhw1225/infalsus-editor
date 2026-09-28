@@ -6,6 +6,7 @@ import {
   skyPoint,
   type FlickNote,
   type GroundNote,
+  type HoldNote,
   type PerspectivePoint,
   type PlayfieldViewport,
   type SkyAreaNote,
@@ -140,11 +141,12 @@ export function renderGroundWidthHandle(
   return true;
 }
 
+/** Renders the time handle beyond a Hold tail or one SkyArea segment tail. */
 export function renderDurationHandle(
   context: FeedbackRenderContext,
   options: {
-    note: SkyAreaNote;
-    segment: SkyAreaSegment;
+    note: HoldNote | SkyAreaNote;
+    segment?: SkyAreaSegment;
     onPointerDown: (
       event: FederatedPointerEvent,
       endpoint: PerspectivePoint,
@@ -152,18 +154,29 @@ export function renderDurationHandle(
     ) => void;
   },
 ): PerspectivePoint | undefined {
-  const depth = context.depthFor(options.segment.endUs);
+  const { note, segment } = options;
+  let endUs: number;
+  let anchorAt: (depth: number) => PerspectivePoint;
+  if (note.type === "hold") {
+    endUs = note.timeUs + note.durationUs;
+    anchorAt = (depth) => groundLaneCoordinatePoint(
+      context.layout,
+      note.laneStart + note.laneSpan / 2,
+      depth,
+    );
+  } else {
+    if (!segment) return undefined;
+    endUs = segment.endUs;
+    anchorAt = (depth) => skyPoint(context.layout, rationalToNumber(segment.end.center), depth);
+  }
+  const depth = context.depthFor(endUs);
   if (!inView(depth)) return undefined;
   const theme = context.layers.palette;
-  const endpoint = skyPoint(
-    context.layout,
-    rationalToNumber(options.segment.end.center),
-    depth,
-  );
+  const endpoint = anchorAt(depth);
   const point = { x: endpoint.x, y: endpoint.y - 18 };
   const node = context.nodePool.acquire(
-    `${options.note.id}:duration:${options.segment.id}`,
-    options.note.id,
+    `${note.id}:duration:${segment?.id ?? "hold"}`,
+    note.id,
     "duration-handle",
     context.layers.edit,
     "时长手柄",
@@ -179,7 +192,7 @@ export function renderDurationHandle(
     point.x - 7, point.y,
   ])
     .fill({ color: theme.selected, alpha: 0.98 })
-    .stroke({ color: theme.skyAreaEdge, alpha: 0.98, width: 1.4 });
+    .stroke({ color: note.type === "hold" ? theme.holdCore : theme.skyAreaEdge, alpha: 0.98, width: 1.4 });
   node.interaction.circle(point.x, point.y, 14)
     .fill({ color: 0xffffff, alpha: 0.001 });
   node.interaction.cursor = "ns-resize";

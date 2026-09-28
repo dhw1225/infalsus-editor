@@ -165,13 +165,14 @@ export class PerspectiveInteractionController {
       if (!edit) return;
       const state = useEditorStore.getState();
       if (edit.kind === "duration-resize") {
-        const pointerDepth = depthAtY(layout, "sky", event.global.y + edit.pointerOffsetY);
+        const pointerDepth = depthAtY(layout, edit.layer, event.global.y + edit.pointerOffsetY);
         if (pointerDepth === undefined) return;
         const rawEndUs = visualTiming.timeAtDepth(currentTimeUs, pointerDepth, trackSpeed);
         const targetEndUs = state.snapEnabled
           ? timing.snapTimeUs(rawEndUs, state.snapSubdivision)
           : Math.round(rawEndUs);
-        state.previewSkyAreaSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
+        if (edit.segmentId === undefined) state.previewHoldEnd(edit.noteId, targetEndUs);
+        else state.previewSkyAreaSegmentEnd(edit.noteId, edit.segmentId, targetEndUs);
         return;
       }
       if (edit.kind === "ground-resize") {

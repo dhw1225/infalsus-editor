@@ -23,7 +23,9 @@ export interface ResizePointerEdit {
 export interface DurationResizePointerEdit {
   kind: "duration-resize";
   noteId: string;
-  segmentId: string;
+  /** SkyArea segment whose tail moves; undefined for a Hold. */
+  segmentId?: string;
+  layer: "ground" | "sky";
   pointerOffsetY: number;
 }
 
