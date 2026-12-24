@@ -43,7 +43,7 @@ export function WelcomeScreen({ onAbout, ...actions }: ProjectActions & { onAbou
         </ProjectFiles>
         <p className="welcome-hint">
           {desktopRuntime
-            ? <>新建时选择工程目录，打开时选择其中的 <code>project.ifproj.json</code>。</>
+            ? <>新建时选择父目录，打开时选择工程内的 <code>project.ifproj.json</code>。</>
             : <>浏览器版保存时下载便携工程，音频和曲绘需单独保留。<br />要直接读写本地工程目录，请使用桌面版。</>}
         </p>
       </section>

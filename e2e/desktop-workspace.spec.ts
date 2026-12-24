@@ -1,0 +1,128 @@
+import { expect, test, type Page } from "@playwright/test";
+import { waitForSceneReady } from "./helpers/scene-ready";
+
+interface ProjectPayload {
+  folderName?: string;
+  projectDir?: string;
+  manifestJson: string;
+  charts: { relativePath: string; text: string }[];
+}
+
+interface Invocation {
+  options?: { title: string };
+  kind?: string;
+  contents?: string;
+  payload?: ProjectPayload;
+  manifestPath?: string;
+}
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+// Exercise the desktop UI and the real TS serialization path without opening
+// native file pickers or touching any projects or application data on disk.
+test("keeps desktop project commands and device preferences separate through save and reopen", async ({ page }) => {
+  const projectDir = "C:\\Charts\\Take 2";
+  const manifestPath = `${projectDir}\\project.ifproj.json`;
+  const dialogs: string[] = [];
+  let project: ProjectPayload | undefined;
+  let opened: string | undefined;
+  let settings = JSON.stringify({
+    schemaVersion: 1, hitSoundVolume: 0.37, metronomeVolume: 0.56,
+    layout: { inspectorWidth: 368, timelineHeight: 180 },
+  });
+  await page.exposeFunction("studioInvoke", (command: string, args: Invocation) => {
+    switch (command) {
+      case "read_app_data": return args.kind === "preferences" ? settings : null;
+      case "write_app_data":
+        if (args.kind === "preferences") settings = args.contents!;
+        return;
+      case "remove_app_data": return;
+      case "plugin:dialog|open": {
+        const title = args.options!.title;
+        dialogs.push(title);
+        if (title === "选择工程父目录") return "C:\\Charts";
+        if (title === "打开 project.ifproj.json") return manifestPath;
+        if (title === "导入原生谱面文本") return "C:\\Charts\\Take.spc";
+        return null;
+      }
+      case "read_native_chart": return "chart(150,4)\ntap(1200,1,2)";
+      case "create_project":
+        if (args.payload!.folderName === "Take") throw new Error("PROJECT_FOLDER_EXISTS: Take");
+        project = args.payload;
+        return { projectDir };
+      case "save_project":
+        project = args.payload;
+        return {};
+      case "load_project": {
+        opened = args.manifestPath;
+        const manifest = JSON.parse(project!.manifestJson);
+        // Exercise the missing-resource state after opening a moved project.
+        manifest.assets = { audio: "Lead.wav", jacket: "Cover.jpg" };
+        return {
+          projectDir, manifestJson: JSON.stringify(manifest),
+          charts: [{ difficulty: "forbidden", text: project!.charts[0].text }],
+        };
+      }
+      case "read_project_asset": throw new Error("Missing test asset");
+      default: throw new Error(`Unexpected desktop command ${command}`);
+    }
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, { __TAURI_INTERNALS__: { invoke: Reflect.get(window, "studioInvoke") } });
+  });
+
+  await page.goto("/");
+  await expect(page.getByText(/桌面版 · v/)).toBeVisible();
+  await expect(button(page, "打开工程 JSON")).toBeVisible();
+  await button(page, "新建工程").click();
+  await expect(page.getByRole("dialog")).toContainText("父目录");
+  await page.keyboard.press("Escape");
+  await expect(button(page, "新建工程")).toBeFocused();
+  await button(page, "导入原生谱面").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("工程名")).toHaveValue("Take");
+  await dialog.getByRole("combobox").selectOption("forbidden");
+  await button(page, "导入并创建工程").click();
+  await expect(page.getByRole("alertdialog")).toContainText("同名文件夹");
+  await button(page, "知道了").click();
+  await dialog.getByLabel("文件夹名").fill("Take 2");
+  await button(page, "导入并创建工程").click();
+  const viewport = page.getByTestId("perspective-editor");
+  await waitForSceneReady(viewport);
+  expect(project?.folderName).toBe("Take 2");
+  await expect(page.locator(".project-title")).toHaveText("Take");
+  await expect(page.locator(".statusbar")).toContainText("音符 1");
+  await expect(page.locator(".workspace-inspector-panel")).toHaveCSS("width", "368px");
+  await expect(page.locator(".timeline-dock")).toHaveCSS("height", "180px");
+  await button(page, "折叠时间轴").click();
+  await page.getByRole("separator", { name: "检查器宽度" }).press("ArrowLeft");
+  await expect.poll(() => JSON.parse(settings)).toMatchObject({
+    hitSoundVolume: 0.37, metronomeVolume: 0.56,
+    layout: { inspectorWidth: 376, timelineHeight: 180, timelineCollapsed: true },
+  });
+  await expect(button(page, "撤销")).toBeDisabled();
+  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  await page.getByLabel("曲名", { exact: true }).fill("Reopened session");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+  await page.keyboard.press("Control+s");
+  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  expect(project?.projectDir).toBe(projectDir);
+  expect(project?.manifestJson).not.toContain("layout");
+  expect(project?.charts[0].text).toContain("tap(1200,1,2)");
+
+  await button(page, "工程菜单").click();
+  await button(page, "打开工程 JSON").click();
+  await expect(page.locator(".project-title")).toHaveText("Reopened session");
+  await expect(button(page, "重新选择音频：Lead.wav")).toBeVisible();
+  await expect(button(page, "重新选择曲绘：Cover.jpg")).toBeVisible();
+  expect(opened).toBe(manifestPath);
+  await expect(button(page, "展开时间轴")).toBeVisible();
+  await expect(button(page, "撤销")).toBeDisabled();
+  await expect(page.locator(".statusbar")).toContainText("音符 1");
+  await page.setViewportSize({ width: 960, height: 640 });
+  await button(page, "重新选择音频：Lead.wav").click();
+  await button(page, "重新选择曲绘：Cover.jpg").click();
+  await expect.poll(() => dialogs.slice(-2)).toEqual(["导入创作者音频", "导入曲绘"]);
+  await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+});
