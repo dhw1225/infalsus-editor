@@ -1,17 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#11182b"/>
-      <stop offset="1" stop-color="#080a12"/>
+    <linearGradient id="night" x2=".5" y2="1">
+      <stop stop-color="#1b3760"/>
+      <stop offset=".5" stop-color="#0c1936"/>
+      <stop offset="1" stop-color="#211945"/>
     </linearGradient>
-    <linearGradient id="lane" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#b273ff"/>
-      <stop offset="1" stop-color="#80f3ff"/>
+    <linearGradient id="rim" x1="0" y1="0" x2=".3" y2="1">
+      <stop stop-color="#99d4ff" stop-opacity=".6"/>
+      <stop offset=".63" stop-color="#5ba7ff" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#ab92ff" stop-opacity=".38"/>
     </linearGradient>
+    <linearGradient id="ice" x1=".35" y1="0" x2=".65" y2="1">
+      <stop stop-color="#f3ffff"/>
+      <stop offset=".56" stop-color="#66f9ff"/>
+      <stop offset="1" stop-color="#18adef"/>
+    </linearGradient>
+    <linearGradient id="iris" x1=".3" y1="0" x2=".6" y2="1">
+      <stop stop-color="#fbfaff"/>
+      <stop offset=".5" stop-color="#bea1ff"/>
+      <stop offset="1" stop-color="#7751fe"/>
+    </linearGradient>
+    <linearGradient id="pearl" x2="1" y2=".15">
+      <stop stop-color="#7cf6fe"/>
+      <stop offset=".44" stop-color="#fff"/>
+      <stop offset="1" stop-color="#d3bcff"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#71ebff" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#4c91ff" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="104" fill="url(#bg)"/>
-  <path d="M112 406 210 105h45l-67 301zm213 0-25-301h45l55 301z" fill="url(#lane)" opacity=".82"/>
-  <path d="M85 370h342M99 326h314" stroke="#effcff" stroke-width="18" stroke-linecap="round"/>
-  <path d="M166 231c44-47 126-47 179 0" fill="none" stroke="#b273ff" stroke-width="26" stroke-linecap="round"/>
-  <circle cx="256" cy="207" r="17" fill="#ffffff"/>
+  <rect x="3" y="3" width="506" height="506" rx="112" fill="url(#night)" stroke="url(#rim)" stroke-width="6"/>
+  <path d="M21 234V115a94 94 0 0 1 94-94h168" fill="none" stroke="#8bd6ff" stroke-opacity=".16" stroke-width="3"/>
+  <path d="M396 491H203L491 218V396A95 95 0 0 1 396 491" fill="#8161f5" opacity=".05"/>
+  <circle cx="175" cy="125" r="125" fill="url(#light)"/>
+
+  <!-- The two uprights share the same incline. -->
+  <path d="M53 406 125 206H204L132 406Z" fill="url(#ice)"/>
+  <path d="M53 406 125 206H147L90 406Z" fill="#eeffff" opacity=".4"/>
+  <path d="M160 406 270 100H462L410 174H324L304 230H406L356 300H279L241 406Z" fill="url(#iris)"/>
+  <path d="M160 406 270 100 324 174 241 406Z" fill="url(#ice)"/>
+  <path d="M270 100H462L410 174H324Z" fill="url(#pearl)"/>
+  <path d="M270 100H462L451 115H281Z" fill="#fff" opacity=".36"/>
+  <path d="M279 300 304 230H328Z" fill="#6358d1" opacity=".36"/>
+
+  <!-- Faceted star and a single ground note. -->
+  <path d="M176 42 197 97 249 117 197 137 176 187 155 137 103 117 155 97Z" fill="#f1ffff"/>
+  <path d="M176 42V117H103L155 97Z" fill="#7df6ff"/>
+  <path d="M176 187V117H249L197 137Z" fill="#96baff"/>
+  <path d="M285 406 305 351H367L419 406Z" fill="url(#ice)"/>
+  <path d="M305 351H367L419 406H348Z" fill="#effdff" opacity=".4"/>
 </svg>
