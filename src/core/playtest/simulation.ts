@@ -1,7 +1,7 @@
 import { FLICK_WINDOWS_US as F, SKY_WINDOWS_US } from "../sampling";
 import { beforeInputs, type PlayChart, type Step } from "./compile";
 import { GroundState, type RecordHit } from "./ground";
-import { SwipeHistory, type Flick, type Sweep } from "./motion";
+import { rebaseMotion, SwipeHistory, type Flick, type Sweep } from "./motion";
 import {
   DEMO_RULES, SKY_SCALE, Score, automatic, timingGrade,
   type Grade, type InputRecording, type Judgement, type PlayInput, type PrimeInput, type ReplaySettings, type SkySpan, type Target,
@@ -399,7 +399,7 @@ export class PlaySession {
   get inputs(): readonly PlayInput[] { return this.log; }
   get pending() { return this.log.length - this.evaluation.input; }
 
-  push(input: PlayInput): void {
+  push(input: PlayInput, liveMotionBasis?: "absolute" | "relative"): void {
     validate(input);
     if (input.timeUs > this.chart.finishUs) return;
     if (this.evaluation.needsRollback(input.timeUs)) this.rewindUs = Math.min(this.rewindUs, input.timeUs);
@@ -416,6 +416,7 @@ export class PlaySession {
         else hi = mid;
       }
       this.log.splice(lo, 0, input);
+      if (input.kind === "move" && liveMotionBasis) rebaseMotion(this.log, lo, liveMotionBasis);
     }
   }
 

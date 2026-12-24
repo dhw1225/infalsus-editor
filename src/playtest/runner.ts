@@ -179,7 +179,8 @@ export class PlayRunner {
   private push = (event: PlayInput, receivedAtMs: number) => {
     try {
       if (!this.clock || this.disposed || this.replaying) return;
-      this.session.push(event);
+      if (event.kind === "move") this.session.push(event, this.controls.locked ? "relative" : "absolute");
+      else this.session.push(event);
       this.maxPending = Math.max(this.maxPending, this.session.pending);
       recordPerformance("playtest-pending-count", this.session.pending);
       // Keyboard feedback goes straight to Web Audio on dispatch. Pointer

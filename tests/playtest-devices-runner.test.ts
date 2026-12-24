@@ -5,7 +5,7 @@ import { PlayAudio } from "../src/playtest/audio";
 import { practiceChart, type PracticePlan, type PracticeSource } from "../src/playtest/practice";
 import { DEFAULT_PLAYTEST, type PlaytestPreferences } from "../src/playtest/preferences";
 import { PlayRunner } from "../src/playtest/runner";
-import { chart, flick, hold, segment, sky, T, tap } from "./helpers/playtest";
+import { chart, flick, hold, rng, segment, sky, T, tap } from "./helpers/playtest";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -272,6 +272,71 @@ describe("DOM input to the audio-clock playtest", () => {
     expect(run.session.state.x).toBe(750_000);
     expect(run.session.state.ground.held[1]).toBe(0);
     expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", errorUs: 0 });
+  });
+
+  it.each(["absolute", "relative"] as const)("repairs the %s path when an earlier mouse packet arrives in a later DOM event", async (pointerMode) => {
+    const lock = lockAPI();
+    const notes = [flick("right", "right", T, 200_000, 40_000), tap("late", 4, 1, 1_800_000)];
+    const { run, host, at, key, frame, pointer } = device(notes, { pointerMode });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    if (pointerMode === "relative") lock.set(host);
+    // A fast return from 10% to 85% actually crosses 20%. Without the
+    // delayed outbound packet a gesture from the centre misses this target.
+    at(6027);
+    key("KeyS", true, 6024.5);
+    pointer("pointerrawupdate", { timeStamp: 6025, clientX: 850, movementX: 1500 });
+    frame(6240);
+    expect(run.session.state.events[0]?.grade).toBe("break");
+    pointer("pointerrawupdate", { timeStamp: 6024, clientX: 100, movementX: -800 });
+    frame(6242);
+    expect(run.session.state.x).toBe(850_000);
+    expect(run.session.state.rawX).toBe(850_000);
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", target: { family: "flick" } });
+    pointer("pointerrawupdate", { clientX: 650, movementX: -400 });
+    frame(6250);
+    const path = run.session.inputs.filter((e) => e.kind === "move");
+    expect(path.map(({ x, dx }) => [x, dx])).toEqual([[100_000, -400_000], [850_000, 750_000], [650_000, -200_000]]);
+    frame(7400);
+    const recorded = run.result!.recording;
+    const copy = replay(run.session.chart, recorded);
+    expect(copy.finish()).toEqual(run.session.state.events);
+  });
+
+  it.each(["absolute", "relative"] as const)("matches chronological %s samples after shuffled batches and overshoots", async (pointerMode) => {
+    const lock = lockAPI();
+    const notes = [flick("left", "left"), flick("right", "right", 1_050_000), sky(segment())];
+    const { run, host, at, frame, pointer } = device(notes, { pointerMode });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    if (pointerMode === "relative") lock.set(host);
+    const reference = new PlaySession(run.session.chart);
+    const random = rng(471293);
+    let raw = 500;
+    const clip = (x: number) => Math.max(0, Math.min(1000, x));
+    const packets = Array.from({ length: 150 }, (_, i) => {
+      const clientX = Math.floor(random() * 1500) - 250;
+      const movementX = 2 * (clientX - raw);
+      const timeStamp = 5900 + 2 * i;
+      const relative = pointerMode === "relative";
+      reference.push({
+        kind: "move", timeUs: (timeStamp - 5025) * 1000, deviceUs: timeStamp * 1000,
+        x: clip(clientX) * 1000,
+        dx: relative ? movementX * 500 : (clip(clientX) - clip(raw)) * 1000,
+        ...(relative && clientX !== clip(clientX) ? { rawX: clientX * 1000 } : {}),
+      });
+      raw = clientX;
+      return { timeStamp, clientX, movementX, delivery: i + random() * 42 };
+    });
+    at(6200);
+    packets.sort((a, b) => a.delivery - b.delivery).forEach((packet, i) => {
+      pointer("pointerrawupdate", packet);
+      if (i % 13 === 12) frame(6200 + i);
+    });
+    frame(7400);
+    expect(run.result!.recording.inputs).toEqual(reference.inputs);
+    expect(run.session.state.events).toEqual(reference.finish());
+    expect(run.session.state.skySeeds).toEqual(reference.state.skySeeds);
   });
 
   it("keeps transient pointer batches ordered and distinct from the aggregate, even if raw delivery stops", async () => {

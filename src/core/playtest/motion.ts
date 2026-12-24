@@ -1,8 +1,45 @@
 import { FLICK_WINDOWS_US } from "../sampling";
-import { FLICK_MIN_PPM, intersectsSweep, type Motion, type Target } from "./rules";
+import { FLICK_MIN_PPM, SKY_SCALE, intersectsSweep, type Motion, type PlayInput, type Target } from "./rules";
 
 export type Flick = Extract<Target, { family: "flick" }>;
 export type Sweep = "outside" | "no-motion" | "direction" | "hit";
+
+function translated(sample: Motion, raw: number): Motion {
+  if (!Number.isSafeInteger(raw)) throw new Error("鼠标位移超过可用范围。");
+  const x = Math.min(SKY_SCALE, Math.max(0, raw));
+  const result = { ...sample, x };
+  if (raw === x) delete result.rawX;
+  else result.rawX = raw;
+  return result;
+}
+
+/** Repair a live sample spliced ahead of another packet. In absolute mode
+ * positions are measured. In relative mode displacements are measured.
+ * Replays already contain the repaired pairs. Keep old checkpoint and
+ * recording references immutable, and never cross a pause boundary. */
+export function rebaseMotion(log: PlayInput[], index: number, basis: "absolute" | "relative") {
+  const inserted = log[index];
+  if (inserted.kind !== "move") return;
+  let first = true;
+  for (let i = index + 1; i < log.length; i++) {
+    const next = log[i];
+    if (next.kind === "prime" || next.kind === "reset") break;
+    if (next.kind !== "move") continue;
+    const raw = next.rawX ?? next.x;
+    if (first) {
+      // Before insertion the next sample began at the true predecessor.
+      const origin = raw - next.dx;
+      if (basis === "absolute") {
+        log[index] = { ...inserted, dx: inserted.x - origin };
+        log[i] = { ...next, dx: next.x - inserted.x };
+        return;
+      }
+      log[index] = translated(inserted, origin + inserted.dx);
+      first = false;
+    }
+    log[i] = translated(next, raw + inserted.dx);
+  }
+}
 
 /** A deque of monotone runs. All notes can inspect a sweep without consuming it. */
 export class SwipeHistory {

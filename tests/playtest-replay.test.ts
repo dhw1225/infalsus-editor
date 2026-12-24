@@ -72,6 +72,22 @@ describe("frame independent evaluation and input recording", () => {
       expect(run.finish()).toHaveLength(compiled.targets.length);
     });
 
+  it("bounds corrected relative travel at a pause without mutating a captured recording", () => {
+    const run = new PlaySession(compilePlayChart(chart(flick(), sky(segment()))));
+    run.push({ kind: "move", timeUs: T, x: T, rawX: 1_250_000, dx: 750_000 }, "relative");
+    run.feed([{ kind: "reset", timeUs: T + 1 }, { kind: "prime", timeUs: T + 1, x: 250_000, keys: [] },
+      move(T + 2, 300_000, 250_000)]);
+    run.advance(T + 1000);
+    const before = run.recording(settings);
+    const preserved = structuredClone(before.inputs);
+    run.push({ kind: "move", timeUs: T - 1, x: 850_000, dx: -400_000 }, "relative");
+    run.advance(T + 1000);
+    expect(run.inputs.slice(0, 2)).toEqual([move(T - 1, 100_000), move(T, 850_000, 100_000)]);
+    expect(run.inputs.slice(2)).toEqual(preserved.slice(1));
+    expect(run.state.x).toBe(300_000);
+    expect(before.inputs).toEqual(preserved);
+  });
+
   it("replays captured physical inputs, recovers from late batches and supports a backwards analysis seek", () => {
     const recording = session.recording(settings);
     expect(recording.settings.rate).toBe(0.75);

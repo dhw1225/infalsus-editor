@@ -34,6 +34,7 @@ export function coalesced(event: PointerEvent): MouseSample[] {
 export class PointerSampler {
   private raw = SKY_SCALE / 2;
   private last = SKY_SCALE / 2;
+  private latestAbsoluteUs = -Infinity;
 
   constructor(readonly sensitivity: number) {}
 
@@ -41,6 +42,7 @@ export class PointerSampler {
   get rawX() { return Math.round(this.raw); }
   reset(x = SKY_SCALE / 2): void {
     this.raw = this.last = x;
+    this.latestAbsoluteUs = -Infinity;
   }
 
   sample(
@@ -56,8 +58,13 @@ export class PointerSampler {
     const x = Math.max(0, Math.min(SKY_SCALE, rawX));
     const dx = relative ? rawX - Math.round(old) : x - this.last;
     if (!Number.isSafeInteger(dx)) return undefined;
-    this.raw = relative ? next : x;
-    this.last = x;
+    // A late absolute packet changes its neighbours, not the origin of
+    // the next live event. Relative deltas always contribute to the sum.
+    if (relative || timeUs >= this.latestAbsoluteUs) {
+      this.raw = relative ? next : x;
+      this.last = x;
+      if (!relative) this.latestAbsoluteUs = timeUs;
+    }
     const motion: Motion = { kind: "move", timeUs, deviceUs, x, dx };
     if (relative && rawX !== x) motion.rawX = rawX;
     return motion;
