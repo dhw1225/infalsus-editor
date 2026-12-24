@@ -8,7 +8,7 @@ import { recordPerformance } from "../../performance/performanceProbe";
 import type { PlayRunner } from "../../playtest/runner";
 import type { PointerBounds } from "../../playtest/pointer";
 import { PerspectiveNodePool } from "../perspective/perspectiveNodePool";
-import { GroundBatch } from "../perspective/groundBatch";
+import { PlaytestBatch } from "../perspective/playtestBatch";
 import { renderPerspectiveObjects } from "../perspective/perspectiveObjectRenderer";
 import { updatePerspectiveSurfaceTime } from "../perspective/perspectiveSurfaceMaterial";
 import { createPerspectiveVisibilityIndex } from "../perspective/perspectiveVisibilityIndex";
@@ -96,7 +96,7 @@ export function usePlayfield(
   const scene = useMemo(() => sceneIndex(chart), [chart]);
   const frame = useMemo(() => new FeedbackState(), []);
   const lights = useRef<LightPool | undefined>(undefined);
-  const ground = useRef<GroundBatch | undefined>(undefined);
+  const batch = useRef<PlaytestBatch | undefined>(undefined);
   const layout = useMemo(() => createPerspectiveLayout(sceneSize.width, sceneSize.height), [sceneSize]);
   const draw = useRef<(runner?: PlayRunner) => void>(noop);
   const bounds = useRef<PointerBounds>({ left: 0, right: 1, fitScale: 1 });
@@ -114,13 +114,13 @@ export function usePlayfield(
     const layers = layersRef.current;
     if (!rendererReady || !layers) return;
     const pool = new LightPool(layers.edit, layers.capabilities.renderer === "webgl");
-    if (layers.capabilities.renderer === "webgl") ground.current = new GroundBatch(layers);
+    if (layers.capabilities.renderer === "webgl") batch.current = new PlaytestBatch(layers);
     lights.current = pool;
     hostRef.current!.dataset.managedTextureCount = "1";
     return () => {
       lights.current = undefined;
-      ground.current?.dispose();
-      ground.current = undefined;
+      batch.current?.dispose();
+      batch.current = undefined;
       pool.dispose();
     };
   }, [rendererReady]);
@@ -161,34 +161,35 @@ export function usePlayfield(
       const reduced = !!runner?.plan.prefs.reducedMotion || layers.capabilities.reducedMotion;
       const actions = runner?.session.state;
       frame.sample(runner);
+      batch.current?.begin();
       clearLayer(layers.grid);
       clearLayer(layers.overlay);
       const intervals = scene.shadows(now, far);
       if (intervals.length) renderLaneOffShadows(layers, layout, intervals, depthFor);
-      ground.current?.begin();
       renderPerspectiveObjects({
         ...passive, chart: { ...chart, notes, events: [] }, timing, layers, layout, depthFor, currentTimeUs: now,
         visibleEndUs: until, nodePool: new PerspectiveNodePool(visualsRef.current),
         playtest: {
           startUs: range.startUs, hiddenHeads: actions?.hiddenHeads, reduced,
-          areas: frame.areas, holds: frame.holds, batch: ground.current,
+          areas: frame.areas, holds: frame.holds, batch: batch.current,
           previous: scene.previous, next: scene.next,
         },
       });
-      ground.current?.upload();
       renderJudgementLines(layers, layout, layout.width, reduced ? 0 : now, false);
       const swipes = runner?.automaticSky && runner.positionUs + 180_000 >= range.startUs && runner.positionUs - 180_000 < range.endUs
         ? scene.swipes.query(Math.max(range.startUs, runner.positionUs - 180_000),
             Math.min(range.endUs - 1, runner.positionUs + 180_000)).notes as FlickNote[]
         : [];
-      const feedback = renderFeedback(layers, layout, runner, swipes, frame, lights.current!);
+      batch.current?.feedback.attach(layers.overlay);
+      const feedback = renderFeedback(layers, layout, runner, swipes, frame, lights.current!, batch.current?.feedback);
+      batch.current?.upload();
       updatePerspectiveSurfaceTime(layers, reduced ? 0 : now);
       host.dataset.skyStatus = feedback.sky;
       host.dataset.holds = String(feedback.holds);
       host.dataset.lanes = String(feedback.held);
       host.dataset.cursor = feedback.x.toFixed(5);
       host.dataset.visibleNotes = String(notes.length);
-      host.dataset.sceneNodeCount = String(visualsRef.current.size + (ground.current ? 2 : 0));
+      host.dataset.sceneNodeCount = String(visualsRef.current.size + (batch.current?.size ?? 0));
       recordPerformance("playtest-visible-count", notes.length);
       recordPerformance("playtest-scene-ms", performance.now() - begin);
       const start = performance.now();

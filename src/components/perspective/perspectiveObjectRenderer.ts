@@ -34,7 +34,7 @@ import {
 } from "../../core";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
 import { playAreaMaterial } from "./playtestMaterial";
-import type { GroundBatch } from "./groundBatch";
+import { fillShape, paintLine, type PaintTarget, type PlaytestBatch } from "./playtestBatch";
 import {
   chainHandleVerticalBounds,
   type JoinHandleSide,
@@ -65,7 +65,7 @@ interface PerspectiveObjectRendererOptions {
     previous: ReadonlyMap<SkyAreaSegment, SkyAreaSegment>;
     next: ReadonlyMap<SkyAreaSegment, SkyAreaSegment>;
     holds: ReadonlyMap<string, boolean>;
-    batch?: GroundBatch;
+    batch?: PlaytestBatch;
   };
   controlEventFocus: ControlEventFocus;
   layers: EditorLayers;
@@ -276,9 +276,16 @@ export function renderPerspectiveObjects(
     const shape = createPerspectiveFlickShape(layout, center - half, center + half, depth, note.direction);
     registerSelectionShape(note.id, shape.base);
     registerSelectionShape(note.id, shape.terminal);
-    const node = acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
+    const batch = playtest?.batch?.flicks;
+    const node = batch ? undefined : acquire(`${note.id}:head`, note.id, "flick", layers.notes, "FLICK");
+    const body = batch ?? node!.body;
+    const detail = batch ?? node!.detail;
     const scale = noteVisualScale(layout, depth, "sky");
-    node.body.poly(flatten(shape.base)).fill({ color, alpha: NOTE_MATERIAL.flickBodyOpacity });
+    // The lower shoulder (vertex 9) sees the entire concave backing.
+    // Preserve the glow, body and detail order when sharing one WebGL mesh.
+    fillShape(batch ?? node!.glow, flatten(shape.terminal), color, NOTE_MATERIAL.glowOpacity * materialPulse);
+    fillShape(body, flatten(shape.base), color, NOTE_MATERIAL.flickBodyOpacity, 9);
+    fillShape(body, flatten(shape.core), color, 1);
     const baselineY = (x: number) => {
       const t = (x - shape.tail.x) / (shape.terminalCenter.x - shape.tail.x || 1);
       return shape.tail.y + (shape.terminalCenter.y - shape.tail.y) * t;
@@ -288,19 +295,17 @@ export function renderPerspectiveObjects(
       const band = shape.base.map(point => ({
         x: point.x, y: baselineY(point.x) + (point.y - baselineY(point.x)) * ratio,
       }));
-      node.detail.poly(flatten(band)).fill({ color: 0xffffee, alpha });
+      fillShape(detail, flatten(band), 0xffffee, alpha, 9);
     }
     // A subtle edge follows the curved side only; no arrow outline or echo.
-    line(node.detail, shape.base.slice(0, 9))
-      .stroke({ color, alpha: 0.95, width: 1.7 * scale });
-    node.body.poly(flatten(shape.core)).fill({ color, alpha: 1 });
-    node.detail.poly(flatten(shape.terminal)).fill({ color, alpha: 1 });
+    paintLine(detail, flatten(shape.base.slice(0, 9)), color, .95, 1.7 * scale);
+    fillShape(detail, flatten(shape.terminal), color, 1);
     // Inset strip gives the terminal a luminous face without changing its silhouette.
     const face = shape.terminal.map((point) => ({
       x: point.x * 0.55 + (shape.terminal[0].x + shape.terminal[2].x) * 0.225,
       y: point.y,
     }));
-    node.detail.poly(flatten(face)).fill({ color: 0xffffe8, alpha: 0.3 });
+    fillShape(detail, flatten(face), 0xffffe8, .3);
     // Broad, fixed-size caps reveal shallow bevels and a soft vertical sheen.
     // Each strip stays inside the cap face; no texture or filter is allocated.
     const lerpPoint = (a: PerspectivePoint, b: PerspectivePoint, t: number): PerspectivePoint => ({
@@ -313,15 +318,10 @@ export function renderPerspectiveObjects(
         lerpPoint(face[0], face[5], from), lerpPoint(face[1], face[4], from),
         lerpPoint(face[1], face[4], to), lerpPoint(face[0], face[5], to),
       ];
-      node.detail.poly(flatten(strip)).fill({
-        color: band < 2 ? 0x344239 : 0xffffef,
-        alpha: NOTE_MATERIAL.flickCapSheen[band],
-      });
+      fillShape(detail, flatten(strip), band < 2 ? 0x344239 : 0xffffef, NOTE_MATERIAL.flickCapSheen[band]);
     }
-    line(node.detail, [shape.tail, shape.terminalCenter])
-      .stroke({ color: 0xffffef, alpha: 0.85, width: 1.15 * scale });
-    node.glow.poly(flatten(shape.terminal)).fill({ color, alpha: NOTE_MATERIAL.glowOpacity * materialPulse });
-    if (playtest) return;
+    paintLine(detail, flatten([shape.tail, shape.terminalCenter]), 0xffffef, .85, 1.15 * scale);
+    if (playtest || !node) return;
     node.interaction.poly(flatten(shape.base)).fill({ color: 0xffffff, alpha: 0.001 });
     node.interaction.poly(flatten(shape.terminal)).fill({ color: 0xffffff, alpha: 0.001 });
     line(node.interaction, [shape.tail, shape.terminalCenter])
@@ -335,17 +335,16 @@ export function renderPerspectiveObjects(
   };
 
   const drawSkyAreaEndpoint = (
-    graphic: Graphics,
+    graphic: PaintTarget,
     left: PerspectivePoint,
     right: PerspectivePoint,
     color = THEME.skyAreaEdge,
   ) => {
-    line(graphic, [left, right])
-      .stroke({ color, alpha: 0.7, width: 1.5 });
+    paintLine(graphic, [left.x, left.y, right.x, right.y], color, .7, 1.5);
   };
 
   const drawSkyAreaJoin = (
-    graphic: Graphics,
+    graphic: PaintTarget,
     previous: SkyAreaSegment,
     next: SkyAreaSegment,
     timeUs: number,
@@ -483,9 +482,7 @@ export function renderPerspectiveObjects(
         }
         if (leftPoints.length < 2) continue;
         visibleSkyAreaSegments += 1;
-        const polygon = [...leftPoints, ...rightPoints.slice().reverse()];
-        registerSelectionShape(note.id, polygon);
-        const node = acquire(
+        const fieldNode = () => acquire(
           `${note.id}:segment:${segment.id}`,
           note.id,
           "sky-area",
@@ -499,12 +496,18 @@ export function renderPerspectiveObjects(
         const connectedToNext = next !== undefined
           && (!!playtest || skyAreaTimesConnected(segment.endUs, next.startUs, timing));
         if (playtest) {
+          const node = playtest.batch?.fields ?? fieldNode();
           const edge = playAreaMaterial(node, leftPoints, rightPoints, centerPoints, playtest.areas.get(segment),
             layout.gameplayScale, materialPulse, !connectedToPrevious && !clippedStart, !connectedToNext && !clippedEnd,
             startUs, endUs);
-          if (!clippedStart && connectedToPrevious) drawSkyAreaJoin(node.detail, previous, segment, segment.startUs, edge);
+          if (!clippedStart && connectedToPrevious) {
+            drawSkyAreaJoin("detail" in node ? node.detail : node, previous, segment, segment.startUs, edge);
+          }
           continue;
         }
+        const polygon = [...leftPoints, ...rightPoints.slice().reverse()];
+        registerSelectionShape(note.id, polygon);
+        const node = fieldNode();
         node.glow.poly(flatten(polygon)).fill({ color: THEME.skyAreaGlow, alpha: 0.07 * materialPulse });
         line(node.glow, leftPoints)
           .stroke({ color: THEME.skyAreaGlow, alpha: 0.3 * materialPulse, width: 13 });

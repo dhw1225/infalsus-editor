@@ -1,5 +1,7 @@
 import type { PerspectivePoint } from "../../core";
-import { flatten, line, type VisualNode } from "./pixiScene";
+import { flatten, type VisualNode } from "./pixiScene";
+import { fillShape, paintLine } from "./playtestBatch";
+import { PlayGeometry } from "./playtestGeometry";
 
 function mixColor(from: number, to: number, amount: number): number {
   const mix = (a: number, b: number) => Math.round((a & 255) * (1 - amount) + (b & 255) * amount);
@@ -8,7 +10,7 @@ function mixColor(from: number, to: number, amount: number): number {
 
 /** Keep the inner face transparent so the ground remains readable through SKY. */
 export function playAreaMaterial(
-  node: VisualNode, left: PerspectivePoint[], right: PerspectivePoint[], center: PerspectivePoint[],
+  node: VisualNode | PlayGeometry, left: PerspectivePoint[], right: PerspectivePoint[], center: PerspectivePoint[],
   danger: number | undefined, scale: number, pulse: number, entry: boolean, exit: boolean,
   startUs: number, endUs: number,
 ) {
@@ -19,15 +21,28 @@ export function playAreaMaterial(
   const fill = mixColor(active ? 0x582fb9 : 0x6134ad, 0xeb143e, redness);
   const alpha = (active ? .48 : .39) + redness * .09;
   const width = Math.max(0.65, scale);
-  node.body.poly(flatten([...left, ...right.slice().reverse()])).fill({ color: fill, alpha });
-  for (const points of [left, right]) {
-    line(node.glow, points).stroke({ color: glow, width: 25 * width, alpha: 0.25 * pulse });
-    line(node.glow, points).stroke({ color: glow, width: 11 * width, alpha: 0.61 * pulse });
-    line(node.detail, points).stroke({ color: edge, width: 4.3 * width, alpha: 0.98 });
-    // A narrow inner bevel follows each edge independently through its easing.
-    const bevel = points.map(({ x, y }, i) => ({ x: x + (center[i].x - x) * .076, y }));
-    node.body.poly(flatten([...points, ...bevel.reverse()])).fill({ color: edge, alpha: .24 });
+  const haze = node instanceof PlayGeometry ? node : node.glow;
+  const detail = node instanceof PlayGeometry ? node : node.detail;
+  const edges = [flatten(left), flatten(right)];
+  for (const xy of edges) {
+    paintLine(haze, xy, glow, .25 * pulse, 25 * width);
+    paintLine(haze, xy, glow, .61 * pulse, 11 * width);
   }
+  if (entry) paintLine(haze, [left[0].x, left[0].y, right[0].x, right[0].y], glow, .35, 13 * width);
+
+  // A narrow inner bevel follows each edge independently through its easing.
+  if (node instanceof PlayGeometry) {
+    node.strip(left, right, fill, alpha);
+    node.strip(left, center, edge, .24, .076);
+    node.strip(right, center, edge, .24, .076);
+  } else {
+    node.body.poly(flatten([...left, ...right.slice().reverse()])).fill({ color: fill, alpha });
+    for (const points of [left, right]) {
+      const bevel = points.map(({ x, y }, i) => ({ x: x + (center[i].x - x) * .076, y }));
+      node.body.poly(flatten([...points, ...bevel.reverse()])).fill({ color: edge, alpha: .24 });
+    }
+  }
+  for (const xy of edges) paintLine(detail, xy, edge, .98, 4.3 * width);
   // Anchor the sheen to chart time, including after seeking or a clipped entry.
   // These slanted reflections carry no judgement or tempo semantics.
   const step = 160_000;
@@ -41,25 +56,24 @@ export function playAreaMaterial(
     const k = (t - startUs) / (endUs - startUs) * n;
     const a = at(left, k), b = at(right, Math.min(n, k + n * 7500 / (endUs - startUs)));
     if (Math.abs(a.x - b.x) < 5) continue;
-    node.detail.moveTo(a.x, a.y).lineTo(b.x, b.y)
-      .stroke({ color: edge, width: Math.max(.65, 2.7 * width * (1 - k / n * .69)), alpha: .35 });
+    paintLine(detail, [a.x, a.y, b.x, b.y], edge, .35, Math.max(.65, 2.7 * width * (1 - k / n * .69)));
     if (b.x - a.x > 120 * width) for (let i = 1; i < 12; i++) {
       const f = i / 12;
-      node.detail.circle(a.x + (b.x - a.x) * f,
-        a.y + (b.y - a.y) * f - 5 * width, 1.13 * width).fill({ color: edge, alpha: .21 });
+      const x = a.x + (b.x - a.x) * f;
+      const y = a.y + (b.y - a.y) * f - 5 * width;
+      if (detail instanceof PlayGeometry) detail.dot(x, y, 1.13 * width, edge, .21);
+      else detail.circle(x, y, 1.13 * width).fill({ color: edge, alpha: .21 });
     }
   }
-  if (exit) line(node.detail, [left.at(-1)!, right.at(-1)!]).stroke({ color: edge, width: 2 * width });
+  if (exit) paintLine(detail, [left[n].x, left[n].y, right[n].x, right[n].y], edge, 1, 2 * width);
   if (entry) {
     const l = left[0];
     const r = right[0];
-    line(node.glow, [l, r]).stroke({ color: glow, width: 13 * width, alpha: 0.35 });
-    line(node.detail, [l, r]).stroke({ color: edge, width: 3 * width });
+    paintLine(detail, [l.x, l.y, r.x, r.y], edge, 1, 3 * width);
     const length = Math.min(25 * width, (r.x - l.x) * 0.22);
     for (const p of [l, r]) {
       const dx = p === l ? length : -length;
-      node.detail.poly([p.x, p.y - length * 0.66, p.x + dx, p.y, p.x, p.y + length * 0.35])
-        .fill({ color: edge });
+      fillShape(detail, [p.x, p.y - length * 0.66, p.x + dx, p.y, p.x, p.y + length * 0.35], edge, 1);
     }
   }
   return edge;

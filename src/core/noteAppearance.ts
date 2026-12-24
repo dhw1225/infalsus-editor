@@ -19,9 +19,10 @@ export function groundMaterialBand(
   return groundSpanPoints(layout, laneStart, laneSpan, near, far);
 }
 
-/** Caps belong to the object, never to the intermediate lanes of a wide note. */
+/** Caps belong to the object, never to the intermediate lanes of a wide note.
+ * A batched glass face only needs the inset and two rims. */
 export function createGroundHeadShape(
-  layout: PerspectiveLayout, laneStart: number, laneSpan: number, depth: number, continuousShading = false,
+  layout: PerspectiveLayout, laneStart: number, laneSpan: number, depth: number, batched = false,
 ) {
   const p = GROUND_NOTE_PROFILE;
   const near = depth - p.nearDepth;
@@ -32,11 +33,11 @@ export function createGroundHeadShape(
     outer: band(laneStart, laneSpan),
     face: band(laneStart + p.lip, laneSpan - p.lip * 2),
     inset: band(laneStart + p.cap, laneSpan - p.cap * 2, near + p.bevelDepth, far - p.bevelDepth),
-    leftCap: band(laneStart + p.lip, p.cap - p.lip),
-    rightCap: band(laneStart + laneSpan - p.cap, p.cap - p.lip),
+    leftCap: batched ? [] : band(laneStart + p.lip, p.cap - p.lip),
+    rightCap: batched ? [] : band(laneStart + laneSpan - p.cap, p.cap - p.lip),
     frontRim: band(laneStart + p.lip, laneSpan - p.lip * 2, near, near + p.bevelDepth),
     backRim: band(laneStart + p.lip, laneSpan - p.lip * 2, far - p.bevelDepth, far),
-    shading: Array.from({ length: continuousShading ? 0 : 5 }, (_, index) => {
+    shading: batched ? [] : Array.from({ length: 5 }, (_, index) => {
       const a = near + p.bevelDepth;
       const length = far - p.bevelDepth - a;
       return band(laneStart + p.cap, laneSpan - p.cap * 2,

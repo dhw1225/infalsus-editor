@@ -1,3 +1,4 @@
+import { fillShape, paintLine, type PaintTarget } from "../perspective/playtestBatch";
 import type { Graphics } from "pixi.js";
 import {
   groundLaneEdges, rationalToNumber, SKY_AREA_FORCED_MISS_US, SKY_AREA_SAFE_DURATION_US, skyAreaBoundsAt, skyPoint,
@@ -5,7 +6,7 @@ import {
 } from "../../core";
 import { SKY_SCALE } from "../../core/playtest";
 import type { PlayRunner } from "../../playtest/runner";
-import { acquireGraphics, flatten, groundRibbon, line, type EditorLayers } from "../perspective/pixiScene";
+import { acquireGraphics, flatten, groundRibbon, type EditorLayers } from "../perspective/pixiScene";
 import type { FeedbackState } from "./feedbackState";
 import type { LightPool } from "./lightPool";
 import { AMBER, AQUA, beam, clamp, contact, glint, LILAC, ROSE, strike, WHITE } from "./strikes";
@@ -73,7 +74,7 @@ function cursor(
   }
 }
 
-function trail(g: Graphics, layout: PerspectiveLayout, runner: PlayRunner) {
+function trail(g: PaintTarget, layout: PerspectiveLayout, runner: PlayRunner) {
   const { session, plan } = runner;
   const { input } = session.state;
   const window = 50_000 * plan.rate;
@@ -85,20 +86,19 @@ function trail(g: Graphics, layout: PerspectiveLayout, runner: PlayRunner) {
       const start = skyPoint(layout, sample.x / SKY_SCALE, 0);
       const prior = skyPoint(layout, clamp(((sample.rawX ?? sample.x) - sample.dx) / SKY_SCALE), 0);
       if (start.x === prior.x) continue;
-      g.moveTo(start.x, start.y).lineTo(prior.x, prior.y).stroke({
-        color: prior.x < start.x ? 0x73efb4 : 0xffd257,
-        alpha: 0.75 * (1 - elapsed / window), width: 7 * layout.gameplayScale,
-      });
+      paintLine(g, [start.x, start.y, prior.x, prior.y], prior.x < start.x ? 0x73efb4 : 0xffd257,
+        .75 * (1 - elapsed / window), 7 * layout.gameplayScale);
     }
   }
 }
 
 export function renderFeedback(
   layers: EditorLayers, layout: PerspectiveLayout, runner: PlayRunner | undefined,
-  demoFlicks: readonly FlickNote[], frame: FeedbackState, lights: LightPool,
+  demoFlicks: readonly FlickNote[], frame: FeedbackState, lights: LightPool, batch?: PaintTarget,
 ) {
   const { palette } = layers;
-  const g = acquireGraphics(layers.overlay);
+  const overlay = acquireGraphics(layers.overlay);
+  const g = batch ?? overlay;
   const scale = layout.gameplayScale;
   const session = runner?.session;
   const state = session?.state;
@@ -151,7 +151,7 @@ export function renderFeedback(
         wash.poly(flatten(groundRibbon(layout, lane, 1, 0.011 * strip, 0.011 * (strip + 1))))
           .fill({ color, alpha: 0.23 * (1 - strip / 10) ** 2 });
       }
-      line(g, groundLaneEdges(layout, lane, 0)).stroke({ color: WHITE, width: 6 * scale });
+      paintLine(g, flatten(groundLaneEdges(layout, lane, 0)), WHITE, 1, 6 * scale);
     }
 
     lights.sky();
@@ -174,7 +174,7 @@ export function renderFeedback(
       lights.light((a.x + b.x) / 2, a.y, (b.x - a.x) * 1.62, scale * 100, danger === 1 ? ROSE : LILAC, 0.62);
       contact(g, a, b, tone, 1, scale * 1.4);
       for (const p of [a, b]) {
-        g.moveTo(p.x, p.y - 15 * scale).lineTo(p.x, p.y + 15 * scale).stroke({ color: tone, width: 4 * scale });
+        paintLine(g, [p.x, p.y - 15 * scale, p.x, p.y + 15 * scale], tone, 1, 4 * scale);
       }
       if (on && !fail && !reduced) {
         const seconds = skyTime / 1e6;
@@ -188,8 +188,8 @@ export function renderFeedback(
           const py = a.y + sign * (1 + t * (17 + (i * 17) % 39)) * scale;
           const r = (6 + (i % 5) * 1.65) * scale;
           if (i % 5 === 0) glint(g, px, py, r * 1.4, WHITE, 1 - t);
-          else g.poly([px - r, py - sign * r * .5, px + r, py - sign * r * .5, px, py + sign * r])
-            .fill({ color: i % 3 ? 0xffeeff : 0xeeb2ff, alpha: Math.min(1, (1 - t) * 1.5) });
+          else fillShape(g, [px - r, py - sign * r * .5, px + r, py - sign * r * .5, px, py + sign * r],
+            i % 3 ? 0xffeeff : 0xeeb2ff, Math.min(1, (1 - t) * 1.5));
           if (i % 7 === 0) lights.light(px, py, r * 10, r * 5, 0xe89afa, 1 - t);
         }
       }
@@ -200,7 +200,7 @@ export function renderFeedback(
   const activeArea = !!frame.contacts.size;
   const color = broken ? ROSE : activeArea && !inside ? AMBER : 0xda8bff;
   lights.pointer();
-  cursor(g, lights, layout, x, runner?.automaticSky ? x : rawX, color,
+  cursor(overlay, lights, layout, x, runner?.automaticSky ? x : rawX, color,
     activeArea ? (broken ? forced : balance) : undefined, reduced);
   return { held, holds, x, sky: !activeArea ? "idle" : broken ? "broken" : inside ? "inside" : linked ? "safe" : "waiting" };
 }
