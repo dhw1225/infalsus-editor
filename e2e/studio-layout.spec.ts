@@ -230,6 +230,30 @@ test("keeps four difficulties, transport, grids, timing and all tools reachable 
   }
 });
 
+test("hits the intended GROUND lane and SKY fraction after each WebGL viewport change", async ({ page }) => {
+  test.setTimeout(90_000);
+  const viewport = await openProject(page);
+  await expect(viewport).toHaveAttribute("data-renderer", "webgl");
+  for (const [width, height] of sizes) {
+    await test.step(`${width}×${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      const scene = await waitForSceneReady(viewport);
+      const layout = createPerspectiveLayout(scene.width, scene.height);
+      const checkHit = async (tool: string, position: { x: number; y: number }, field: string, value: string) => {
+        await page.keyboard.press(tool);
+        await viewport.click({ position });
+        if (width <= 1120) await button(page, "检查器").click();
+        await expect(page.getByLabel(field, { exact: true })).toHaveValue(value);
+        if (width <= 1120) await page.keyboard.press("Escape");
+        await button(page, "撤销").click();
+        await expect(viewport).toHaveAttribute("data-visible-note-heads", "0");
+      };
+      await checkHit("1", groundLaneCoordinatePoint(layout, 4.5, 0.28), "起始轨道", "4");
+      await checkHit("5", skyPoint(layout, 0.375, 0.25), "起点中心", "3/8");
+    });
+  }
+});
+
 test("isolates shortcuts and restores focus across menus, settings and drawer drafts", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 });
   const viewport = await openProject(page);
