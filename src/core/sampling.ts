@@ -27,34 +27,62 @@ export function tickIntervalUs(bpmMicro: number): number {
   if (!Number.isSafeInteger(bpmMicro) || bpmMicro <= 0) {
     throw new Error("BPM fixed-point value must be a positive safe integer");
   }
-  const numerator = bpmMicro < 249_990_000
-    ? 30_000_000_000_000
-    : 60_000_000_000_000;
-  return Math.round(numerator / bpmMicro);
+  return Math.round(intervalNumerator(bpmMicro) / bpmMicro);
+}
+
+function intervalNumerator(bpmMicro: number): number {
+  return bpmMicro < 249_990_000 ? 30_000_000_000_000 : 60_000_000_000_000;
+}
+
+const MAX_SUSTAIN_SAMPLES = 500_000;
+export interface SustainSample {
+  timeUs: number;
+  /** Last real scoring sample, including a tick within 2 ms of the end. */
+  terminal: boolean;
+}
+
+// Compare exact cumulative intervals with the raw tail before quantizing a timestamp.
+// For a small practice slice jump to its first tick, even in an unusually long Hold.
+export function sustainTimes(start: number, end: number, bpmMicro: number, range: { startUs: number; endUs: number }): SustainSample[] {
+  if (![start, end, bpmMicro, range.startUs, range.endUs].every(Number.isSafeInteger)) {
+    throw new Error("采样时间及 BPM 必须为安全整数。");
+  }
+  if (bpmMicro <= 0 || end <= start) throw new Error("持续音符时长或 BPM 无效。");
+  const duration = BigInt(end) - BigInt(start);
+  const num = BigInt(intervalNumerator(bpmMicro));
+  const den = BigInt(bpmMicro);
+  if (num < den) throw new Error("采样间隔不足 1 微秒，无法试玩。");
+  const count = duration * den / num;
+  const first = (BigInt(range.startUs) - BigInt(start)) * den / num;
+  const last = (BigInt(range.endUs) - BigInt(start)) * den / num + 1n;
+  const times: SustainSample[] = [];
+  const needsTail = duration * den - count * num >= 2_000n * den;
+  const stop = count < last ? count : last;
+  for (let n = first > 1n ? first : 1n; n <= stop; n++) {
+    const at = Number(BigInt(start) + (n * num + den / 2n) / den);
+    if (at >= range.startUs && at < range.endUs) times.push({ timeUs: at, terminal: !needsTail && n === count });
+    if (times.length > MAX_SUSTAIN_SAMPLES) throw new Error("采样点过多，请缩短练习区间或检查 BPM。");
+  }
+  if (needsTail && end >= range.startUs && end < range.endUs) {
+    times.push({ timeUs: end, terminal: true });
+  }
+  return times;
 }
 
 function intervalSamples(
   noteId: string,
   startUs: number,
   durationUs: number,
-  intervalUs: number,
+  bpmMicro: number,
   includeHead: boolean,
   segmentId?: string,
 ): JudgementSample[] {
   const samples: JudgementSample[] = [];
   if (includeHead) samples.push({ timeUs: startUs, kind: "head", noteId, segmentId });
-  let elapsedUs = 0;
-  while (elapsedUs + intervalUs <= durationUs) {
-    elapsedUs += intervalUs;
-    samples.push({
-      timeUs: startUs + elapsedUs,
-      kind: elapsedUs === durationUs ? "tail" : "tick",
-      noteId,
-      segmentId,
-    });
-  }
-  if (durationUs - elapsedUs >= 2_000) {
-    samples.push({ timeUs: startUs + durationUs, kind: "tail", noteId, segmentId });
+  if (durationUs <= 0) return samples;
+  const end = startUs + durationUs;
+  for (const { timeUs } of sustainTimes(startUs, end, bpmMicro, { startUs, endUs: end + 1 })) {
+    samples.push({ timeUs, kind: timeUs === end ? "tail" : "tick", noteId, segmentId });
   }
   return samples;
 }
@@ -64,7 +92,7 @@ export function holdSamples(note: HoldNote, timing: TimingMap): JudgementSample[
     note.id,
     note.timeUs,
     note.durationUs,
-    tickIntervalUs(timing.bpmMicroAt(note.timeUs)),
+    timing.bpmMicroAt(note.timeUs),
     true,
   );
 }
@@ -78,17 +106,17 @@ export function skyAreaSegmentSamples(
     noteId,
     segment.startUs,
     segment.endUs - segment.startUs,
-    tickIntervalUs(timing.bpmMicroAt(segment.startUs)),
+    timing.bpmMicroAt(segment.startUs),
     false,
     segment.id,
   );
 }
 
-export function noteSamples(note: NoteV1, chart: ChartV1): JudgementSample[] {
-  const timing = new TimingMap(chart);
+export function noteSamples(note: NoteV1, chart: ChartV1, map?: TimingMap): JudgementSample[] {
   if (note.type === "tap" || note.type === "flick") {
     return [{ timeUs: note.timeUs, kind: "head", noteId: note.id }];
   }
+  const timing = map ?? new TimingMap(chart);
   if (note.type === "hold") return holdSamples(note, timing);
   if (!isSkyAreaNote(note)) return [];
 

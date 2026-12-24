@@ -168,13 +168,19 @@ export class TimingMap {
     this.tempoEvents = sortedTempoEvents(chart);
   }
 
-  bpmMicroAt(timeUs: number): number {
-    let bpm = this.base.bpmMicro;
-    for (const event of this.tempoEvents) {
-      if (event.timeUs > timeUs) break;
-      bpm = event.bpmMicro;
+  private tempoAt(timeUs: number): TempoEvent | undefined {
+    let lo = 0;
+    let hi = this.tempoEvents.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.tempoEvents[mid].timeUs <= timeUs) lo = mid + 1;
+      else hi = mid;
     }
-    return bpm;
+    return this.tempoEvents[lo - 1];
+  }
+
+  bpmMicroAt(timeUs: number): number {
+    return this.tempoAt(timeUs)?.bpmMicro ?? this.base.bpmMicro;
   }
 
   private maxBpmMicroBetween(startUs: number, endUs: number): number {
@@ -197,12 +203,7 @@ export class TimingMap {
   }
 
   barBeatsAt(timeUs: number): Rational {
-    let beats = this.base.beats;
-    for (const event of this.tempoEvents) {
-      if (event.timeUs > timeUs) break;
-      beats = event.beats;
-    }
-    return beats;
+    return this.tempoAt(timeUs)?.beats ?? this.base.beats;
   }
 
   private integrateForward(startUs: number, endUs: number): number {

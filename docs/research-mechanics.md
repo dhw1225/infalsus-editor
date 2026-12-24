@@ -1,5 +1,8 @@
 # Mechanics research baseline
 
+For the dated Demo evidence, corrections and working rules see [playtest mechanics](playtest-mechanics.md).
+In particular the two easing channels drive the **edges** independently. Recompute centre and width afterwards.
+
 ## Reference build
 
 - Install observed: `D:\SteamLibrary\steamapps\common\In Falsus Demo`
@@ -26,7 +29,7 @@ The game directory was inspected read-only. No game files are stored in this rep
 | Flick is region intersection plus correct-direction motion in a 50 ms history | Locally confirmed + community corroborated                   | Pointer history and judgement IL; gameplay guide             |
 | SkyArea bounds have 0.02 horizontal tolerance                | Locally confirmed                                            | Sky-area judgement bounds                                    |
 | SkyArea has 300 ms safety, 2x outside drain, and 500 ms forced miss | Locally confirmed                                        | SkyArea state transition IL                                  |
-| SkyArea centre/width use linear, sine ease-out, and cosine ease-in | Locally confirmed                                        | Interpolation IL                                             |
+| SkyArea left/right edges use linear, sine ease-out, and cosine ease-in | Locally confirmed                                    | G206, G250–252 and G3662 in the Demo                         |
 | Player chart speed ranges from 0.5 to 10.0 in 0.1 steps and defaults to 2.0 | Locally confirmed + community corroborated                   | Settings slider IL stores 50–1000 in steps of 10 with default 200; community play screen and player settings reports |
 | Full-track visual positioning uses a 3.333333334-second scale before speed multiplication | Locally confirmed                                            | `Track` positioning IL                                       |
 | Player speed and positive `track()` changes jointly scale visual chart distance | Inferred from local structure                                | Separate player setting, `TrackSpeedChange`, visual-chart-progress fields, and positioning multiplier; exact internal boundary implementation remains obfuscated |
@@ -82,7 +85,10 @@ tickMs = BPM < 249.99 ? 30000 / BPM : 60000 / BPM
 
 A Hold has a head sample, interval samples, and an exact tail sample when the final remainder is at least 2 ms. A SkyArea segment starts at the first interval and uses the same tail rule. Connected SkyArea segment boundaries are deduplicated by the editor preview.
 
-## Judgement windows reserved for milestone 2
+## Judgement windows
+
+Edges are inclusive. A fresh ground press more than 100 ms early and at most 150 ms early consumes a head as BREAK.
+Flick motion evidence can outlast the original sample. See the detailed report for expiry, interruption and recovery.
 
 | Category |  Ground |   Flick |
 | -------- | ------: | ------: |

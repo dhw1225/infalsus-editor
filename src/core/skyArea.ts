@@ -318,21 +318,25 @@ export function updateSkyAreaSafety(
   active = true,
 ): SkyAreaSafetyState {
   if (deltaUs <= 0) return state;
-  let forced = Math.max(0, state.remainingForcedMissUs - deltaUs);
-  if (forced > 0) return { ...state, remainingForcedMissUs: forced, broken: true };
-
-  if (!active || inside) {
-    return {
-      remainingSafeUs: Math.min(SKY_AREA_SAFE_DURATION_US, state.remainingSafeUs + deltaUs),
-      remainingForcedMissUs: 0,
-      broken: false,
-    };
+  let left = deltaUs;
+  let safe = state.remainingSafeUs;
+  const forced = state.remainingForcedMissUs;
+  if (forced > 0) {
+    if (left < forced) return { ...state, remainingForcedMissUs: forced - left, broken: true };
+    left -= forced;
+    safe = SKY_AREA_SAFE_DURATION_US;
   }
-
-  const remainingSafeUs = Math.max(0, state.remainingSafeUs - deltaUs * 2);
-  if (remainingSafeUs > 0) {
-    return { remainingSafeUs, remainingForcedMissUs: 0, broken: false };
+  const ready = (remainingSafeUs: number): SkyAreaSafetyState => ({
+    remainingSafeUs, remainingForcedMissUs: 0, broken: false,
+  });
+  if (!active || inside) return ready(Math.min(SKY_AREA_SAFE_DURATION_US, safe + left));
+  // Transition on the first integer microsecond with no safety left. Spend
+  // the rest of the interval in lockout, including any whole later cycles.
+  const untilBreak = Math.ceil(safe / 2);
+  if (left < untilBreak) return ready(safe - 2 * left);
+  left = (left - untilBreak) % (SKY_AREA_FORCED_MISS_US + SKY_AREA_SAFE_DURATION_US / 2);
+  if (left >= SKY_AREA_FORCED_MISS_US) {
+    return ready(SKY_AREA_SAFE_DURATION_US - 2 * (left - SKY_AREA_FORCED_MISS_US));
   }
-  forced = SKY_AREA_FORCED_MISS_US;
-  return { remainingSafeUs: 0, remainingForcedMissUs: forced, broken: true };
+  return { remainingSafeUs: 0, remainingForcedMissUs: SKY_AREA_FORCED_MISS_US - left, broken: true };
 }

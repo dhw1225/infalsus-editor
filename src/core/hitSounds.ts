@@ -1,4 +1,5 @@
 import { noteSamples } from "./sampling";
+import { TimingMap } from "./timing";
 import { isSkyAreaNote, type ChartV1, type SkyAreaSegment, type NoteV1 } from "./types";
 
 export type HitSoundKind = "floor" | "side" | "flick" | "sky" | "tick" | "hold" | "sky-area";
@@ -22,6 +23,7 @@ function groundHitSoundKind(note: NoteV1): "floor" | "side" {
 
 export function chartHitSoundEvents(chart: ChartV1): HitSoundEvent[] {
   const events: HitSoundEvent[] = [];
+  const timing = new TimingMap(chart);
   const seen = new Set<string>();
 
   const addEvent = (event: HitSoundEventInput): void => {
@@ -38,7 +40,7 @@ export function chartHitSoundEvents(chart: ChartV1): HitSoundEvent[] {
   };
 
   for (const note of chart.notes) {
-    for (const sample of noteSamples(note, chart)) {
+    for (const sample of noteSamples(note, chart, timing)) {
       const kind: HitSoundKind = sample.kind === "head"
         ? note.type === "flick" ? "flick" : groundHitSoundKind(note)
         : "tick";
