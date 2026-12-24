@@ -32,7 +32,7 @@ export function TooltipLayer() {
       }, event.type === "focusin" ? 350 : 550);
     };
     const exit = (event: PointerEvent) => {
-      if (target && !target.contains(event.relatedTarget as Node | null)) clear();
+      if (target && (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget))) clear();
     };
     document.addEventListener("pointerover", schedule);
     document.addEventListener("pointerout", exit);

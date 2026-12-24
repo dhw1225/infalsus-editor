@@ -29,6 +29,7 @@ import {
   type ProjectBundleV1,
   type SkyAreaNote,
 } from "../core";
+import { zhCN } from "../i18n/zh-CN";
 import {
   chartOf,
   cloneClipboardSelection,
@@ -305,7 +306,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     skyAreaSegmentScopeId: undefined,
     statusMessage: "已选中整个 SkyArea，拖动将整体平移",
   })),
-  showAlert: (title, message) => set({ alert: { title, message } }),
+  showAlert: (title, message, detail) => set({ alert: { title, message, detail } }),
   dismissAlert: () => set({ alert: undefined }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
 
@@ -338,7 +339,7 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
         return undefined;
       }
     }
-    const committed = state.execute(`放置 ${tool}`, (draft) => {
+    const committed = state.execute(`放置 ${zhCN.tools[tool]}`, (draft) => {
       const chart = chartOf(draft as ProjectBundleV1, activeDifficulty) as Draft<ChartV1>;
       switch (tool) {
         case "tap":

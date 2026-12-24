@@ -44,8 +44,8 @@ export function StatusBar({ chart, issues }: { chart: ChartV1; issues: Validatio
       <ProfileBoundary id="time-readout">
         <BeatStatus timing={timing} />
       </ProfileBoundary>
-      <span>{chart.notes.length} notes</span>
-      <span>{chart.events.length} events</span>
+      <span>音符 {chart.notes.length}</span>
+      <span>事件 {chart.events.length}</span>
       <button
         type="button"
         className={`status-validation ${errors ? "error" : issues.length ? "warning" : "valid"}`}

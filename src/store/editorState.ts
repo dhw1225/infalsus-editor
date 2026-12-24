@@ -44,6 +44,7 @@ export interface EditorClipboard {
 export interface EditorAlert {
   title: string;
   message: string;
+  detail?: string;
 }
 
 export type SelectionInspectorUpdate =
@@ -108,7 +109,7 @@ export interface SelectionSlice {
   selectSkyAreaSegment: (noteId: string, segmentId: string) => void;
   /** Selects every segment of a SkyArea so moving it translates the whole chain. */
   selectWholeSkyArea: (noteId: string, segmentId?: string) => void;
-  showAlert: (title: string, message: string) => void;
+  showAlert: (title: string, message: string, detail?: string) => void;
   dismissAlert: () => void;
   setStatusMessage: (message: string) => void;
   addAt: (timeUs: number, laneOrPosition: number) => string | undefined;

@@ -62,7 +62,7 @@ async function importDenseChart(page: Page, noteCount: number, name: string) {
   await page.getByRole("dialog").getByRole("button", { name: "导入并创建工程" }).click();
   const viewport = page.getByTestId("perspective-editor");
   await expect(viewport.locator("canvas")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(`${noteCount} notes`, { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(`音符 ${noteCount}`, { exact: true })).toBeVisible({ timeout: 15_000 });
   await waitForSceneReady(viewport);
   return viewport;
 }
@@ -165,6 +165,11 @@ test("isolates playback renders and keeps a windowed 10k scene in budget", async
   const sceneNodeCountAttribute = await viewport.getAttribute("data-scene-node-count");
   expect(sceneNodeCountAttribute).not.toBeNull();
   const sceneNodeCount = Number(sceneNodeCountAttribute);
+  const renderP95 = percentile(render?.durations ?? [], 0.95);
+  // The default terminal reporter does not display JSON attachments.
+  console.log(`10k follow · ${scene?.count} frames · scene ${sceneP95.toFixed(2)} ms P95 · `
+    + `render ${renderP95.toFixed(2)} ms P95 · timeline ${canvasP95.toFixed(2)} ms P95 `
+    + `(${canvasMillisecondsPerSecond.toFixed(1)} ms/s) · ${visibleIndexNotes} indexed notes · ${sceneNodeCount} nodes`);
   await test.info().attach("performance-metrics", {
     body: Buffer.from(JSON.stringify({
       ordinaryPlayback,
@@ -176,7 +181,7 @@ test("isolates playback renders and keeps a windowed 10k scene in budget", async
       sceneAbove20Ratio,
       visibleIndexNotes,
       sceneNodeCount,
-      renderP95: percentile(render?.durations ?? [], 0.95),
+      renderP95,
     }, null, 2)),
     contentType: "application/json",
   });
@@ -247,6 +252,7 @@ test("bounds scene resources across 1k and 30k charts, seeks, resize, and projec
   viewport = page.getByTestId("perspective-editor");
   await waitForSceneReady(viewport);
   const switched = await sceneResourceSnapshot(page);
+  console.log(`Scene nodes · 1k ${oneThousand.nodes} · 30k peak ${Math.max(...samples.map((sample) => sample.nodes))} · after switch ${switched.nodes}`);
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "0");
   expect(switched.nodes).toBeLessThanOrEqual(SCENE_NODE_BUDGET);
   expect(switched.filters).toBe(samples[0].filters);

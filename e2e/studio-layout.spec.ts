@@ -100,6 +100,57 @@ test("resizes live panels, reprojects hits, and restores preferences without tou
   await expect(page.getByLabel("曲名", { exact: true })).toHaveCount(1);
 });
 
+test("fits newly authored content, preserves manual navigation and clears marker hints", async ({ page }) => {
+  const viewport = await openProject(page);
+  const timeline = page.getByTestId("timeline-scrubber");
+  const surface = timeline.locator(".timeline-surface");
+  const hint = timeline.locator(".timeline-tooltip");
+  const start = async () => Number(await timeline.getAttribute("data-view-start-us"));
+  const end = async () => Number(await timeline.getAttribute("data-view-end-us"));
+  const emptyEnd = await end();
+  expect(emptyEnd).toBeGreaterThan(10_000_000);
+  await expect(page.locator(".empty-chart-hint")).toBeVisible();
+  const size = await waitForSceneReady(viewport);
+  await page.keyboard.press("1");
+  await viewport.click({ position: groundLaneCoordinatePoint(createPerspectiveLayout(size.width, size.height), 2.5, 0.3) });
+  const field = page.getByLabel("时间 (ms)", { exact: true });
+  await expect(field).toBeVisible();
+  await expect(page.locator(".empty-chart-hint")).toBeHidden();
+  expect(await start()).toBe(0);
+  const fittedEnd = await end();
+  expect(fittedEnd).toBeLessThan(emptyEnd);
+  const timeUs = Number(await field.inputValue()) * 1_000;
+  const hoverMarker = async () => {
+    const box = (await surface.boundingBox())!;
+    const laneHeight = Number(await surface.getAttribute("data-lane-height"));
+    const top = Number(await surface.getAttribute("data-ground-top"));
+    await surface.hover({ position: { x: box.width * timeUs / fittedEnd, y: top + 2.5 * laneHeight } });
+    await expect(hint).toContainText("Tap");
+    await expect(hint).toBeInViewport({ ratio: 1 });
+  };
+  await hoverMarker();
+  await page.mouse.move(2, 2);
+  await expect(hint).toBeHidden();
+  await drag(page, page.getByRole("separator", { name: "时间轴高度" }), 0, -78);
+  await hoverMarker();
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, -5000);
+  await page.keyboard.up("Shift");
+  await expect(hint).toBeHidden();
+  await expect(timeline).toHaveAttribute("data-view-start-us", "-5000000");
+  await button(page, "放大时间轴").click();
+  const manualSpan = await end() - await start();
+  expect(manualSpan).toBeLessThan(fittedEnd);
+  await field.fill("5000");
+  await field.press("Enter");
+  expect(await end() - await start()).toBe(manualSpan);
+  await button(page, "适应完整时间轴").click();
+  expect(await start()).toBe(0);
+  expect(await end()).toBeGreaterThan(5_000_000);
+  await button(page, "撤销").click();
+  expect(await end()).toBe(fittedEnd);
+});
+
 const sizes = [
   [960, 640], [1024, 768], [1121, 640], [1280, 720], [1366, 768],
   [1440, 900], [1920, 1080], [2560, 1440],

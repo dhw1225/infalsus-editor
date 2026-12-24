@@ -61,8 +61,8 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
 
   await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.locator(".project-title")).toContainText("Synthetic Song");
-  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 4", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 2", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel input[type=number]").first()).toHaveValue("170");
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "每小节拍数" }).locator("input"))
     .toHaveValue("1/2");
@@ -79,7 +79,7 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
   expect(portable.manifest.charts[0].chartFile).toBe("ultimate.spc");
   expect(portable.charts.ultimate).toContain("tap(100,2,3)");
   await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(projectPath!);
-  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 4", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "每小节拍数" }).locator("input"))
     .toHaveValue("1/2");
 });
@@ -141,7 +141,7 @@ test("writes float track multipliers and compact SKY denominators on portable sa
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox").selectOption("forbidden");
   await dialog.getByRole("button", { name: "导入并创建工程" }).click();
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
 
   const save = async () => {
     const downloadPromise = page.waitForEvent("download");
@@ -161,7 +161,7 @@ test("writes float track multipliers and compact SKY denominators on portable sa
     .toContainText("3 Flick/SkyArea horizontal points need a native denominator above 128");
 
   await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(first.projectPath);
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
   const nextObject = page.getByRole("button", { name: "下一个对象" });
   for (let index = 0; index < 3; index += 1) await nextObject.click();
   await expect(page.getByText("中心", { exact: true }).locator("..").locator("input")).toHaveValue("11/89");
@@ -199,7 +199,7 @@ test("renders rich SkyArea shapes over readable ground notes in the timeline", a
   await dialog.getByRole("button", { name: "导入并创建工程" }).click();
 
   const timeline = page.getByTestId("timeline-scrubber");
-  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 7", { exact: true })).toBeVisible();
   await expect(timeline).toHaveAttribute("data-skyarea-objects", "3");
   await expect(timeline).toHaveAttribute("data-skyarea-segments", "5");
   await expect(timeline).toHaveAttribute("data-ground-preview-rows", "6");

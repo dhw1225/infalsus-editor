@@ -4,7 +4,7 @@ import { useLayoutEffect, type RefObject } from "react";
 // The pointer guards are supplied by showModal() or the inert workspace.
 export function editorShortcutsBlocked(event: KeyboardEvent): boolean {
   return event.defaultPrevented || event.isComposing
-    || document.querySelector('[aria-modal="true"], .ui-popover') !== null;
+    || document.querySelector('[aria-modal="true"], .ui-popover, [data-resizing]') !== null;
 }
 
 export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean) {
@@ -14,7 +14,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     const cycle = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
       const items = Array.from(root.querySelectorAll<HTMLElement>(
-        'button, input, select, textarea, a[href], [tabindex]',
+        'button, input, select, textarea, a[href], summary, [tabindex]',
       )).filter((item) => item.tabIndex >= 0 && !item.matches(":disabled") && item.getClientRects().length);
       if (!items.length) {
         event.preventDefault();

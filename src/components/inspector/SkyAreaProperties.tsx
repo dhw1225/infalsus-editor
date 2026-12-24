@@ -45,8 +45,15 @@ function SegmentNavigator({ segments, active, onChange }: {
   useEffect(() => {
     const rail = tabs.current;
     const tab = rail?.children[active] as HTMLElement | undefined;
-    if (rail && tab) rail.scrollLeft = tab.offsetLeft - (rail.clientWidth - tab.offsetWidth) / 2;
-  }, [active, long]);
+    if (!rail || !tab || !long) return;
+    const center = () => {
+      rail.scrollLeft = tab.offsetLeft - (rail.clientWidth - tab.offsetWidth) / 2;
+    };
+    center();
+    const observer = new ResizeObserver(center);
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, [active, long, segments[active].id]);
   return (
     <div className="segment-navigator">
       {long && <Button compact icon="left" variant="quiet" aria-label="上一分段" disabled={active === 0}

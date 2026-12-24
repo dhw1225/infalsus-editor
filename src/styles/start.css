@@ -107,6 +107,17 @@
 .dialog-error { color: var(--danger); }
 .dialog-message { color: var(--text-secondary); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .alert-dialog .panel-kicker { color: var(--danger); }
+.dialog-details { color: var(--muted); font-size: var(--type-label); }
+.dialog-details summary { width: fit-content; cursor: pointer; }
+.dialog-details summary:hover { color: var(--text); }
+.dialog-details pre {
+  padding: 10px;
+  max-height: 25vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-0);
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

@@ -157,7 +157,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   for (const [index, [tool, x, y]] of placements.entries()) {
     await page.getByText(tool, { exact: true }).click();
     await viewport.click({ position: { x, y } });
-    await expect(page.getByText(`${index + 1} notes`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`音符 ${index + 1}`, { exact: true })).toBeVisible();
     if (tool === "Hold") {
       const beats = page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input");
       const milliseconds = page.locator(".inspector-panel .field-row").filter({ hasText: "持续时间 (ms)" }).locator("input");
@@ -263,18 +263,18 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await timeInput.press("Enter");
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: { x: placements[0][1], y: placements[0][2] } });
-  await expect(page.getByText("5 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 5", { exact: true })).toBeVisible();
   await expect(page.getByText("TAP", { exact: true })).toBeVisible();
 
   const leftSide = groundLaneCoordinatePoint(layout, 0.5, 0.42);
   const rightSide = groundLaneCoordinatePoint(layout, 5.5, 0.42);
   await viewport.click({ position: leftSide });
-  await expect(page.getByText("6 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 6", { exact: true })).toBeVisible();
   await expect(viewport).toHaveAttribute("data-active-ground-width-handles", "0");
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input"))
     .toHaveValue("0");
   await viewport.click({ position: rightSide });
-  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 7", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "起始轨道" }).locator("input"))
     .toHaveValue("5");
 
@@ -287,7 +287,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
 
   await page.getByText("流速", { exact: true }).click();
   await viewport.click({ position: groundTimePoint(layout, 0.5) });
-  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 1", { exact: true })).toBeVisible();
   const multiplier = page.locator(".inspector-panel .field-row").filter({ hasText: "流速倍率" }).locator("input");
   await multiplier.fill("0");
   await multiplier.press("Tab");
@@ -298,15 +298,15 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   dialog = page.getByRole("dialog");
   await dialog.getByRole("combobox").selectOption("minimal");
   await dialog.getByRole("button", { name: "添加难度", exact: true }).click();
-  await expect(page.getByText("0 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 0", { exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: "MINIMAL" })).toHaveClass(/active/);
 
   page.once("dialog", (confirmation) => confirmation.accept());
   await page.getByRole("button", { name: "移除当前" }).click();
   await expect(page.getByRole("tab", { name: "MINIMAL" })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
-  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 7", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 1", { exact: true })).toBeVisible();
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: /^保存/ }).click();
@@ -319,7 +319,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   expect(portable.charts.ultimate).not.toHaveProperty("trackSpeed");
   await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles(projectPath!);
   await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
-  await expect(page.getByText("7 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 7", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "定数" }).locator("input"))
     .toHaveValue("10+");
   await page.screenshot({ path: "test-results/editor-smoke.png", fullPage: true });
@@ -343,7 +343,7 @@ test("initializes the perspective preview under the Tauri CSP", async ({ page })
   const layout = createPerspectiveLayout(box!.width, box!.height);
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.5) });
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
 });
 
 test("merges selected near-contiguous SkyAreas from the Inspector", async ({ page }) => {
@@ -361,7 +361,7 @@ test("merges selected near-contiguous SkyAreas from the Inspector", async ({ pag
   await dialog.getByRole("button", { name: "导入并创建工程" }).click();
 
   const viewport = page.getByTestId("perspective-editor");
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
   await waitForSceneReady(viewport);
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
@@ -378,7 +378,7 @@ test("merges selected near-contiguous SkyAreas from the Inspector", async ({ pag
   await expect(mergeButton).toBeEnabled();
 
   await mergeButton.click();
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
   await expect(page.getByText("1 / 2 段", { exact: true })).toBeVisible();
   await expect(page.locator(".segment-tabs button")).toHaveCount(2);
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
@@ -397,16 +397,16 @@ test("merges selected near-contiguous SkyAreas from the Inspector", async ({ pag
   await page.locator(".segment-tabs button").nth(1).click();
   await expect(splitButton).toBeEnabled();
   await splitButton.click();
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
   await expect(page.getByText("1 / 1 段", { exact: true })).toBeVisible();
   await expect(page.locator(".segment-tabs button")).toHaveCount(1);
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "整链开始 (ms)" }).locator("input"))
     .toHaveValue("501");
 
   await page.getByRole("button", { name: "撤销", exact: true }).click();
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "重做", exact: true }).click();
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
 });
 
 test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({ page }) => {
@@ -424,7 +424,7 @@ test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({
   await dialog.getByRole("button", { name: "导入并创建工程" }).click();
 
   const viewport = page.getByTestId("perspective-editor");
-  await expect(page.getByText("3 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 3", { exact: true })).toBeVisible();
   await waitForSceneReady(viewport);
   const box = await viewport.boundingBox();
   expect(box).not.toBeNull();
@@ -460,7 +460,7 @@ test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({
   const pairMergeButton = page.getByRole("button", { name: "合并 SkyArea", exact: true });
   await expect(pairMergeButton).toBeEnabled();
   await pairMergeButton.click();
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
   await expect(page.getByText("1 / 2 段", { exact: true })).toBeVisible();
 });
 
@@ -499,7 +499,7 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   const layout = createPerspectiveLayout(box!.width, box!.height);
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 0.5, 0.4) });
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
 
   const flickCenter = page.getByText("中心", { exact: true }).locator("..").locator("input");
   const flickWidth = page.getByText("宽度", { exact: true }).locator("..").locator("input");
@@ -550,7 +550,7 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
 
   await page.getByText("SkyArea", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 0.3, 0.15) });
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
   const skyAreaStartCenter = page.getByText("起点中心", { exact: true }).locator("..").locator("input");
   const skyAreaStartWidth = page.getByText("起点宽度", { exact: true }).locator("..").locator("input");
   const skyAreaStartTime = page.getByText("整链开始 (ms)", { exact: true }).locator("..").locator("input");
@@ -601,7 +601,7 @@ test("keeps aligned SKY drags and arrow keys on discrete grid positions", async 
 
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: skyPoint(layout, 0.5, 0.12) });
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
   const center = page.getByText("中心", { exact: true }).locator("..").locator("input");
   const time = page.getByText("时间 (ms)", { exact: true }).locator("..").locator("input");
   await expect(center).toHaveValue("1/2");
@@ -907,8 +907,8 @@ test("falls back to Canvas when WebGL is unavailable for a dense native chart", 
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "0");
   await expect(viewport.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByText("550 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("11 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 550", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 11", { exact: true })).toBeVisible();
 });
 
 test("normalizes native-millisecond duration displays without rewriting untouched values", async ({ page }) => {
@@ -1013,7 +1013,7 @@ test("validates transport controls and previews visual lane events", async ({ pa
 
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, lane + 0.5, 0.2) });
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
 
   const laneMarker = groundLaneTimePoint(layout, lane, eventDepth);
   await page.keyboard.press("v");
@@ -1029,7 +1029,7 @@ test("validates transport controls and previews visual lane events", async ({ pa
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 1.5, sameTimeDepth) });
   await page.getByText("流速", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, sameTimeDepth) });
-  await expect(page.getByText("3 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 3", { exact: true })).toBeVisible();
   const expectedTimeY = groundTimePoint(layout, sameTimeDepth).y;
   expect(expectedTimeY).toBeGreaterThan(layout.farGroundY);
   await page.screenshot({ path: "test-results/control-event-alignment-smoke.png", fullPage: true });
@@ -1047,7 +1047,7 @@ test("validates transport controls and previews visual lane events", async ({ pa
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(portable)),
   });
-  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 2", { exact: true })).toBeVisible();
   await expect(viewport).toHaveAttribute("data-disabled-lane-intervals", "0");
 });
 
@@ -1249,19 +1249,19 @@ test("blocks delete and undo shortcuts while playback is active", async ({ page 
   const layout = createPerspectiveLayout(box!.width, box!.height);
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.5) });
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
 
   await page.locator(".play-button").click();
   await expect(page.locator(".play-button")).toHaveText("Ⅱ");
   await viewport.focus();
   await page.keyboard.press("Delete");
   await page.keyboard.press("Control+Z");
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
   await expect(page.getByText("TAP", { exact: true })).toBeVisible();
 
   await page.locator(".play-button").click();
   await page.keyboard.press("Control+Z");
-  await expect(page.getByText("0 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 0", { exact: true })).toBeVisible();
 });
 
 test("parses portable projects before confirmation and preserves the current session on cancel", async ({ page }) => {
@@ -1419,13 +1419,13 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   expect(Number(await skyAreaStartTime.inputValue())).toBeGreaterThan(oldSkyAreaTime);
   expect(rationalInputNumber(await skyAreaCenter.inputValue())).toBeGreaterThan(oldSkyAreaCenter);
 
-  const skyAreaCount = page.getByText("3 notes", { exact: true });
+  const skyAreaCount = page.getByText("音符 3", { exact: true });
   await expect(skyAreaCount).toBeVisible();
   await page.getByText("右 Flick", { exact: true }).click();
   await viewport.click({ position: movedSkyArea });
   await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
   await viewport.click({ position: movedSkyArea, button: "right" });
-  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 4", { exact: true })).toBeVisible();
   await expect(page.getByText("FLICK", { exact: true })).toBeVisible();
   await expect(viewport).toHaveAttribute("data-active-width-handles", "2");
 
@@ -1566,7 +1566,7 @@ test("marquee-selects, pauses on selection, and copies notes with control events
   await page.getByText("Tap", { exact: true }).click();
   await viewport.click({ position: first });
   await viewport.click({ position: second });
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
   await page.keyboard.press("v");
   const startX = (box?.x ?? 0) + Math.min(first.x, second.x) - 30;
   const startY = (box?.y ?? 0) + Math.min(first.y, second.y) - 24;
@@ -1596,7 +1596,7 @@ test("marquee-selects, pauses on selection, and copies notes with control events
   const eventPlacement = groundLaneCoordinatePoint(layout, 2.5, eventDepth);
   await page.getByText("BPM", { exact: true }).click();
   await viewport.click({ position: eventPlacement });
-  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 1", { exact: true })).toBeVisible();
   const eventMarker = groundBoundaryPoint(layout, 0, eventDepth);
   const eventY = projectTrackPoint(layout, { x: 0, height: 0 }, eventDepth).y;
 
@@ -1614,12 +1614,12 @@ test("marquee-selects, pauses on selection, and copies notes with control events
   await page.locator(".time-field input").press("Enter");
   await viewport.focus();
   await page.keyboard.press("Control+v");
-  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 4", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 2", { exact: true })).toBeVisible();
   await expect(page.locator(".multi-selection-summary").getByText("已选择 3 个对象", { exact: true })).toBeVisible();
   await page.keyboard.press("Control+x");
-  await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 1", { exact: true })).toBeVisible();
 });
 
 test("selects a full time range, returns to Select, and retains IDs while scrolling", async ({ page }) => {
@@ -1647,8 +1647,8 @@ test("selects a full time range, returns to Select, and retains IDs while scroll
   }
   await page.getByText("BPM", { exact: true }).click();
   await viewport.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.50) });
-  await expect(page.getByText("4 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("1 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 4", { exact: true })).toBeVisible();
+  await expect(page.getByText("事件 1", { exact: true })).toBeVisible();
 
   const rangeButton = page.locator(".tool-palette .tool-button").nth(1);
   await expect(rangeButton).toHaveText(/范围选择/);
@@ -1764,7 +1764,7 @@ test("edits Flick and SkyArea coordinates as compact fractions", async ({ page }
   await expect(startCenter).toHaveValue("3/8");
 
   await page.keyboard.press("Delete");
-  await expect(page.getByText("0 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 0", { exact: true })).toBeVisible();
   const first = skyPoint(layout, 0.30, 0.42);
   const second = skyPoint(layout, 0.70, 0.62);
   await page.getByText("左 Flick", { exact: true }).click();
@@ -1886,7 +1886,7 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   const layout = createPerspectiveLayout(box?.width ?? 800, box?.height ?? 500);
   await page.getByText("Tap", { exact: true }).click();
   await surface.click({ position: groundLaneCoordinatePoint(layout, 2.5, 0.25) });
-  await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("音符 1", { exact: true })).toBeVisible();
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
   const tapTimelineId = await timeline.getAttribute("data-selected-ids");
   await page.getByText("BPM", { exact: true }).click();

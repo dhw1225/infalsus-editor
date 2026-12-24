@@ -665,9 +665,10 @@ export default function App() {
       state.setStatusMessage(messages.length > 0 ? `工程已打开；${messages.join("；")}` : "工程已打开");
     } catch (error) {
       if (requestGeneration !== projectLoadGenerationRef.current) return;
-      const message = error instanceof Error ? error.message : String(error);
-      useEditorStore.getState().setStatusMessage(`工程文件无效：${message}`);
-      useEditorStore.getState().showAlert("工程文件无效", message);
+      const reason = error instanceof Error ? error.message : String(error);
+      const message = "请选择完整的便携工程 JSON 文件。如果文件是 .spc 谱面，请使用「导入原生谱面」。";
+      useEditorStore.getState().setStatusMessage("工程文件无效，请检查便携工程文件");
+      useEditorStore.getState().showAlert("工程文件无效", message, reason);
     }
   }, [beginProjectSession, updateAudio, updateJacket]);
 

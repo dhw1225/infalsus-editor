@@ -150,12 +150,15 @@
 .validation-item:hover:enabled { background: var(--surface-2); }
 .validation-item:disabled { cursor: default; opacity: 1; }
 .issue-pages { justify-content: space-between; color: var(--muted); }
+.empty-chart-hint { margin: var(--group-gap) 0 0; font-size: var(--type-label); line-height: 2; color: var(--muted); }
 
 @container properties (max-height: 680px) {
   .inspector-panel { --row-gap: 6px; --group-gap: 11px; padding-block: var(--space-3); }
   .selection-title { margin-bottom: var(--space-2); }
   .endpoint { gap: 5px; }
   .endpoint-grid { margin-bottom: 1px; }
+  .validation-panel:has(.empty-state) { display: flex; align-items: center; gap: var(--space-4); }
+  .validation-list:has(.empty-state) { margin-top: 0; }
 }
 @container properties (max-width: 310px) {
   .inspector-panel { padding-inline: 13px 9px; }

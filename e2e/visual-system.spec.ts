@@ -72,7 +72,13 @@ test("captures the professional shell and game canvas states", async ({ page }) 
     buffer: Buffer.from("{damaged json", "utf8"),
   });
   await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toContainText("请选择完整的便携工程");
   await expect(page).toHaveScreenshot("error-state-1440x900.png", SNAPSHOT_OPTIONS);
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByText("错误详情")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".dialog-details pre")).toBeVisible();
+  await expect(page.locator(".dialog-details pre")).toContainText("JSON");
 });
 
 test("keeps direct toolbar controls reachable at 1024 by keyboard", async ({ page }) => {

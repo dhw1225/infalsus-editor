@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { DIFFICULTY_LABELS, type Difficulty } from "../core";
+import type { EditorAlert } from "../store/editorState";
 import {
   isValidWindowsProjectFolderName,
   suggestProjectFolderName,
@@ -192,15 +193,18 @@ export function DifficultyDialog({
 export function AlertDialog({
   title,
   message,
+  detail,
   onClose,
-}: {
-  title: string;
-  message: string;
-  onClose: () => void;
-}) {
+}: EditorAlert & { onClose: () => void }) {
   return (
     <Dialog open alert title={title} eyebrow="操作提示" className="alert-dialog" onClose={onClose}>
       <p className="dialog-message">{message}</p>
+      {detail && (
+        <details className="dialog-details">
+          <summary>错误详情</summary>
+          <pre>{detail}</pre>
+        </details>
+      )}
       <div className="dialog-actions">
         <Button variant="primary" onClick={onClose} data-initial-focus>知道了</Button>
       </div>

@@ -28,7 +28,7 @@ for (const renderer of ["canvas", "webgl"] as const) {
       await expect(viewport).toHaveAttribute("data-camera-projection", "physical");
       await expect(viewport).toHaveAttribute("data-camera-gate-fit", "horizontal");
       expect(Number(await viewport.getAttribute("data-camera-effective-fov"))).toBeCloseTo(51.94506284, 7);
-      await expect(page.getByText("10 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 10", { exact: true })).toBeVisible();
       await page.screenshot({ path: `test-results/playfield-${renderer}.png` });
       const box = (await viewport.boundingBox())!;
       const layout = createPerspectiveLayout(box.width, box.height);
@@ -42,10 +42,10 @@ for (const renderer of ["canvas", "webgl"] as const) {
       await page.getByText("Tap", { exact: true }).click();
       const blank = layout.viewport.y > 1 ? { x: box.width / 2, y: 1 } : { x: 1, y: box.height / 2 };
       await viewport.click({ position: blank });
-      await expect(page.getByText("10 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 10", { exact: true })).toBeVisible();
       await page.getByLabel("吸附").uncheck();
       await viewport.click({ position: groundLaneCoordinatePoint(layout, 0.5, 0.12) });
-      await expect(page.getByText("11 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 11", { exact: true })).toBeVisible();
       const timeField = page.getByLabel("时间 (ms)", { exact: true });
       const beforeNudge = Number(await timeField.inputValue());
       await page.keyboard.down("ArrowUp");
@@ -53,11 +53,11 @@ for (const renderer of ["canvas", "webgl"] as const) {
       await page.keyboard.up("ArrowUp");
       expect(Number(await timeField.inputValue())).toBeGreaterThan(beforeNudge);
       await page.keyboard.press("Control+z");
-      await expect(page.getByText("11 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 11", { exact: true })).toBeVisible();
       await page.keyboard.press("Control+z");
-      await expect(page.getByText("10 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 10", { exact: true })).toBeVisible();
       await page.keyboard.press("Control+y");
-      await expect(page.getByText("11 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 11", { exact: true })).toBeVisible();
       const previousVersion = Number(await viewport.getAttribute("data-scene-layout-version"));
       await page.keyboard.press("F10");
       await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "focus");
@@ -65,7 +65,7 @@ for (const renderer of ["canvas", "webgl"] as const) {
       const focusBox = (await viewport.boundingBox())!;
       const focusLayout = createPerspectiveLayout(focusBox.width, focusBox.height);
       await viewport.click({ position: groundLaneCoordinatePoint(focusLayout, 0.5, 0.12) });
-      await expect(page.getByText("11 notes", { exact: true })).toBeVisible();
+      await expect(page.getByText("音符 11", { exact: true })).toBeVisible();
       await page.keyboard.press("F10");
       await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "edit");
       await page.setViewportSize({ width: 960, height: 640 });

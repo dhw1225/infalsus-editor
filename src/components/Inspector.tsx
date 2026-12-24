@@ -36,6 +36,12 @@ export function Inspector({ chart, issues }: { chart: ChartV1; issues: Validatio
         <Metadata key={`metadata:${chart.chartId}`} chart={chart} metadata={metadata} />
       )}
       <Validation key={`validation:${chart.chartId}`} chart={chart} issues={issues} onSelect={resetScroll} />
+      {!showRange && chart.notes.length === 0 && chart.events.length === 0 && (
+        <p className="empty-chart-hint">
+          按 <kbd>1</kbd> 选择 Tap，单击轨道放置音符。<br />
+          按 <kbd>V</kbd> 返回选择工具。
+        </p>
+      )}
     </aside>
   );
 }
