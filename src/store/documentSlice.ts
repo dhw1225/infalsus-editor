@@ -65,7 +65,7 @@ export const createDocumentSlice: EditorSlice<DocumentSlice> = (set, get) => ({
       future: [],
       dirty: true,
       projectPath: undefined,
-      statusMessage: "Imported native chart as a new project",
+      statusMessage: "已将原生谱面导入新工程",
     });
   },
 

@@ -61,6 +61,7 @@ test("imports synthetic native text into a new difficulty project", async ({ pag
 
   await expect(page.getByRole("tab", { name: "ULTIMATE" })).toHaveClass(/active/);
   await expect(page.locator(".project-title")).toContainText("Synthetic Song");
+  await expect(page.getByRole("status").filter({ hasText: "已将原生谱面导入新工程" })).toBeVisible();
   await expect(page.getByText("音符 4", { exact: true })).toBeVisible();
   await expect(page.getByText("事件 2", { exact: true })).toBeVisible();
   await expect(page.locator(".inspector-panel input[type=number]").first()).toHaveValue("170");

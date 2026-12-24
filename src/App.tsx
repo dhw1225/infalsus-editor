@@ -113,7 +113,6 @@ export default function App() {
   const [audio, setAudio] = useState<AudioUiState>(emptyAudioState);
   const [jacket, setJacket] = useState<JacketUiState>({});
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
-  const [requireFolderName, setRequireFolderName] = useState(false);
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const [appDataReady, setAppDataReady] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -794,7 +793,6 @@ export default function App() {
   const requestNewProject = useCallback(() => {
     if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
       setNativeImport(undefined);
-      setRequireFolderName(false);
       setDifficultyDialog("create");
     }
   }, [store.bundle, store.dirty]);
@@ -855,12 +853,10 @@ export default function App() {
         store.createProject(difficulty, level, projectName);
       }
       setNativeImport(undefined);
-      setRequireFolderName(false);
       setDifficultyDialog(undefined);
     } catch (error) {
       if (requestGeneration !== projectLoadGenerationRef.current) return;
       const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("PROJECT_FOLDER_EXISTS:")) setRequireFolderName(true);
       store.setStatusMessage(`工程创建失败：${message}`);
       store.showAlert("无法创建工程", message.includes("PROJECT_FOLDER_EXISTS:")
         ? "所选父目录中已存在同名文件夹，请指定新的文件夹名后重试。"
@@ -930,8 +926,7 @@ export default function App() {
           difficulties={dialogDifficulties}
           desktopRuntime={desktopRuntime}
           initialProjectName={nativeImport?.title}
-          requireFolderName={requireFolderName}
-          onCancel={() => { setRequireFolderName(false); setDifficultyDialog(undefined); }}
+          onCancel={() => setDifficultyDialog(undefined)}
           onSubmit={submitDifficulty}
         />
       )}

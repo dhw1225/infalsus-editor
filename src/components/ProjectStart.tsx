@@ -59,7 +59,6 @@ interface DifficultyDialogProps {
   difficulties: Difficulty[];
   desktopRuntime: boolean;
   initialProjectName?: string;
-  requireFolderName?: boolean;
   onCancel: () => void;
   onSubmit: (
     difficulty: Difficulty,
@@ -74,31 +73,27 @@ export function DifficultyDialog({
   difficulties,
   desktopRuntime,
   initialProjectName = "",
-  requireFolderName = false,
   onCancel,
   onSubmit,
 }: DifficultyDialogProps) {
   const [difficulty, setDifficulty] = useState<Difficulty>(difficulties[0] ?? "minimal");
   const [level, setLevel] = useState("");
   const [projectName, setProjectName] = useState(initialProjectName);
-  const [folderName, setFolderName] = useState(suggestProjectFolderName(initialProjectName));
-  const [folderTouched, setFolderTouched] = useState(false);
+  const [folderOverride, setFolderOverride] = useState<string>();
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const isNative = mode === "native";
   const ownsProject = mode === "create" || isNative;
-  const needsFolderName = ownsProject
-    && desktopRuntime
-    && (requireFolderName || !isValidWindowsProjectFolderName(projectName));
+  const suggestedFolder = projectName.trim() ? suggestProjectFolderName(projectName) : "";
+  const folderName = folderOverride ?? suggestedFolder;
   const submit = async () => {
     if (submittingRef.current) return;
     if (ownsProject && !projectName.trim()) {
       setError("请输入工程名。");
       return;
     }
-    const requestedFolder = needsFolderName ? folderName : projectName;
-    if (ownsProject && desktopRuntime && !isValidWindowsProjectFolderName(requestedFolder)) {
+    if (ownsProject && desktopRuntime && !isValidWindowsProjectFolderName(folderName)) {
       setError("请输入可用的 Windows 文件夹名。");
       return;
     }
@@ -106,7 +101,7 @@ export function DifficultyDialog({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      await onSubmit(difficulty, level, projectName, requestedFolder);
+      await onSubmit(difficulty, level, projectName, folderName);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -128,29 +123,24 @@ export function DifficultyDialog({
             <input
               value={projectName}
               disabled={submitting}
-              onChange={(event) => {
-                const next = event.target.value;
-                setProjectName(next);
-                if (!folderTouched) setFolderName(suggestProjectFolderName(next));
-              }}
+              onChange={(event) => setProjectName(event.target.value)}
               placeholder="请输入工程名"
               data-initial-focus
             />
           </label>
         )}
-        {needsFolderName && (
+        {ownsProject && desktopRuntime && (
           <label className="dialog-field">
             <span>文件夹名</span>
             <input
+              aria-label="文件夹名"
+              aria-describedby="project-folder-hint"
               value={folderName}
               disabled={submitting}
-              onChange={(event) => {
-                setFolderTouched(true);
-                setFolderName(event.target.value);
-              }}
-              placeholder="请输入新的文件夹名"
+              onChange={(event) => setFolderOverride(event.target.value === suggestedFolder ? undefined : event.target.value)}
+              placeholder="随工程名生成"
             />
-            <small>文件夹名称仅用于磁盘目录，工程名会原样保留。</small>
+            <small id="project-folder-hint">默认随工程名生成，可单独修改磁盘上的文件夹名。</small>
           </label>
         )}
         <div className="dialog-pair">
