@@ -120,6 +120,11 @@ test("isolates playback renders and keeps a windowed 10k scene in budget", async
   await resetPerformanceMetrics(page);
   await page.waitForTimeout(400);
   const ordinaryPlayback = await performanceMetrics(page);
+  console.log(`10k playback · 400 ms · ${ordinaryPlayback["perspective-editor"]?.count ?? 0} scene commits · `
+    + `${ordinaryPlayback["timeline-playhead"]?.count ?? 0} playhead commits · `
+    + `${ordinaryPlayback["time-readout"]?.count ?? 0} time readouts · `
+    + `scene max ${(ordinaryPlayback["perspective-scene"]?.maxDuration ?? 0).toFixed(2)} ms · `
+    + `render max ${(ordinaryPlayback["perspective-render"]?.maxDuration ?? 0).toFixed(2)} ms`);
 
   expect(ordinaryPlayback["perspective-editor"]?.count ?? 0).toBeGreaterThan(5);
   expect(ordinaryPlayback["timeline-playhead"]?.count ?? 0).toBeGreaterThan(5);

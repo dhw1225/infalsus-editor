@@ -7,7 +7,7 @@ import {
   beginReusableLayer,
   createEditorLayers,
 } from "../src/components/perspective/pixiScene";
-import { renderJudgementLines } from "../src/components/perspective/staticTrackRenderer";
+import { renderJudgementLines, renderSkyHorizontalGrid, renderStaticTrack, renderSurfaceHighlights } from "../src/components/perspective/staticTrackRenderer";
 import { createPerspectiveLayout } from "../src/core";
 
 describe("perspective transient layer reuse", () => {
@@ -32,6 +32,58 @@ describe("perspective transient layer reuse", () => {
       stage.destroy({ children: true });
     },
   );
+
+  it("keeps Pixi hits inside the same CSS viewport through both directions of letterboxing", () => {
+    const stage = new Container();
+    const layers = createEditorLayers();
+    addEditorLayers(stage, layers);
+    for (const [width, height] of [[960, 404], [1068, 626]]) {
+      const layout = createPerspectiveLayout(width, height);
+      renderStaticTrack(layout, layers, []);
+      const { viewport } = layout;
+      const area = layers.playfieldRoot.hitArea!;
+      expect(area.contains(width / 2, height / 2)).toBe(true);
+      expect(area.contains(viewport.x + 0.01, viewport.y + 0.01)).toBe(true);
+      expect(area.contains(viewport.x - 0.01, height / 2)).toBe(false);
+      expect(area.contains(width / 2, viewport.y - 0.01)).toBe(false);
+      expect(area.contains(viewport.x + viewport.width + 0.01, height / 2)).toBe(false);
+      expect(area.contains(width / 2, viewport.y + viewport.height + 0.01)).toBe(false);
+    }
+    stage.destroy({ children: true });
+  });
+
+  it("retains unchanged guide geometry and refreshes it for edits, toggles and resize", () => {
+    const stage = new Container();
+    const layers = createEditorLayers();
+    addEditorLayers(stage, layers);
+    const layout = createPerspectiveLayout(1068, 626);
+    const resized = createPerspectiveLayout(952, 512);
+    const resetGrid = vi.spyOn(layers.skyHorizontalGrid, "removeChildren");
+    const resetHighlight = vi.spyOn(layers.surfaceHighlight, "removeChildren");
+    const count = renderSkyHorizontalGrid(layers, layout, 64, false);
+    renderSurfaceHighlights(layers, layout, true, false);
+    expect(count).toBeGreaterThan(0);
+    expect(layers.surfaceHighlight.children).toHaveLength(6);
+    for (let frame = 0; frame < 8; frame += 1) {
+      expect(renderSkyHorizontalGrid(layers, layout, 64, false)).toBe(count);
+      renderSurfaceHighlights(layers, layout, true, false);
+    }
+    expect(resetGrid).toHaveBeenCalledTimes(1);
+    expect(resetHighlight).toHaveBeenCalledTimes(1);
+    renderSkyHorizontalGrid(layers, layout, 64, true);
+    expect(renderSkyHorizontalGrid(layers, layout, 32, true)).toBeLessThan(count);
+    renderSurfaceHighlights(layers, layout, false, true);
+    expect(layers.surfaceHighlight.children).toHaveLength(2);
+    renderSurfaceHighlights(layers, resized, false, true);
+    renderSkyHorizontalGrid(layers, resized, 32, true);
+    expect(resetGrid).toHaveBeenCalledTimes(4);
+    expect(resetHighlight).toHaveBeenCalledTimes(3);
+    expect(renderSkyHorizontalGrid(layers, resized, undefined, false)).toBe(0);
+    renderSurfaceHighlights(layers, resized, false, false);
+    expect(layers.skyHorizontalGrid.children).toHaveLength(0);
+    expect(layers.surfaceHighlight.children).toHaveLength(0);
+    stage.destroy({ children: true });
+  });
 
   it("reuses managed graphics after clearing drawing and interaction state", () => {
     const layer = new Container();

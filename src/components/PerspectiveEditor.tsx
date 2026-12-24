@@ -123,6 +123,7 @@ export function PerspectiveEditor({
   const showGroundGrid = useEditorStore((state) => state.showGroundGrid);
   const showSkyGrid = useEditorStore((state) => state.showSkyGrid);
   const controlEventFocus = useEditorStore((state) => state.controlEventFocus);
+  const layout = useMemo(() => createPerspectiveLayout(width, height), [width, height]);
   const timing = useMemo(() => new TimingMap(chart), [chart]);
   const visualTiming = useMemo(() => new VisualTimingMap(chart), [chart]);
   const visibilityIndex = useMemo(() => createPerspectiveVisibilityIndex(chart), [chart]);
@@ -146,11 +147,10 @@ export function PerspectiveEditor({
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || width <= 0 || height <= 0) return;
-    const layout = createPerspectiveLayout(width, height);
     const { x, y } = layout.viewport;
     hostRef.current?.style.setProperty("--playfield-inset", `${y}px ${x}px`);
     gradientsRef.current = renderStaticTrack(layout, layers, gradientsRef.current);
-  }, [rendererReady, width, height, sizeVersion]);
+  }, [rendererReady, width, height, sizeVersion, layout]);
 
   useEffect(() => {
     const app = appRef.current;
@@ -159,12 +159,9 @@ export function PerspectiveEditor({
     const sceneUpdateStartedAt = performance.now();
     const readyGeneration = ++sceneReadyGenerationRef.current;
     hostRef.current?.setAttribute("data-scene-ready", "false");
-    clearLayer(layers.surfaceHighlight);
-    clearLayer(layers.skyHorizontalGrid);
     clearLayer(layers.grid);
     clearLayer(layers.events);
     clearLayer(layers.overlay);
-    const layout = createPerspectiveLayout(width, height);
     const pointerEdit = pointerEditRef.current;
     const skyEditActive = pointerEdit?.kind === "resize"
       || pointerEdit?.kind === "sky-center"
@@ -789,6 +786,7 @@ export function PerspectiveEditor({
     timeRangePhase,
     timeRangeStartUs,
     sizeVersion,
+    layout,
     width,
     height,
     snapSubdivision,

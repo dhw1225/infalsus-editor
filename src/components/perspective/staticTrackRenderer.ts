@@ -24,7 +24,9 @@ export function renderStaticTrack(
   for (const layer of [layers.atmosphere, layers.trackGlow, layers.surfaceHighlight]) {
     layer.filterArea = new Rectangle(viewport.x, viewport.y, viewport.width, viewport.height);
   }
-  layers.viewportMask.clear().rect(viewport.x, viewport.y, viewport.width, viewport.height).fill(0xffffff);
+  // CSS already covers both letterbox margins. Use the same rectangle
+  // for Pixi picking without a second full-screen stencil pass.
+  layers.playfieldRoot.hitArea = new Rectangle(viewport.x, viewport.y, viewport.width, viewport.height);
   const background = acquireGraphics(layers.atmosphere)
     .rect(viewport.x, viewport.y, viewport.width, viewport.height).fill(theme.background);
   background.eventMode = "none";
@@ -95,12 +97,24 @@ export function renderStaticTrack(
   return [];
 }
 
+// These guide shapes depend on the projection and editing state, never on
+// the playhead. Keep their existing Pixi graphics between playback frames.
+type GuideLayout = ReturnType<typeof createPerspectiveLayout>;
+const highlights = new WeakMap<EditorLayers, { layout: GuideLayout; ground: boolean; sky: boolean }>();
+const alignments = new WeakMap<EditorLayers, {
+  layout: GuideLayout; denominator?: number; active: boolean; count: number;
+}>();
+
 export function renderSurfaceHighlights(
   layers: EditorLayers,
   layout: ReturnType<typeof createPerspectiveLayout>,
   highlightedGround: boolean,
   highlightedSky: boolean,
 ): void {
+  const previous = highlights.get(layers);
+  if (previous?.layout === layout && previous.ground === highlightedGround && previous.sky === highlightedSky) return;
+  clearLayer(layers.surfaceHighlight);
+  highlights.set(layers, { layout, ground: highlightedGround, sky: highlightedSky });
   const theme = layers.palette;
   const addSurfaceHighlight = (
     polygon: PerspectivePoint[],
@@ -173,9 +187,15 @@ export function renderSkyHorizontalGrid(
   horizontalDenominator: number | undefined,
   active: boolean,
 ): number {
-  if (horizontalDenominator === undefined) return 0;
+  const previous = alignments.get(layers);
+  if (previous?.layout === layout && previous.denominator === horizontalDenominator && previous.active === active) {
+    return previous.count;
+  }
+  clearLayer(layers.skyHorizontalGrid);
+  const guides = horizontalDenominator === undefined ? [] : skyHorizontalGuides(horizontalDenominator);
+  alignments.set(layers, { layout, denominator: horizontalDenominator, active, count: guides.length });
+  if (!guides.length) return 0;
   const theme = layers.palette;
-  const guides = skyHorizontalGuides(horizontalDenominator);
   const minorGrid = acquireGraphics(layers.skyHorizontalGrid);
   const majorGrid = acquireGraphics(layers.skyHorizontalGrid);
   const centerGrid = acquireGraphics(layers.skyHorizontalGrid);

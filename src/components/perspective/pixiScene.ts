@@ -18,7 +18,6 @@ import {
 
 export interface EditorLayers {
   playfieldRoot: Container;
-  viewportMask: Graphics;
   readonly palette: CanvasPalette;
   readonly capabilities: PerspectiveRenderCapabilities;
   readonly managedFilters: Filter[];
@@ -114,7 +113,6 @@ export function createEditorLayers(
 ): EditorLayers {
   return {
     playfieldRoot: new Container(),
-    viewportMask: new Graphics(),
     palette: createCanvasPalette(palette),
     capabilities: Object.freeze({ ...capabilities }),
     managedFilters: [],
@@ -135,9 +133,7 @@ export function createEditorLayers(
 }
 
 export function addEditorLayers(stage: Container, layers: EditorLayers): void {
-  stage.addChild(layers.playfieldRoot, layers.viewportMask);
-  layers.playfieldRoot.mask = layers.viewportMask;
-  layers.viewportMask.eventMode = "none";
+  stage.addChild(layers.playfieldRoot);
   layers.playfieldRoot.addChild(
     layers.atmosphere,
     layers.trackGlow,
