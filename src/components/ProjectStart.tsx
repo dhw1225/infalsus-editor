@@ -6,62 +6,49 @@ import {
 } from "../persistence/projectPersistence";
 import { BrandMark } from "../ui/BrandMark";
 import { Button } from "../ui/Button";
+import { StudioArtwork } from "../ui/StudioArtwork";
+import { Dialog } from "../ui/Dialog";
+import { Icon } from "../ui/Icon";
+import { ProjectFiles, type ProjectActions } from "./ProjectFiles";
 
-interface WelcomeScreenProps {
-  desktopRuntime: boolean;
-  onNew: () => void;
-  onOpen: () => void;
-  onPortableProject: (file: File) => void;
-  onNativeChartFile: (file: File) => void;
-  onDesktopNativeChart: () => void;
-}
-
-export function WelcomeScreen({
-  desktopRuntime,
-  onNew,
-  onOpen,
-  onPortableProject,
-  onNativeChartFile,
-  onDesktopNativeChart,
-}: WelcomeScreenProps) {
-  const projectInput = useRef<HTMLInputElement>(null);
-  const nativeChartInput = useRef<HTMLInputElement>(null);
+export function WelcomeScreen({ onAbout, ...actions }: ProjectActions & { onAbout: () => void }) {
+  const { desktopRuntime, onNew, onOpen } = actions;
   return (
     <main className="welcome-screen">
-      <section className="welcome-card">
-        <div className="welcome-brand"><BrandMark compact /></div>
-        <p className="panel-kicker">IN FALSUS CHART STUDIO</p>
-        <h1>开始创作</h1>
-        <p>创建一张难度谱面，或从原生 SPC 文本导入一个全新的工程。</p>
-        <div className="welcome-actions">
-          <Button className="primary" variant="primary" icon="new" onClick={onNew}>新建工程</Button>
-          {desktopRuntime && <Button icon="import" onClick={onOpen}>打开工程 JSON</Button>}
-          <Button icon="import" onClick={() => desktopRuntime ? onDesktopNativeChart() : nativeChartInput.current?.click()}>导入原生谱面</Button>
-          <Button icon="import" onClick={() => projectInput.current?.click()}>导入便携工程</Button>
-          <input
-            hidden
-            ref={nativeChartInput}
-            type="file"
-            accept=".spc,.txt,text/plain"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) onNativeChartFile(file);
-              event.currentTarget.value = "";
-            }}
-          />
-          <input
-            hidden
-            ref={projectInput}
-            type="file"
-            accept=".json,.ifproj.json"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) onPortableProject(file);
-              event.currentTarget.value = "";
-            }}
-          />
-        </div>
+      <div className="welcome-art"><StudioArtwork /></div>
+      <header className="welcome-heading">
+        <BrandMark compact />
+        <strong>社区制谱器</strong>
+        <span>{desktopRuntime ? "桌面版" : "浏览器版"} · v{__APP_VERSION__}</span>
+        <Button variant="quiet" icon="info" onClick={onAbout}>关于</Button>
+      </header>
+      <section className="welcome-content" aria-label="开始创作">
+        <h1>In Falsus <span>Chart Studio</span></h1>
+        <ProjectFiles actions={actions}>
+          {(pick) => (
+            <div className="welcome-actions">
+              <Button className="primary" variant="primary" icon="new" onClick={onNew}>新建工程</Button>
+              {desktopRuntime && <Button icon="open" onClick={onOpen} aria-label="打开工程 JSON">打开工程</Button>}
+              <div className="welcome-imports">
+                <Button icon="chart" variant="quiet" aria-label="导入原生谱面" onClick={pick.native}>
+                  导入原生谱面 <small>SPC / TXT</small><Icon name="right" />
+                </Button>
+                <Button icon="portable" variant="quiet" aria-label="导入便携工程" onClick={pick.portable}>
+                  导入便携工程 <small>JSON</small><Icon name="right" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </ProjectFiles>
+        <p className="welcome-hint">
+          {desktopRuntime
+            ? <>新建时选择工程目录，打开时选择其中的 <code>project.ifproj.json</code>。</>
+            : <>浏览器版保存时下载便携工程，音频和曲绘需单独保留。<br />要直接读写本地工程目录，请使用桌面版。</>}
+        </p>
       </section>
+      <footer className="welcome-footer">
+        非官方社区工具，与 lowiro 或游戏开发团队无隶属关系。
+      </footer>
     </main>
   );
 }
@@ -125,12 +112,15 @@ export function DifficultyDialog({
     }
   };
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => {
-      if (!submitting && event.target === event.currentTarget) onCancel();
-    }}>
-      <section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="difficulty-dialog-title">
-        <p className="panel-kicker">{isNative ? "IMPORT NATIVE CHART" : mode === "create" ? "NEW PROJECT" : "ADD CHART"}</p>
-        <h2 id="difficulty-dialog-title">{isNative ? "选择原生谱面难度" : mode === "create" ? "创建首个难度" : "添加难度谱面"}</h2>
+    <Dialog
+      open
+      busy={submitting}
+      className="project-dialog"
+      onClose={onCancel}
+      eyebrow={isNative ? "IMPORT  /  SPC" : mode === "create" ? "NEW PROJECT" : "ADD CHART"}
+      title={isNative ? "选择原生谱面难度" : mode === "create" ? "新建工程" : "添加难度谱面"}
+    >
+      <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         {ownsProject && (
           <label className="dialog-field">
             <span>工程名</span>
@@ -143,7 +133,7 @@ export function DifficultyDialog({
                 if (!folderTouched) setFolderName(suggestProjectFolderName(next));
               }}
               placeholder="请输入工程名"
-              autoFocus
+              data-initial-focus
             />
           </label>
         )}
@@ -159,32 +149,43 @@ export function DifficultyDialog({
               }}
               placeholder="请输入新的文件夹名"
             />
-            <small>工程名会原样保留；这里只决定磁盘文件夹名称。</small>
+            <small>文件夹名称仅用于磁盘目录，工程名会原样保留。</small>
           </label>
         )}
-        <label className="dialog-field">
-          <span>难度</span>
-          <select value={difficulty} disabled={submitting} onChange={(event) => setDifficulty(event.target.value as Difficulty)} autoFocus={!ownsProject}>
-            {difficulties.map((item) => (
-              <option key={item} value={item}>{DIFFICULTY_LABELS[item]}</option>
-            ))}
-          </select>
-        </label>
-        <label className="dialog-field">
-          <span>定数</span>
-          <input value={level} disabled={submitting} onChange={(event) => setLevel(event.target.value)} placeholder="可留空，例如 10 或 10+" />
-        </label>
-        {mode === "add" && <p className="dialog-hint">将复制当前谱面的基础 BPM、拍号和偏移；音符与控制事件保持为空。</p>}
-        {isNative && <p className="dialog-hint">原生文本不包含曲名、难度或定数；这些信息只写入新工程 manifest。</p>}
+        <div className="dialog-pair">
+          <label className="dialog-field">
+            <span>难度</span>
+            <select
+              value={difficulty}
+              disabled={submitting}
+              onChange={(event) => setDifficulty(event.target.value as Difficulty)}
+              data-initial-focus={!ownsProject || undefined}
+            >
+              {difficulties.map((item) => (
+                <option key={item} value={item}>{DIFFICULTY_LABELS[item]}</option>
+              ))}
+            </select>
+          </label>
+          <label className="dialog-field">
+            <span>定数</span>
+            <input value={level} disabled={submitting} onChange={(event) => setLevel(event.target.value)} placeholder="选填，如 10+" />
+          </label>
+        </div>
+        <p className="dialog-hint">
+          {mode === "add" && "沿用当前谱面的基础 BPM、拍号和偏移。新难度从空谱面开始。"}
+          {isNative && "原生谱面不含曲名、难度和定数，以上信息将写入新工程。"}
+          {mode === "create" && "先选择初始难度，创建后可继续添加其他难度。"}
+          {ownsProject && desktopRuntime && "下一步请选择存放新工程的父目录。"}
+        </p>
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          <button type="button" disabled={submitting} onClick={onCancel}>取消</button>
-          <button type="button" className="primary" disabled={submitting} onClick={() => { void submit(); }}>
+          <Button disabled={submitting} onClick={onCancel} variant="quiet">取消</Button>
+          <Button type="submit" className="primary" variant="primary" disabled={submitting}>
             {submitting ? "处理中…" : isNative ? "导入并创建工程" : mode === "create" ? "创建工程" : "添加难度"}
-          </button>
+          </Button>
         </div>
-      </section>
-    </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -198,15 +199,11 @@ export function AlertDialog({
   onClose: () => void;
 }) {
   return (
-    <div className="dialog-backdrop">
-      <section className="project-dialog alert-dialog" role="alertdialog" aria-modal="true" aria-labelledby="alert-dialog-title">
-        <p className="panel-kicker">INPUT REJECTED</p>
-        <h2 id="alert-dialog-title">{title}</h2>
-        <p className="dialog-message">{message}</p>
-        <div className="dialog-actions">
-          <button type="button" className="primary" onClick={onClose} autoFocus>知道了</button>
-        </div>
-      </section>
-    </div>
+    <Dialog open alert title={title} eyebrow="操作提示" className="alert-dialog" onClose={onClose}>
+      <p className="dialog-message">{message}</p>
+      <div className="dialog-actions">
+        <Button variant="primary" onClick={onClose} data-initial-focus>知道了</Button>
+      </div>
+    </Dialog>
   );
 }

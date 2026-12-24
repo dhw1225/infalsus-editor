@@ -21,3 +21,25 @@ test("startup hands focus to the editor before menu interaction", async ({ page 
   await page.keyboard.press("Enter");
   await expect(subdivision).toHaveValue("6");
 });
+
+test("traps project-dialog focus, validates Enter and restores the invoking control", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto("/");
+  const create = page.getByRole("button", { name: "新建工程" });
+  await create.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("工程名")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("请输入工程名");
+  await dialog.getByRole("button", { name: "关闭" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByRole("button", { name: "创建工程" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "关闭" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(create).toBeFocused();
+  await page.getByRole("button", { name: "关于" }).click();
+  await expect(dialog).toContainText("浏览器版");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "关于" })).toBeFocused();
+});

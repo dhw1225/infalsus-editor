@@ -1,3 +1,4 @@
+import { editorShortcutsBlocked } from "../../ui/focus";
 import {
   useCallback,
   useEffect,
@@ -86,6 +87,7 @@ export function useTimelineGestures({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (editorShortcutsBlocked(event)) return;
       const target = event.target as HTMLElement | null;
       if (event.code === "Space" && !["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "")) {
         spacePressedRef.current = true;

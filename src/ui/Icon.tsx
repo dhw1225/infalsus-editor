@@ -1,87 +1,70 @@
 import type { SVGProps } from "react";
 import {
-  Image as ImageIcon,
-  Info,
-  Music2,
-  PanelsTopLeft,
-  Pause,
-  Play,
-  Plus,
-  Redo2,
-  Save,
-  Undo2,
-  Upload,
-  Volume2,
-  X,
-  type LucideIcon,
+  Activity, ArrowLeftRight, AudioLines, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  CircleAlert, CircleCheck, Copy, FileInput, FileMusic, FolderOpen, Grid3X3, Headphones, Image as ImageIcon,
+  Info, Keyboard, LayoutGrid, ListFilter, Maximize, Minimize, Minus, Music2, PanelBottom, PanelRight,
+  PanelRightClose, Pause, Play, Plus, Redo2, Repeat2, RotateCcw, Save, ScanLine, Scissors,
+  Settings2, SkipBack, SkipForward, SlidersHorizontal, Split, Trash2, TriangleAlert, Undo2, Upload, X,
+  ZoomIn, ZoomOut, type LucideIcon,
 } from "lucide-react";
+import type { Tool } from "../core";
 
-export type IconName =
-  | "new" | "save" | "import" | "undo" | "redo" | "play" | "pause"
-  | "music" | "image" | "view" | "sound" | "info" | "close"
-  | "select" | "time-range" | "tap" | "hold" | "flick-left" | "flick-right"
-  | "sky-area" | "tempo" | "scroll" | "lane";
+const commonIcons = {
+  new: Plus, save: Save, import: Upload, open: FolderOpen, chart: FileMusic, portable: FileInput,
+  undo: Undo2, redo: Redo2, play: Play, pause: Pause, preview: Headphones,
+  music: Music2, image: ImageIcon, view: Maximize, exit: Minimize, sound: AudioLines,
+  info: Info, close: X, settings: Settings2, controls: SlidersHorizontal, keys: Keyboard,
+  guide: BookOpen, reset: RotateCcw, inspector: PanelRight, collapse: PanelRightClose,
+  timeline: PanelBottom, down: ChevronDown, up: ChevronUp, left: ChevronLeft, right: ChevronRight,
+  tools: LayoutGrid, grid: Grid3X3, timing: Activity, filter: ListFilter,
+  previous: SkipBack, next: SkipForward, center: ScanLine, fit: Maximize,
+  zoomIn: ZoomIn, zoomOut: ZoomOut, loop: Repeat2, minus: Minus,
+  remove: Trash2, copy: Copy, cut: Scissors, mirror: ArrowLeftRight, split: Split,
+  warning: TriangleAlert, error: CircleAlert, valid: CircleCheck,
+} satisfies Record<string, LucideIcon>;
 
-const paths: Record<IconName, React.ReactNode> = {
-  new: <><path d="M12 3v18M3 12h18" /></>,
-  save: <><path d="M5 3h12l4 4v14H3V3h2Z" /><path d="M7 3v6h9V3M7 21v-7h10v7" /></>,
-  import: <><path d="M12 3v12M7 10l5 5 5-5" /><path d="M4 19v2h16v-2" /></>,
-  undo: <><path d="M9 7 4 12l5 5" /><path d="M5 12h8a7 7 0 0 1 7 7" /></>,
-  redo: <><path d="m15 7 5 5-5 5" /><path d="M19 12h-8a7 7 0 0 0-7 7" /></>,
-  play: <path d="m8 5 11 7-11 7Z" />,
-  pause: <><path d="M8 5v14M16 5v14" /></>,
-  music: <><path d="M9 18V5l10-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="16" cy="16" r="3" /></>,
-  image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 17 5-4 4 3 3-2 5 4" /></>,
-  view: <><path d="M3 7h18M7 3v18" /><rect x="3" y="3" width="18" height="18" rx="2" /></>,
-  sound: <><path d="M4 10v4h4l5 4V6L8 10H4Z" /><path d="M17 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" /></>,
-  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" /></>,
-  close: <path d="m6 6 12 12M18 6 6 18" />,
-  select: <><path d="m5 3 13 9-6 1-3 6Z" /><path d="m13 14 4 6" /></>,
-  "time-range": <><path d="M5 5v14M19 5v14M8 8h8M8 16h8" /><path d="m10 6-2 2 2 2M14 14l2 2-2 2" /></>,
-  tap: <><path d="m12 4 7 8-7 8-7-8Z" /><path d="m12 8 3 4-3 4-3-4Z" /></>,
-  hold: <><rect x="7" y="3" width="10" height="18" rx="3" /><path d="M10 7h4M10 17h4" /></>,
-  "flick-left": <><path d="M20 12H5M11 6l-6 6 6 6" /><path d="M16 6v12" /></>,
-  "flick-right": <><path d="M4 12h15M13 6l6 6-6 6" /><path d="M8 6v12" /></>,
-  "sky-area": <><path d="M3 15c4-8 6 4 10-4s5 4 8-2" /><path d="M4 19h16M4 5h16" /></>,
-  tempo: <><path d="M6 20 10 4h4l4 16" /><path d="M8 13h8M15 4l4 4" /></>,
-  scroll: <><path d="M8 4v16M16 4v16M5 7l3-3 3 3M13 17l3 3 3-3" /></>,
-  lane: <><path d="M7 21 10 3M17 21 14 3M4 15h16M5 9h14" /></>,
+// Drawn on the same 24-unit grid as the general actions. GROUND heads are
+// trapezoids, SKY tools use a higher horizon and the two Flicks mirror exactly.
+const paths: Record<Tool, React.ReactNode> = {
+  select: <path d="M5 3.5 20 13l-7 1.2L9 21Z" fill="currentColor" fillOpacity=".13" />,
+  "time-range": <>
+    <path d="M7 4H4v16h3M17 4h3v16h-3M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2" />
+    <path d="M8 6h8v12H8z" stroke="none" fill="currentColor" opacity=".14" />
+  </>,
+  tap: <>
+    <path d="m5.5 8-3 8h19l-3-8Z" fill="currentColor" fillOpacity=".18" />
+    <path d="M7.5 12h9M6 19h12" />
+  </>,
+  hold: <>
+    <path d="M7 4h10l3.5 16h-17Z" fill="currentColor" fillOpacity=".16" />
+    <path d="M5 15h14M7 8h10M12 9v5" />
+  </>,
+  "flick-left": <>
+    <path d="M3 5v14M20 8 7 12l13 4-4-4Z" fill="currentColor" fillOpacity=".27" />
+  </>,
+  "flick-right": <>
+    <path d="M21 5v14M4 8l13 4-13 4 4-4Z" fill="currentColor" fillOpacity=".27" />
+  </>,
+  "sky-area": <>
+    <path d="M3 20C3 9 15 15 15 4h6C21 16 10 10 10 20Z" fill="currentColor" fillOpacity=".22" />
+    <path d="M3 16h1m16-8h1M3 9l3-4 3 4" />
+  </>,
+  tempo: <><path d="M4 20 10 4h3l6 16H4ZM11 16l8-12M8 16h8" /><circle cx="17" cy="7" r="1.7" fill="currentColor" /></>,
+  scroll: <><path d="m5 19 7-5 7 5M5 13l7-5 7 5M8 5l4-3 4 3" /></>,
+  lane: <><path d="m3 20 5-16M21 20 16 4M12 4v4m0 4v2m0 4v2M5 14h14" /></>,
 };
 
-const commonIcons: Partial<Record<IconName, LucideIcon>> = {
-  new: Plus,
-  save: Save,
-  import: Upload,
-  undo: Undo2,
-  redo: Redo2,
-  play: Play,
-  pause: Pause,
-  music: Music2,
-  image: ImageIcon,
-  view: PanelsTopLeft,
-  sound: Volume2,
-  info: Info,
-  close: X,
-};
+export type IconName = keyof typeof commonIcons | Tool;
 
-export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
-  const CommonIcon = commonIcons[name];
-  if (CommonIcon) {
-    return <CommonIcon aria-hidden="true" strokeWidth={1.8} {...props} className={`ui-icon ${props.className ?? ""}`} />;
+export function Icon({ name, className = "", ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
+  const shared = { "aria-hidden": true, className: `ui-icon ${className}`, strokeWidth: 1.75, ...props };
+  if (name in commonIcons) {
+    const Common = commonIcons[name as keyof typeof commonIcons];
+    return <Common {...shared} />;
   }
   return (
-    <svg
-      aria-hidden="true"
-      className={`ui-icon ${props.className ?? ""}`}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      {paths[name]}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" {...shared}>
+      {paths[name as Tool]}
     </svg>
   );
 }

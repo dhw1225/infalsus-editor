@@ -1,21 +1,27 @@
 import { Dialog } from "../ui/Dialog";
-import { BrandMark } from "../ui/BrandMark";
+import { StudioArtwork } from "../ui/StudioArtwork";
 
-export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AboutDialog({ open, onClose, desktopRuntime }: {
+  open: boolean;
+  onClose: () => void;
+  desktopRuntime: boolean;
+}) {
   return (
-    <Dialog open={open} onClose={onClose} title="In Falsus Chart Studio" eyebrow="ABOUT / DESKTOP TOOL" className="about-dialog">
-      <div className="about-brand"><BrandMark /></div>
-      <dl className="about-facts">
-        <div><dt>版本</dt><dd>{__APP_VERSION__}</dd></div>
-        <div><dt>工作方式</dt><dd>桌面工具 · 本地工程</dd></div>
-      </dl>
+    <Dialog open={open} onClose={onClose} title="In Falsus Chart Studio" eyebrow="ABOUT" className="about-dialog">
+      <StudioArtwork />
+      <p className="about-edition">{desktopRuntime ? "桌面版" : "浏览器版"} · v{__APP_VERSION__}</p>
       <p>这是一个非官方社区制谱工具，与 lowiro 或游戏开发团队无隶属、授权或背书关系。</p>
+      <p>
+        {desktopRuntime
+          ? "工程保存在你选择的本地目录。应用不会主动扫描游戏安装目录。"
+          : "保存时下载便携工程 JSON，音频和曲绘需另行保留。"}
+        {desktopRuntime ? "偏好与恢复数据保存在本机。" : "偏好与恢复数据保存在当前浏览器。"}
+      </p>
       <section className="about-licenses">
         <h3>第三方许可</h3>
-        <p>Inter Variable Font — SIL Open Font License 1.1</p>
-        <p>Lucide Icons — ISC License；当前领域图标为本项目原创 SVG。</p>
+        <p>Inter Variable <span>SIL Open Font License 1.1</span></p>
+        <p>Lucide Icons <span>ISC License</span></p>
       </section>
-      <p className="dialog-hint">工程、恢复数据与偏好均保存在本机；应用不会主动扫描或访问游戏安装目录。</p>
     </Dialog>
   );
 }

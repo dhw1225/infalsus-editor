@@ -2,15 +2,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter/wght.css";
 import App from "./App";
+import { TooltipLayer } from "./ui/TooltipLayer";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles.css";
 import "./styles/primitives.css";
 import "./styles/shell.css";
 import "./styles/responsive.css";
+import "./styles/start.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
+    <TooltipLayer />
   </StrictMode>,
 );

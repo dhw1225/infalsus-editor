@@ -1,3 +1,4 @@
+import { editorShortcutsBlocked } from "./ui/focus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -900,6 +901,8 @@ export default function App() {
       if (event.key === "Escape" && activeWorkspaceDrawer) {
         event.preventDefault();
         closeWorkspaceDrawer();
+      } else if (editorShortcutsBlocked(event)) {
+        return;
       } else if (event.key === "F10" && store.bundle) {
         event.preventDefault();
         toggleWorkspaceMode();
@@ -1027,6 +1030,7 @@ export default function App() {
     return (
       <>
         <WelcomeScreen
+          onAbout={() => setAboutOpen(true)}
           desktopRuntime={isTauriRuntime()}
           onNew={() => { setNativeImport(undefined); setRequireFolderName(false); setDifficultyDialog("create"); }}
           onOpen={doOpen}
@@ -1047,7 +1051,7 @@ export default function App() {
           />
         )}
         {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
-        <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+        <AboutDialog desktopRuntime={isTauriRuntime()} open={aboutOpen} onClose={() => setAboutOpen(false)} />
       </>
     );
   }
@@ -1197,7 +1201,7 @@ export default function App() {
         />
       )}
       {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <AboutDialog desktopRuntime={isTauriRuntime()} open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
   );
 }

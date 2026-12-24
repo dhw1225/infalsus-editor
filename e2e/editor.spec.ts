@@ -121,7 +121,7 @@ function portableProject(title: string, audio?: string): Buffer {
 
 test("creates and edits a chart entirely in the perspective editor", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "开始创作" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "In Falsus Chart Studio" })).toBeVisible();
   await page.getByRole("button", { name: "新建工程" }).click();
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("工程名").fill("Perspective Editor Test");

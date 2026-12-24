@@ -1,3 +1,4 @@
+import { editorShortcutsBlocked } from "../../ui/focus";
 import { useEffect, useRef } from "react";
 import type { Graphics } from "pixi.js";
 import {
@@ -160,6 +161,7 @@ export function usePerspectiveKeyboardInteractions({
       else useEditorStore.getState().commitNoteEdit();
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (editorShortcutsBlocked(event)) return;
       const target = event.target as HTMLElement | null;
       const editingText = target?.tagName === "INPUT"
         || target?.tagName === "TEXTAREA"
