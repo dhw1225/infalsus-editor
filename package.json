@@ -11,6 +11,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:perf": "playwright test e2e/performance.spec.ts --workers=1",
+    "test:perf:playtest": "vitest run --config vitest.playtest-perf.config.ts && playwright test e2e/playtest-performance.spec.ts --workers=1",
+    "test:perf:production": "playwright test --config benchmarks/playwright.config.ts --workers=1",
     "release:check": "node scripts/check-release.mjs",
     "release:hash": "pwsh -File scripts/hash-release.ps1",
     "release:smoke": "pwsh -File scripts/smoke-install.ps1",
