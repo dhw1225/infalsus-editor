@@ -183,6 +183,15 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
       await page.mouse.down();
       const widerRight = groundLaneCoordinatePoint(layout, 4, tapDepth);
       await page.mouse.move(box!.x + widerRight.x, box!.y + widerRight.y);
+      await expect(groundSpan).toHaveValue("2");
+      await page.mouse.move(box!.x + rightHandle.x, box!.y + rightHandle.y);
+      await expect(groundSpan).toHaveValue("1");
+      await page.mouse.up();
+      await expect(groundSpan).toHaveValue("1");
+
+      await viewport.hover({ position: rightHandle });
+      await page.mouse.down();
+      await page.mouse.move(box!.x + widerRight.x, box!.y + widerRight.y);
       await page.mouse.up();
       await expect(groundStart).toHaveValue("2");
       await expect(groundSpan).toHaveValue("2");
@@ -762,11 +771,14 @@ test("edits each SkyArea endpoint independently with width and centre handles", 
   await tab(1).click();
   await expect(field("起点宽度")).toHaveValue("1/4");
 
-  // Upper half of the same join: only the second segment's start centre moves.
+  // The upper handle must preserve a width that cannot be written in 64ths.
+  await field("起点宽度").fill("1/3");
+  await field("起点宽度").press("Enter");
+  await tab(0).click();
   await dragHandle(1, 0.5, 0.5 + 3 / 64, -2);
   await expect(tab(1)).toHaveClass(/active/);
   await expect(field("起点中心")).toHaveValue("35/64");
-  await expect(field("起点宽度")).toHaveValue("1/4");
+  await expect(field("起点宽度")).toHaveValue("1/3");
   await expect(field("终点中心")).toHaveValue("1/2");
   await tab(0).click();
   await expect(field("终点中心")).toHaveValue("1/2");
@@ -1019,6 +1031,22 @@ test("validates transport controls and previews visual lane events", async ({ pa
   const expectedTimeY = groundTimePoint(layout, sameTimeDepth).y;
   expect(expectedTimeY).toBeGreaterThan(layout.farGroundY);
   await page.screenshot({ path: "test-results/control-event-alignment-smoke.png", fullPage: true });
+
+  // Remove the only lane row externally while leaving the manifest mirror intact.
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: /^保存/ }).click();
+  const download = await downloadPromise;
+  const portable = JSON.parse(await readFile(await download.path(), "utf8"));
+  const difficulty = portable.manifest.charts[0].difficulty;
+  expect(portable.manifest.charts[0].editorExtensions.laneVisibility).toHaveLength(1);
+  portable.charts[difficulty] = portable.charts[difficulty].replace(/^lane\(.+\)$/m, "");
+  await page.locator('input[type="file"][accept=".json,.ifproj.json"]').setInputFiles({
+    name: "edited.ifproj.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(portable)),
+  });
+  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
+  await expect(viewport).toHaveAttribute("data-disabled-lane-intervals", "0");
 });
 
 test("aligns perspective wheel seeks to the active snap grid", async ({ page }) => {

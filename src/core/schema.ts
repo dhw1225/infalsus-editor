@@ -159,6 +159,7 @@ export const projectManifestSchema = z.object({
     level: z.string(),
     editorExtensions: z.object({
       offsetUs: safeInteger,
+      laneVisibilitySource: z.literal("spc").optional(),
       laneVisibility: z.array(z.object({
         timeUs: safeInteger,
         lane: safeInteger,

@@ -16,7 +16,7 @@
 | `lane(timeMs,laneIndex,enabled)`               | `LaneVisibilityEvent`                    | 支持；lane 为 0–5，enabled 为 0/1                        |
 | 其他命令、无法解析或无法表达的行               | `chart.native.unknownLines`              | 原文保留并产生警告                                       |
 
-原生文本没有难度、曲名、定数、音频引用或 offset。欢迎页导入时由对话框提供难度/定数并从文件名初始化曲名；offset 进入 manifest，lane visibility 通过原生 `lane(...)` 写入 `.spc`。manifest 中的 `laneVisibility` 仅作为旧工程兼容镜像。桌面打开工程时，manifest 只提供 `.spc` 文件引用，谱面几何和方向始终从磁盘上的原生文本重新解析。
+原生文本没有难度、曲名、定数、音频引用或 offset。欢迎页导入时由对话框提供难度和定数，并从文件名初始化曲名。offset 进入 manifest，轨道可见性通过原生 `lane(...)` 写入 `.spc`。重新打开时，带有 `laneVisibilitySource = "spc"` 标记的难度即使删空所有 `lane` 行，也不会从 manifest 补回事件。无标记工程的镜像兼容规则见[项目与谱面格式](chart-format.md#manifest)。谱面几何和方向始终从原生文本重新解析。
 
 ## 精度
 

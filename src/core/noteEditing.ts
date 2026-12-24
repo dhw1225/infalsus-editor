@@ -333,12 +333,15 @@ function ceilDivision(numerator: bigint, denominator: bigint): bigint {
   return -floorDivision(-numerator, denominator);
 }
 
-function centerUnitRange(width: Rational): { minimum: number; maximum: number } | undefined {
+function centerUnitRange(
+  width: Rational,
+  resolution = SKY_CENTER_RESOLUTION,
+): { minimum: number; maximum: number } | undefined {
   if (compareRational(width, ZERO_RATIONAL) <= 0 || compareRational(width, ONE_RATIONAL) > 0) {
     return undefined;
   }
   const normalized = normalizedParts(width);
-  const scale = BigInt(SKY_CENTER_RESOLUTION);
+  const scale = BigInt(resolution);
   const denominator = 2n * normalized.denominator;
   const minimum = ceilPositive(normalized.numerator * scale, denominator);
   const maximum = ((2n * normalized.denominator - normalized.numerator) * scale) / denominator;
@@ -503,6 +506,12 @@ interface SkyGridMoveOrigin {
   maximumCenter: bigint;
 }
 
+function directedGridOrigin(center: Rational, grid: SkyHorizontalDenominator, direction: -1 | 1): bigint {
+  const { numerator, denominator } = normalizedParts(center);
+  const scaled = numerator * BigInt(grid);
+  return direction > 0 ? floorDivision(scaled, denominator) : ceilDivision(scaled, denominator);
+}
+
 /**
  * Grid origin of a fixed-denominator SKY move. The width snaps to its nearest unit, while an
  * off-grid centre starts from the grid line behind it in the movement direction; one step
@@ -516,11 +525,7 @@ function skyGridMoveOrigin(
   const width = BigInt(snapSkyPointToDenominator(point, grid).width.numerator);
   const minimumCenter = ceilDivision(width, 2n);
   const maximumCenter = floorDivision(2n * BigInt(grid) - width, 2n);
-  const center = normalizedParts(point.center);
-  const scaledCenter = center.numerator * BigInt(grid);
-  const directedCenter = direction > 0
-    ? floorDivision(scaledCenter, center.denominator)
-    : ceilDivision(scaledCenter, center.denominator);
+  const directedCenter = directedGridOrigin(point.center, grid, direction);
   return {
     center: clampBigInt(directedCenter, minimumCenter, maximumCenter),
     width,
@@ -612,6 +617,28 @@ export function translatedSkyCenter(center: Rational, delta: number): Rational {
   const deltaUnits = Math.round(delta * SKY_CENTER_RESOLUTION);
   if (!Number.isSafeInteger(deltaUnits)) throw new Error("SKY translation must use safe coordinate units");
   return addRational(center, rational(deltaUnits, SKY_CENTER_RESOLUTION));
+}
+
+/** A centre handle snaps only the centre. Its legal grid lines depend on the exact source width. */
+export function movedSkyAreaEndpointCenter(
+  point: SkyAreaPoint,
+  requestedDelta: number,
+  horizontalDenominator?: number,
+): Rational {
+  if (horizontalDenominator === undefined) {
+    const delta = clampedSkyPointTranslation([point], requestedDelta);
+    return delta === 0 ? point.center : translatedSkyCenter(point.center, delta);
+  }
+  const grid = normalizeSkyHorizontalDenominator(horizontalDenominator);
+  const steps = Math.round(requestedDelta * grid);
+  if (!Number.isSafeInteger(steps) || steps === 0) return point.center;
+  const range = centerUnitRange(point.width, grid);
+  if (!range) return point.center;
+  const origin = directedGridOrigin(point.center, grid, steps > 0 ? 1 : -1);
+  const next = clampBigInt(origin + BigInt(steps), BigInt(range.minimum), BigInt(range.maximum));
+  // An off-grid endpoint against an edge may have no legal grid line in this direction.
+  if (steps > 0 ? next <= origin : next >= origin) return point.center;
+  return rationalWithDenominator(Number(next), grid);
 }
 
 /**

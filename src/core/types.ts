@@ -58,6 +58,8 @@ export interface LaneVisibilityExtension {
 export interface ChartEditorExtensions {
   /** Native chart text has no audio/beat-zero offset field. */
   offsetUs: number;
+  /** With this marker, even an empty set of native lane rows is authoritative. */
+  laneVisibilitySource?: "spc";
   /** Legacy manifest mirror retained for projects created before native lane support. */
   laneVisibility: LaneVisibilityExtension[];
 }

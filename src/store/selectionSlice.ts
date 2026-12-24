@@ -1,7 +1,6 @@
 import { produceWithPatches, type Draft } from "immer";
 import {
   canMergeSkyAreas,
-  clampedSkyPointTranslation,
   compareRational,
   createId,
   createSkyAreaNote,
@@ -10,6 +9,7 @@ import {
   isSkyAreaNote,
   laneVisibleAt,
   mirroredNote,
+  movedSkyAreaEndpointCenter,
   objectIdsInTimeRange,
   orderSkyAreasForMerge,
   quantizedSkyCenter,
@@ -23,8 +23,6 @@ import {
   snapSkyPointToDenominator,
   splitSkyAreaAtSegment,
   TimingMap,
-  translatedSkyCenter,
-  translatedSkyPoint,
   type ChartV1,
   type ControlEvent,
   type NoteV1,
@@ -609,7 +607,15 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const source = sourceChart.notes.find((note) => note.id === noteId);
     if (!source || !isGroundNote(source)) return state;
     const resized = resizeGroundSpan(source, edge, requestedBoundary);
-    if (!resized || (resized.laneStart === source.laneStart && resized.laneSpan === source.laneSpan)) return state;
+    if (!resized) return state;
+    // Returning to the original span must also clear the previous preview's patches.
+    if (resized.laneStart === source.laneStart && resized.laneSpan === source.laneSpan) {
+      if (gesture.patches.length === 0) return state;
+      return {
+        bundle: gesture.before,
+        noteEditGesture: { ...gesture, patches: [], inversePatches: [] },
+      };
+    }
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
       const target = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
       if (!target || (target.type !== "tap" && target.type !== "hold")) return;
@@ -674,18 +680,15 @@ export const createSelectionSlice: EditorSlice<SelectionSlice> = (set, get) => (
     const sourcePoint = source.segments.find((segment) => segment.id === target.segmentId)?.[target.endpoint];
     if (!sourcePoint) return state;
     const skyDenominator = state.skySnapEnabled ? state.skySnapDenominator : undefined;
-    // The same bounded, grid-aware translation as a whole-object move, applied to one endpoint.
-    const delta = clampedSkyPointTranslation([sourcePoint], horizontalDelta, skyDenominator);
+    const center = movedSkyAreaEndpointCenter(sourcePoint, horizontalDelta, skyDenominator);
     const [bundle, patches, inversePatches] = produceWithPatches(gesture.before, (draft) => {
-      if (delta === 0) return;
+      if (center === sourcePoint.center) return;
       const draftNote = draft.charts[gesture.activeDifficulty]?.notes.find((note) => note.id === noteId);
       const targetSegment = draftNote && isSkyAreaNote(draftNote)
         ? draftNote.segments.find((segment) => segment.id === target.segmentId)
         : undefined;
       if (!targetSegment) return;
-      targetSegment[target.endpoint] = skyDenominator === undefined
-        ? { ...sourcePoint, center: translatedSkyCenter(sourcePoint.center, delta) }
-        : translatedSkyPoint(sourcePoint, delta, skyDenominator);
+      targetSegment[target.endpoint].center = center;
     });
     return {
       bundle,

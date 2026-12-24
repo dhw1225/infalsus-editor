@@ -2,6 +2,8 @@ import { createEmptyProject, createId, DIFFICULTIES } from "./defaults";
 import { parseProjectManifest, portableProjectSchema, projectBundleSchema } from "./schema";
 import { exportNativeChart, parseNativeChart } from "./spc";
 import type {
+  ChartEditorExtensions,
+  ChartReference,
   ChartV1,
   Difficulty,
   ProjectBundleV1,
@@ -37,9 +39,10 @@ export function nativeChartPath(difficulty: Difficulty): string {
   return `${difficulty}.spc`;
 }
 
-function extensionForChart(chart: ChartV1) {
+function extensionForChart(chart: ChartV1): ChartEditorExtensions {
   return {
     offsetUs: chart.baseTiming.offsetUs,
+    laneVisibilitySource: "spc",
     laneVisibility: chart.events
       .filter((event): event is Extract<ChartV1["events"][number], { type: "lane-visibility" }> => event.type === "lane-visibility")
       .map((event) => ({
@@ -48,10 +51,6 @@ function extensionForChart(chart: ChartV1) {
         enabled: event.enabled,
       })),
   };
-}
-
-function nativeLaneKey(timeUs: number, lane: number): string {
-  return `${Math.round(timeUs / 1_000)}:${lane}`;
 }
 
 /** Create the v2 manifest that accompanies native chart text. */
@@ -78,25 +77,25 @@ export function manifestForBundle(bundle: ProjectBundleV1): ProjectManifestV2 {
 
 function chartWithManifestExtensions(
   chart: ChartV1,
-  difficulty: Difficulty,
-  level: string,
-  reference: ProjectManifestV2["charts"][number],
+  reference: ChartReference,
+  warnings: string[],
 ): ChartV1 {
-  chart.difficulty = difficulty;
-  chart.level = level;
-  chart.baseTiming.offsetUs = reference.editorExtensions?.offsetUs ?? 0;
-  const nativeLaneKeys = new Set(
-    chart.events
-      .filter((event): event is Extract<ChartV1["events"][number], { type: "lane-visibility" }> => event.type === "lane-visibility")
-      .map((event) => nativeLaneKey(event.timeUs, event.lane)),
+  const extensions = reference.editorExtensions;
+  chart.level = reference.level;
+  chart.baseTiming.offsetUs = extensions?.offsetUs ?? 0;
+  // Older projects may store lanes only in the manifest. Never merge the mirror
+  // into a native event list, since missing rows can be intentional deletions.
+  if (!extensions?.laneVisibility.length || extensions.laneVisibilitySource === "spc"
+    || chart.events.some((event) => event.type === "lane-visibility")) return chart;
+
+  warnings.push(
+    `${reference.difficulty} 原生谱面没有 lane 事件，已从旧工程的 laneVisibility 恢复 ${extensions.laneVisibility.length} 条，请核对`,
   );
-  const laneEvents = (reference.editorExtensions?.laneVisibility ?? []).map((event) => ({
+  const laneEvents = extensions.laneVisibility.map((event) => ({
     id: createId(),
     type: "lane-visibility" as const,
-    timeUs: event.timeUs,
-    lane: event.lane,
-    enabled: event.enabled,
-  })).filter((event) => !nativeLaneKeys.has(nativeLaneKey(event.timeUs, event.lane)));
+    ...event,
+  }));
   chart.events = [...chart.events, ...laneEvents].sort((left, right) => left.timeUs - right.timeUs);
   return chart;
 }
@@ -115,12 +114,7 @@ export function parseNativeProject(
     }
     const parsed = parseNativeChart(source, reference.difficulty);
     warnings.push(...parsed.warnings.map((warning) => `${reference.difficulty}: ${warning}`));
-    charts[reference.difficulty] = chartWithManifestExtensions(
-      parsed.chart,
-      reference.difficulty,
-      reference.level,
-      reference,
-    );
+    charts[reference.difficulty] = chartWithManifestExtensions(parsed.chart, reference, warnings);
   }
   const bundle = projectBundleSchema.parse({ manifest, charts }) as ProjectBundleV1;
   return { bundle, warnings };

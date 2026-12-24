@@ -726,12 +726,12 @@ describe("command history", () => {
     expect(segmentsOf()[1].start).toEqual(before[1].start);
     state.previewSkyAreaCenter("join-chain", target, 5.3 / 64);
     segments = segmentsOf();
-    expect(segments[1].start).toEqual({ center: { numerator: 37, denominator: 64 }, width: { numerator: 16, denominator: 64 } });
+    expect(segments[1].start).toEqual({ center: { numerator: 37, denominator: 64 }, width: before[1].start.width });
     expect(segments[0].end).toEqual({ center: { numerator: 32, denominator: 64 }, width: { numerator: 32, denominator: 64 } });
     expect(segments[1].end).toEqual(before[1].end);
     // The width keeps the centre inside the closed SKY interval.
     state.previewSkyAreaCenter("join-chain", target, 2);
-    expect(segmentsOf()[1].start).toEqual({ center: { numerator: 56, denominator: 64 }, width: { numerator: 16, denominator: 64 } });
+    expect(segmentsOf()[1].start).toEqual({ center: { numerator: 56, denominator: 64 }, width: before[1].start.width });
     state.commitNoteEdit();
     expect(useEditorStore.getState().past).toHaveLength(history + 2);
     expect(validateChart(useEditorStore.getState().bundle!.charts.minimal!)
@@ -753,6 +753,58 @@ describe("command history", () => {
     state.undo();
     state.undo();
     expect(segmentsOf()).toEqual(before);
+  });
+
+  it("snaps a SkyArea centre handle without rounding its off-grid width or crossing an edge", () => {
+    const state = useEditorStore.getState();
+    const source = storeSkyPoint([1, 2], [1, 3]);
+    state.execute("prepare centre drag", (draft) => {
+      draft.charts.minimal!.notes.push(storeSkyArea("sky", [storeSkySegment("s", 0, 400_000, source)]));
+    });
+    const segment = () => (useEditorStore.getState().bundle!.charts.minimal!.notes[0] as SkyAreaNote).segments[0];
+    const target = { segmentId: "s", endpoint: "start" as const };
+    state.setSelection(["sky"], "s");
+    const history = useEditorStore.getState().past.length;
+    expect(state.beginNoteEdit("move centre")).toBe(true);
+    for (const [delta, numerator] of [[1 / 64, 33], [-2, 11], [2, 53]]) {
+      state.previewSkyAreaCenter("sky", target, delta);
+      expect(segment().start).toEqual({
+        center: { numerator, denominator: 64 },
+        width: source.width,
+      });
+      expect(segment().end).toEqual(source);
+    }
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().past).toHaveLength(history + 1);
+    state.undo();
+    expect(segment().start).toEqual(source);
+    state.redo();
+    expect(segment().start.width).toEqual(source.width);
+    expect(segment().start.center).toEqual(rational(53, 64));
+  });
+
+  it("uses the exact endpoint width to clamp a snapped centre close to the track edge", () => {
+    const state = useEditorStore.getState();
+    // 13/50 rounds to 16/64, whose half-width would incorrectly allow centres at 8/64 and 56/64.
+    const source = storeSkyPoint([13, 100], [13, 50]);
+    state.execute("prepare off-grid edge", (draft) => {
+      draft.charts.minimal!.notes.push(storeSkyArea("sky", [storeSkySegment("s", 0, 400_000, source)]));
+    });
+    const end = () => (useEditorStore.getState().bundle!.charts.minimal!.notes[0] as SkyAreaNote).segments[0].end;
+    const target = { segmentId: "s", endpoint: "end" as const };
+    state.setSelection(["sky"], "s");
+    const before = useEditorStore.getState();
+    expect(state.beginNoteEdit("move centre")).toBe(true);
+    state.previewSkyAreaCenter("sky", target, -1);
+    expect(end()).toEqual(source);
+    state.previewSkyAreaCenter("sky", target, 1 / 64);
+    expect(end().center).toEqual(rational(9, 64));
+    state.previewSkyAreaCenter("sky", target, 1);
+    expect(end()).toEqual({ center: rational(55, 64), width: source.width });
+    state.previewSkyAreaCenter("sky", target, 0.3 / 64);
+    state.commitNoteEdit();
+    expect(useEditorStore.getState().bundle).toBe(before.bundle);
+    expect(useEditorStore.getState().past).toBe(before.past);
   });
 
   it("scopes a SkyArea move to the selected segment and moves everything after a whole selection", () => {
@@ -1768,6 +1820,32 @@ describe("command history", () => {
     note = useEditorStore.getState().bundle!.charts.minimal!.notes.find((item) => item.id === "ground-width");
     expect(note).toMatchObject({ laneStart: 2, laneSpan: 3 });
     expect(useEditorStore.getState().past).toHaveLength(historyBeforeCancel);
+  });
+
+  it.each([
+    ["tap", "right", 4, 3],
+    ["hold", "left", 1, 2],
+  ] as const)("restores the %s snapshot when the %s edge is dragged back", (tool, edge, wider, original) => {
+    const state = useEditorStore.getState();
+    state.setTool(tool);
+    const id = state.addAt(100_000, 2)!;
+    state.addAt(1_000_000, 3);
+    state.undo();
+    state.setSelection([id]);
+    state.markSaved();
+    const before = useEditorStore.getState();
+    expect(state.beginNoteEdit("resize ground width")).toBe(true);
+    state.previewGroundResize(id, edge, wider);
+    expect(useEditorStore.getState().bundle!.charts.minimal!.notes[0]).toMatchObject({ laneSpan: 2 });
+    state.previewGroundResize(id, edge, original);
+    expect(useEditorStore.getState().bundle).toBe(before.bundle);
+    state.commitNoteEdit();
+    const after = useEditorStore.getState();
+    expect(after.bundle).toBe(before.bundle);
+    expect(after.past).toBe(before.past);
+    expect(after.future).toBe(before.future);
+    expect(after.dirty).toBe(false);
+    expect(after.noteEditGesture).toBeUndefined();
   });
 
   it("keeps the last legal ground width when a resize introduces a new conflict", () => {

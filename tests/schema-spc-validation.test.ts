@@ -11,6 +11,7 @@ import {
   rational,
   rationalToNumber,
   rationalWithDenominator,
+  serializeNativeProject,
   serializePortableProject,
   stringifyProjectBundle,
   validateChart,
@@ -591,6 +592,7 @@ describe("portable native project envelope", () => {
     expect(envelope.charts.minimal).toContain("lane(500,2,0)");
     expect(envelope.manifest.charts[0].editorExtensions).toEqual({
       offsetUs: 12_345,
+      laneVisibilitySource: "spc",
       laneVisibility: [{ timeUs: 500_000, lane: 2, enabled: false }],
     });
     expect(envelope.manifest.assets.audio).toBe("creator-audio.ogg");
@@ -612,13 +614,55 @@ describe("portable native project envelope", () => {
     expect(reopened.charts.minimal?.events.filter((event) => event.type === "lane-visibility")).toHaveLength(1);
   });
 
+  it("respects external lane edits even in an unmarked manifest with a stale mirror", () => {
+    const project = createEmptyProject("minimal");
+    project.manifest.charts[0].editorExtensions = {
+      offsetUs: 12_345,
+      laneVisibility: [
+        { timeUs: 500_000, lane: 2, enabled: false },
+        { timeUs: 1_000_000, lane: 2, enabled: true },
+      ],
+    };
+    const reopened = parseDesktopProjectSource({
+      manifestJson: JSON.stringify(project.manifest),
+      charts: [{ difficulty: "minimal", text: "chart(170,4)\nlane(1100,3,0)" }],
+    });
+    const chart = reopened.bundle.charts.minimal!;
+    expect(chart.baseTiming.offsetUs).toBe(12_345);
+    expect(chart.events).toEqual([
+      { id: expect.any(String), type: "lane-visibility", timeUs: 1_100_000, lane: 3, enabled: false },
+    ]);
+    expect(serializeNativeProject(reopened.bundle).charts[0].text.match(/lane\(.+\)/g))
+      .toEqual(["lane(1100,3,0)"]);
+  });
+
+  it("honours deletion of the last native lane in desktop and portable projects", () => {
+    const project = createEmptyProject("minimal");
+    project.charts.minimal!.events.push({
+      id: "lane", type: "lane-visibility", timeUs: 500_000, lane: 2, enabled: false,
+    });
+    const saved = serializeNativeProject(project);
+    const source = saved.charts[0].text.replace("lane(500,2,0)", "");
+    const desktop = parseDesktopProjectSource({
+      manifestJson: JSON.stringify(saved.manifest),
+      charts: [{ ...saved.charts[0], text: source }],
+    });
+    const envelope = JSON.parse(serializePortableProject(project).text);
+    envelope.charts.minimal = source;
+    for (const reopened of [desktop, parsePortableProject(envelope)]) {
+      expect(reopened.bundle.charts.minimal!.events).toEqual([]);
+      expect(reopened.warnings).toEqual([]);
+      expect(serializeNativeProject(reopened.bundle).charts[0].text).not.toContain("lane(");
+    }
+  });
+
   it("loads legacy manifest lane mirrors when native text has no lane rows", () => {
     const project = createEmptyProject("minimal", "9", "Legacy");
     project.manifest.charts[0].editorExtensions!.laneVisibility = [
       { timeUs: 500_000, lane: 2, enabled: false },
     ];
 
-    const reopened = parseNativeProject(project.manifest, { minimal: "chart(170,4)" }).bundle;
+    const { bundle: reopened, warnings } = parseNativeProject(project.manifest, { minimal: "chart(170,4)" });
 
     expect(reopened.charts.minimal?.events).toContainEqual({
       id: expect.any(String),
@@ -627,6 +671,11 @@ describe("portable native project envelope", () => {
       lane: 2,
       enabled: false,
     });
+    expect(warnings).toEqual([expect.stringContaining("laneVisibility")]);
+    const saved = serializeNativeProject(reopened);
+    expect(saved.charts[0].text).toContain("lane(500,2,0)");
+    expect(parseNativeProject(saved.manifest, { minimal: "chart(170,4)" }).bundle.charts.minimal!.events)
+      .toEqual([]);
   });
 
   it("requires portable chart sources to exactly match manifest references", () => {
