@@ -237,7 +237,7 @@ export function renderTimingGrid(
       const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
       const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
       const marker = groundBoundaryPoint(layout, 0, depth);
-      addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 9, theme.measure);
+      addText(layers.grid, String(measure), marker.x - 27, marker.y - 7, 10, theme.measure);
     }
   }
   minorGrid.stroke({ color: theme.subdivision, alpha: 0.38, width: 1 });
@@ -252,12 +252,17 @@ export function renderJudgementLines(
 ): void {
   const theme = layers.palette;
   const pulse = judgementPulseAt(currentTimeUs);
+  const glowWidth = 6 * layout.gameplayScale;
   const draw = (vertices: SurfaceVertex[], color: number) => {
     const polygon = projectSurface(layout.viewport, vertices);
     acquireGraphics(layers.overlay).poly(flatten(polygon)).fill({ color, alpha: 0.92 });
-    acquireGraphics(layers.overlay).poly(flatten(polygon)).stroke({ color, alpha: 0.14 * pulse, width: 6 * layout.gameplayScale });
+    acquireGraphics(layers.overlay).poly(flatten(polygon)).stroke({ color, alpha: 0.14 * pulse, width: glowWidth });
+    return polygon;
   };
-  draw(horizontalQuad(PLAYFIELD.judgeX - 0.804004431, PLAYFIELD.judgeX + 0.804004431, PLAYFIELD.noteHeight, PLAYFIELD.judgeZ - 0.026669769, PLAYFIELD.judgeZ + 0.026669769), theme.surfaceGroundEdge);
+  const ground = draw(horizontalQuad(
+    PLAYFIELD.judgeX - 0.804004431, PLAYFIELD.judgeX + 0.804004431,
+    PLAYFIELD.noteHeight, PLAYFIELD.judgeZ - 0.026669769, PLAYFIELD.judgeZ + 0.026669769,
+  ), theme.surfaceGroundEdge);
   for (const [x, y, halfX, halfY, sign, color] of [
     [-0.975308683, 0.169654727, 0.317484587 / 2, 0.317485794 / 2, -1, theme.leftEdge],
     [0.979521486, 0.169670269, 0.317257822 / 2, 0.317257762 / 2, 1, theme.rightEdge],
@@ -272,7 +277,12 @@ export function renderJudgementLines(
   const skyLine = [skyJudgementPoint(layout, 0), skyJudgementPoint(layout, 1)];
   line(acquireGraphics(layers.overlay), skyLine).stroke({ color: theme.skyEdge, alpha: 0.15 * pulse, width: 12 * layout.gameplayScale });
   draw(horizontalQuad(PLAYFIELD.judgeX - 1.5, PLAYFIELD.judgeX + 1.5, PLAYFIELD.skyHeight + 0.006, PLAYFIELD.judgeZ - 0.006, PLAYFIELD.judgeZ + 0.006), theme.skyAreaEdge);
-  addText(layers.overlay, "GROUND", layout.leftBottom + 6, layout.groundJudgeY + 9, 9, theme.lane);
-  addText(layers.overlay, "SKY", Math.max(layout.viewport.x + 8, skyLine[0].x + 12), layout.skyJudgeY - 19, 9, theme.skyEdge);
-  addText(layers.overlay, formatMilliseconds(currentTimeUs), layout.rightBottom - 75, layout.groundJudgeY + 9, 9, theme.lane);
+  // The projected strip gets thicker as the fitted viewport grows. Position
+  // the readouts outside its lower edge and glow, in CSS pixels.
+  const labelY = Math.max(...ground.map((point) => point.y)) + glowWidth + 3;
+  const size = layout.viewport.height >= 800 ? 12 : 11;
+  addText(layers.overlay, "GROUND", layout.leftBottom + 6, labelY, size, theme.lane);
+  addText(layers.overlay, "SKY", Math.max(layout.viewport.x + 8, skyLine[0].x + 12),
+    layout.skyJudgeY - glowWidth - 3, size, theme.skyEdge).anchor.y = 1;
+  addText(layers.overlay, formatMilliseconds(currentTimeUs), layout.rightBottom - 6, labelY, size, theme.lane).anchor.x = 1;
 }

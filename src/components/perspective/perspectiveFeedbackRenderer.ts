@@ -309,7 +309,7 @@ export function renderTimeRangeMarker(
     .stroke({ color, alpha: 0.72, width: 1.2 });
   marker.eventMode = "none";
   layers.overlay.addChild(marker);
-  addText(layers.overlay, `${label} ${formatMilliseconds(timeUs)}`, viewport.x + 8, point.y - 13, 9, color);
+  addText(layers.overlay, `${label} ${formatMilliseconds(timeUs)}`, viewport.x + 8, point.y - 3, 11, color).anchor.y = 1;
 }
 
 export function addJudgementScrubHandles(

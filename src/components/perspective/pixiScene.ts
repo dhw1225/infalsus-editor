@@ -222,6 +222,8 @@ export function flatten(points: PerspectivePoint[]): number[] {
   return points.flatMap((point) => [point.x, point.y]);
 }
 
+const OVERLAY_FONT = "Inter Variable, Segoe UI, Microsoft YaHei UI, sans-serif";
+
 export function addText(
   layer: Container,
   text: string,
@@ -229,16 +231,17 @@ export function addText(
   y: number,
   size = 10,
   color = 0x8e9bb5,
-): void {
+): Text {
   const label = acquireText(layer);
   label.text = text;
   label.style = {
     fill: color,
-    fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
+    fontFamily: OVERLAY_FONT,
     fontSize: size,
     fontWeight: "600",
   };
-  label.position.set(x, y);
+  label.position.set(Math.round(x), Math.round(y));
+  return label;
 }
 
 export function addEventLabel(
@@ -253,8 +256,8 @@ export function addEventLabel(
   label.text = text;
   label.style = {
     fill: color,
-    fontFamily: "Segoe UI, Microsoft YaHei UI, sans-serif",
-    fontSize: 8,
+    fontFamily: OVERLAY_FONT,
+    fontSize: 10,
     fontWeight: "700",
     stroke: { color: strokeColor, width: 3 },
   };
