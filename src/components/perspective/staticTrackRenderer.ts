@@ -1,4 +1,4 @@
-import { Application, Rectangle, type FillGradient } from "pixi.js";
+import { Rectangle, type FillGradient } from "pixi.js";
 import {
   createPerspectiveLayout, depthToWorldZ, formatMilliseconds, groundBoundaryPoint,
   groundLaneEdges, horizontalQuad, PLAYFIELD, projectSurface, rationalToNumber,
@@ -11,11 +11,14 @@ import { judgementPulseAt } from "./perspectiveTheme";
 
 const STATIC_SURFACES = staticPlayfieldSurfaces();
 
-export function renderStaticTrack(app: Application, layers: EditorLayers, gradients: FillGradient[]): FillGradient[] {
+export function renderStaticTrack(
+  layout: ReturnType<typeof createPerspectiveLayout>,
+  layers: EditorLayers,
+  gradients: FillGradient[],
+): FillGradient[] {
   destroyPerspectiveSurfaceMaterials(layers);
   for (const layer of [layers.atmosphere, layers.trackGlow, layers.track]) clearLayer(layer);
   gradients.forEach((gradient) => gradient.destroy());
-  const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
   const viewport = layout.viewport;
   const theme = layers.palette;
   for (const layer of [layers.atmosphere, layers.trackGlow, layers.surfaceHighlight]) {

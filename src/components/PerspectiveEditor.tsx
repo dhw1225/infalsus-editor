@@ -96,7 +96,7 @@ export function PerspectiveEditor({
     rendererError,
     rendererKind,
     rendererReady,
-    sizeVersion,
+    sceneSize: { width, height, version: sizeVersion },
     visualsRef,
   } = usePerspectivePixi();
   const scrubRef = useRef<{ startY: number; startTimeUs: number; layer: "ground" | "sky" } | null>(null);
@@ -133,7 +133,6 @@ export function PerspectiveEditor({
 
   usePerspectiveKeyboardInteractions({
     hostRef,
-    appRef,
     pointerEditRef,
     marqueeRef,
     marqueeGraphicRef,
@@ -146,14 +145,14 @@ export function PerspectiveEditor({
   useEffect(() => {
     const app = appRef.current;
     const layers = layersRef.current;
-    if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
-    gradientsRef.current = renderStaticTrack(app, layers, gradientsRef.current);
-  }, [rendererReady, sizeVersion]);
+    if (!app || !layers || !rendererReady || width <= 0 || height <= 0) return;
+    gradientsRef.current = renderStaticTrack(createPerspectiveLayout(width, height), layers, gradientsRef.current);
+  }, [rendererReady, width, height, sizeVersion]);
 
   useEffect(() => {
     const app = appRef.current;
     const layers = layersRef.current;
-    if (!app || !layers || !rendererReady || app.screen.width <= 0 || app.screen.height <= 0) return;
+    if (!app || !layers || !rendererReady || width <= 0 || height <= 0) return;
     const sceneUpdateStartedAt = performance.now();
     const readyGeneration = ++sceneReadyGenerationRef.current;
     hostRef.current?.setAttribute("data-scene-ready", "false");
@@ -162,8 +161,6 @@ export function PerspectiveEditor({
     clearLayer(layers.grid);
     clearLayer(layers.events);
     clearLayer(layers.overlay);
-    const width = app.screen.width;
-    const height = app.screen.height;
     const layout = createPerspectiveLayout(width, height);
     const pointerEdit = pointerEditRef.current;
     const skyEditActive = pointerEdit?.kind === "resize"
@@ -791,6 +788,8 @@ export function PerspectiveEditor({
     timeRangePhase,
     timeRangeStartUs,
     sizeVersion,
+    width,
+    height,
     snapSubdivision,
     timing,
     tool,

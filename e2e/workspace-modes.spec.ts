@@ -193,3 +193,33 @@ test.describe("high-density responsive canvas", () => {
     await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
   });
 });
+
+for (const scale of [1.25, 1.5]) {
+  test.describe(`fractional device scale ${scale}`, () => {
+    test.use({ deviceScaleFactor: scale });
+
+    test("keeps the physical buffer, CSS camera and hit targets aligned at odd dimensions", async ({ page }) => {
+      await forceStableCanvas(page);
+      await page.setViewportSize({ width: 1441, height: 901 });
+      await page.goto("/");
+      await page.getByRole("button", { name: "新建工程" }).click();
+      await page.getByRole("dialog").getByLabel("工程名").fill("Fractional DPI");
+      await page.getByRole("button", { name: "创建工程", exact: true }).click();
+      const viewport = page.getByTestId("perspective-editor");
+      await expect(viewport).toHaveAttribute("data-render-resolution", String(scale));
+      const first = await waitForSceneReady(viewport);
+      await page.setViewportSize({ width: 1347, height: 797 });
+      const resized = await waitForSceneReady(viewport, first.version);
+      await expectCameraGeometry(viewport);
+      const buffer = await viewport.locator("canvas").evaluate((canvas) => [canvas.width, canvas.height]);
+      expect(buffer).toEqual([Math.ceil(resized.width * scale), Math.ceil(resized.height * scale)]);
+      const layout = createPerspectiveLayout(resized.width, resized.height);
+      await expect.poll(async () => Number(await viewport.getAttribute("data-ground-far-y")))
+        .toBeCloseTo(layout.farGroundY, 5);
+      await page.getByText("Tap", { exact: true }).click();
+      await viewport.click({ position: groundLaneCoordinatePoint(layout, 4.5, 0.25) });
+      await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
+      await expect(page.getByLabel("起始轨道", { exact: true })).toHaveValue("4");
+    });
+  });
+}

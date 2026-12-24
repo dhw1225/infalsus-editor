@@ -28,8 +28,15 @@ export function glowCompositionResolution(width: number, height: number, resolut
   return Math.max(0.25, Math.min(0.5, 1_024 / longestPhysicalEdge));
 }
 
-function updateLayerFilterResolution(layers: EditorLayers, width: number, height: number): void {
-  const glowResolution = glowCompositionResolution(width, height, layers.capabilities.resolution);
+// Pixi rounds its backing texture to whole device pixels, which can leave the
+// screen fractionally smaller than the client area at 125% or 150%. Allocate
+// the last pixel in full. Projection and pointer coordinates stay in CSS pixels.
+export function backingExtent(cssPixels: number, resolution: number): number {
+  return Math.ceil(cssPixels * resolution) / resolution;
+}
+
+function updateLayerFilterResolution(layers: EditorLayers, width: number, height: number, resolution: number): void {
+  const glowResolution = glowCompositionResolution(width, height, resolution);
   for (const filter of layers.managedFilters) {
     if (filter instanceof BlurFilter) filter.resolution = glowResolution;
   }
@@ -72,7 +79,7 @@ export function usePerspectivePixi() {
   const [rendererReady, setRendererReady] = useState(false);
   const [rendererKind, setRendererKind] = useState<"webgl" | "canvas">();
   const [rendererError, setRendererError] = useState<string>();
-  const [sizeVersion, setSizeVersion] = useState(0);
+  const [sceneSize, setSceneSize] = useState({ width: 0, height: 0, version: 0 });
 
   useEffect(() => {
     const host = hostRef.current;
@@ -80,7 +87,7 @@ export function usePerspectivePixi() {
     const palette = resolveCanvasPalette(host);
     paletteRef.current = palette;
     const visualTestConfig = currentPerspectiveVisualTestConfig();
-    const resolution = visualTestConfig?.resolution
+    const getResolution = () => visualTestConfig?.resolution
       ?? Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     const preferences = visualTestConfig?.renderer
       ? [visualTestConfig.renderer]
@@ -88,20 +95,28 @@ export function usePerspectivePixi() {
     let disposed = false;
     let activeApp: Application | null = null;
     let activeLayers: EditorLayers | null = null;
-    const observer = new ResizeObserver(() => {
+    let densityQuery: MediaQueryList | undefined;
+    const resize = () => {
+      if (!activeApp || disposed) return;
+      const width = Math.max(1, host.clientWidth);
+      const height = Math.max(1, host.clientHeight);
+      const resolution = getResolution();
       host.setAttribute("data-scene-ready", "false");
       host.setAttribute("data-frame-ready", "");
-      if (activeApp) {
-        const width = Math.max(1, host.clientWidth);
-        const height = Math.max(1, host.clientHeight);
-        if (activeApp.screen.width !== width || activeApp.screen.height !== height) {
-          activeApp.renderer.resize(width, height);
-          if (activeLayers) updateLayerFilterResolution(activeLayers, width, height);
-        }
-      }
-      setSizeVersion((value) => value + 1);
-    });
+      host.setAttribute("data-render-resolution", String(resolution));
+      activeApp.renderer.resize(backingExtent(width, resolution), backingExtent(height, resolution), resolution);
+      if (activeLayers) updateLayerFilterResolution(activeLayers, width, height, resolution);
+      setSceneSize((previous) => ({ width, height, version: previous.version + 1 }));
+    };
+    const monitorDensity = () => {
+      if (visualTestConfig || disposed) return;
+      densityQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      densityQuery.addEventListener("change", monitorDensity, { once: true });
+      resize();
+    };
+    const observer = new ResizeObserver(resize);
     observer.observe(host);
+    monitorDensity();
     const destroyApp = (app: Application, layers?: EditorLayers | null) => {
       try {
         if (layers) destroyManagedFilters(layers);
@@ -119,8 +134,10 @@ export function usePerspectivePixi() {
         const app = new Application();
         let attemptLayers: EditorLayers | null = null;
         try {
+          const resolution = getResolution();
           await app.init({
-            resizeTo: host,
+            width: backingExtent(host.clientWidth, resolution),
+            height: backingExtent(host.clientHeight, resolution),
             autoStart: preference === "canvas",
             preference: [preference],
             antialias: true,
@@ -154,14 +171,11 @@ export function usePerspectivePixi() {
             useEditorStore.getState().setStatusMessage("WebGL 预览不可用，已切换到 Canvas 渲染器");
           }
           setRendererReady(true);
-          host.setAttribute("data-scene-ready", "false");
-          host.setAttribute("data-frame-ready", "");
-          host.setAttribute("data-render-resolution", String(resolution));
+          resize();
           host.setAttribute("data-filter-quality", preference === "webgl" ? "webgl" : "canvas");
           host.setAttribute("data-filter-count", String(layers.managedFilters.length));
           host.setAttribute("data-managed-texture-count", "0");
           host.setAttribute("data-managed-render-texture-count", "0");
-          setSizeVersion((value) => value + 1);
           return;
         } catch (error) {
           lastError = error;
@@ -178,6 +192,7 @@ export function usePerspectivePixi() {
     return () => {
       disposed = true;
       observer.disconnect();
+      densityQuery?.removeEventListener("change", monitorDensity);
       visualsRef.current.clear();
       gradientsRef.current.forEach((gradient) => gradient.destroy());
       gradientsRef.current = [];
@@ -196,7 +211,7 @@ export function usePerspectivePixi() {
     rendererError,
     rendererKind,
     rendererReady,
-    sizeVersion,
+    sceneSize,
     visualsRef,
   };
 }

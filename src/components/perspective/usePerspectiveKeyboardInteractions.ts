@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { Application, Graphics } from "pixi.js";
+import type { Graphics } from "pixi.js";
 import {
   createPerspectiveLayout,
   viewportContains,
@@ -29,7 +29,6 @@ import type {
 
 interface UsePerspectiveKeyboardInteractionsOptions {
   hostRef: MutableRef<HTMLDivElement | null>;
-  appRef: MutableRef<Application | null>;
   pointerEditRef: MutableRef<PointerEdit | null>;
   marqueeRef: MutableRef<MarqueeSelection | null>;
   marqueeGraphicRef: MutableRef<Graphics | null>;
@@ -40,7 +39,6 @@ interface UsePerspectiveKeyboardInteractionsOptions {
 
 export function usePerspectiveKeyboardInteractions({
   hostRef,
-  appRef,
   pointerEditRef,
   marqueeRef,
   marqueeGraphicRef,
@@ -200,8 +198,8 @@ export function usePerspectiveKeyboardInteractions({
       const anchorNote = selectedNotes.find((item) => item.id === state.selectedIds[0]);
       const anchorEvent = selectedEvents.find((item) => item.id === state.selectedIds[0]);
       const anchor = anchorNote ?? anchorEvent;
-      const app = appRef.current;
-      if (!activeChart || !anchor || !app) return;
+      const host = hostRef.current;
+      if (!activeChart || !anchor || !host) return;
       const horizontalMode = selectionHorizontalMode(selectedNotes, selectedEvents);
       if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && horizontalMode === "none") return;
       const anchorTimeUs = anchorNote
@@ -210,7 +208,7 @@ export function usePerspectiveKeyboardInteractions({
       if (anchorTimeUs === undefined || !state.beginNoteEdit("方向键移动按键")) return;
       const keyboardTiming = new TimingMap(activeChart);
       const keyboardVisualTiming = new VisualTimingMap(activeChart);
-      const layout = createPerspectiveLayout(app.screen.width, app.screen.height);
+      const layout = createPerspectiveLayout(host.clientWidth, host.clientHeight);
       const currentTimeUs = playbackPositionUs();
       const anchorDepth = keyboardVisualTiming.depthAt(anchorTimeUs, currentTimeUs, state.trackSpeed);
       const skyPixelWidth = Math.max(
@@ -259,5 +257,5 @@ export function usePerspectiveKeyboardInteractions({
       window.removeEventListener("blur", onBlur);
       finishKeyboardEdit(true);
     };
-  }, [appRef, marqueeGraphicRef, marqueeRef, pointerEditRef, rendererReady]);
+  }, [hostRef, marqueeGraphicRef, marqueeRef, pointerEditRef, rendererReady]);
 }
