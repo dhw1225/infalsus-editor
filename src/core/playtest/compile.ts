@@ -107,30 +107,63 @@ export function beforeInputs(step: Step): boolean {
   return order[step.kind] < 2;
 }
 
+/** Join adjacent groups of equal start times only when exactly one pair
+ * qualifies. Looking at the latest possible successor end first avoids a
+ * quadratic search on charts with thousands of coincident segments. */
+function joinGroups(spans: readonly SkySpan[], from: number, mid: number, to: number, used: Set<SkySpan>): void {
+  const start = spans[mid].segment.startUs;
+  let latestEnd = -Infinity;
+  for (let i = mid; i < to; i++) {
+    if (!spans[i].previous) latestEnd = Math.max(latestEnd, spans[i].segment.endUs);
+  }
+  let previous: SkySpan | undefined;
+  for (let i = from; i < mid; i++) {
+    const span = spans[i];
+    const end = span.segment.endUs;
+    if (used.has(span) || end >= latestEnd || Math.abs(start - end) > SKY_JOIN_US) continue;
+    if (previous) return;
+    previous = span;
+  }
+  if (!previous) return;
+  let next: SkySpan | undefined;
+  for (let i = mid; i < to; i++) {
+    const span = spans[i];
+    if (span.previous || span.segment.endUs <= previous.segment.endUs) continue;
+    if (next) return;
+    next = span;
+  }
+  if (!next) return;
+  next.previous = previous;
+  if (next.startUs > previous.endUs) previous.bridgeGap = true;
+  used.add(previous);
+}
+
+function joinAdjacent(spans: readonly SkySpan[], used: Set<SkySpan>): void {
+  let from = 0;
+  let mid = 0;
+  for (let to = 1; to <= spans.length; to++) {
+    if (to < spans.length && spans[to].segment.startUs === spans[mid].segment.startUs) continue;
+    if (mid > 0) joinGroups(spans, from, mid, to, used);
+    from = mid;
+    mid = to;
+  }
+}
+
 /** Build the transient join index once, from fresh SkySpan wrappers with no
  * previous or bridgeGap. Sort stably by segment.startUs (the original time,
  * before clipping) in chart order. Only the wrappers are modified.
- * Reserve each same-note join before considering adjacent rows from different
- * editing objects, so simultaneous chains retain independent safety. */
+ * Reserve each unambiguous same-note join before considering adjacent groups
+ * from different editing objects, so parallel chains retain their own safety. */
 export function connectSpans(spans: readonly SkySpan[]): void {
-  const prior = new Map<string, SkySpan>();
+  const byNote = new Map<string, SkySpan[]>();
   const used = new Set<SkySpan>();
-  const connect = (span: SkySpan, previous: SkySpan | undefined) => {
-    if (!previous || used.has(previous)) return;
-    const a = previous.segment;
-    const b = span.segment;
-    if (a.startUs >= b.startUs || a.endUs >= b.endUs || Math.abs(b.startUs - a.endUs) > SKY_JOIN_US) return;
-    span.previous = previous;
-    if (span.startUs > previous.endUs) previous.bridgeGap = true;
-    used.add(previous);
-  };
   for (const span of spans) {
-    connect(span, prior.get(span.noteId));
-    prior.set(span.noteId, span);
+    const list = byNote.get(span.noteId);
+    if (list) list.push(span);
+    else byNote.set(span.noteId, [span]);
   }
-  for (let i = 1; i < spans.length; i++) {
-    if (!spans[i].previous) connect(spans[i], spans[i - 1]);
-  }
+  for (const list of byNote.values()) joinAdjacent(list, used);
+  joinAdjacent(spans, used);
 }
 
 export function compilePlayChart(

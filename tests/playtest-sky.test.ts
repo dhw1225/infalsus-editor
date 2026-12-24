@@ -330,6 +330,92 @@ describe("SkyArea geometry", () => {
   }
 });
 
+describe("nonstandard concurrent Field groups", () => {
+  const end = T + 200_000;
+  const a = segment("a", T, end, point(100_000)); // locked from +150 to +650 ms
+  const b = segment("b", T, end);
+  it.each([0, 1_000, 2_000, 2_001, 100_000])(
+    "shares the same serial lockout with every simultaneous new group after %i µs", (gap) => {
+      const c = segment("c", end + gap, end + gap + 50_000);
+      const d = segment("d", end + gap, end + gap + 50_000);
+      for (const order of [[a, b, c], [b, a, c], [a, c, d], [a, d, c], [b, a, c, d], [a, b, d, c]]) {
+        for (const notes of [[sky(...order)], order.map((s) => sky(s))]) {
+          const run = new PlaySession(compilePlayChart(chart(...notes)));
+          run.advance(end);
+          const final = run.finish();
+          const after = final.filter((e) => e.target.timeUs > end);
+          expect(after).toHaveLength(order.includes(d) ? 2 : 1);
+          for (const event of after) {
+            expect(event).toMatchObject({ grade: "break", reason: "penalty" });
+            if (event.target.family !== "sky") throw new Error("Expected Field");
+            expect(event.target.span.previous).toBeUndefined();
+            expect(traceFor(run, event.target).at(-1)?.forcedUs).toBe(T + 650_000 - c.endUs);
+          }
+          run.advance(end - 1);
+          expect(run.finish()).toEqual(final);
+        }
+      }
+    });
+  it.each([-1, 0, 1])("uses the latest unlock of simultaneous endings, tail offset %i µs", (delta) => {
+    const c = sky(segment("c", T + 300_000, T + 680_000 + delta, point(900_000)));
+    const exit = move(T + 30_000, 900_000); // b spends 30 ms longer inside than a
+    for (const order of [[sky(a), sky(b), c], [sky(b), sky(a), c]]) {
+      const run = new PlaySession(compilePlayChart(chart(...order)));
+      run.push(exit);
+      run.advance(end);
+      const final = run.finish();
+      const tail = final.at(-1)!;
+      expect(tail).toMatchObject({ grade: delta < 0 ? "break" : "exactPlus", target: { part: "tail", noteId: c.id } });
+      expect(traceFor(run, tail.target).at(-1)?.forcedUs).toBe(Math.max(0, -delta));
+      run.advance(end);
+      expect(run.finish()).toEqual(final);
+    }
+  });
+  it.each([0, 1_000, 2_000])("prioritizes an explicit predecessor, including over a %i µs bridge", (gap) => {
+    // A locked field cannot replace the actual linked predecessor of a
+    // neighbouring chain, either at a touching end or from a checkpoint.
+    const linked = sky(b, segment("b2", end + gap, end + gap + 50_000, point(100_000)));
+    for (const order of [[sky(a), linked], [linked, sky(a)]]) {
+      const run = new PlaySession(compilePlayChart(chart(...order)));
+      run.advance(end);
+      const final = run.finish();
+      expect(final.at(-1)).toMatchObject({ grade: "exactPlus", target: { span: { previous: { segment: { id: "b" } } } } });
+      run.advance(end);
+      expect(run.finish()).toEqual(final);
+    }
+    const locked = sky(a, segment("a2", end + gap, end + gap + 50_000));
+    for (const start of new Set([end, end + gap, end + Math.floor(gap / 2)])) {
+      const parallel = sky(segment("p", start, end + 60_000));
+      for (const order of [[locked, parallel], [parallel, locked]]) {
+        const events = play(order);
+        expect(events.at(-2)).toMatchObject({ grade: "break", reason: "penalty",
+          target: { span: { previous: { segment: { id: "a" } } } } });
+        expect(events.at(-1)).toMatchObject({ grade: "exactPlus", target: { noteId: parallel.id } });
+      }
+    }
+  });
+  it("chooses only a unique possible join and never lends the first row's contact to ambiguous branches", () => {
+    const mid = T + 100_000;
+    const p = segment("p", T, mid);
+    const q = segment("q", T, mid, point(100_000));
+    const next = segment("r", mid, mid + 50_000, point(100_000));
+    const duplicate = segment("s", mid, mid + 50_000, point(100_000));
+    for (const order of [[p, q, next], [q, p, next], [p, next, duplicate], [p, duplicate, next]]) {
+      for (const notes of [[sky(...order)], order.map((s) => sky(s))]) {
+        const after = play(notes).filter((e) => e.target.timeUs > mid);
+        expect(after.map((e) => e.reason)).toEqual(order.includes(duplicate) ? ["unlinked", "unlinked"] : ["unlinked"]);
+      }
+    }
+    for (const order of [[p, a, next], [a, p, next]]) {
+      for (const notes of [[sky(...order)], order.map((s) => sky(s))]) {
+        expect(play(notes).find((e) => e.target.timeUs === next.endUs)).toMatchObject({
+          grade: "exactPlus", target: { span: { previous: { segment: { id: "p" } } } },
+        });
+      }
+    }
+  });
+});
+
 describe("SkyArea transitions, joins and sampled decisions", () => {
   it("requires a first link even when starting with full credit, but accepts a sweep across the start", () => {
     const short = sky(segment("s", T, T + 100_000));

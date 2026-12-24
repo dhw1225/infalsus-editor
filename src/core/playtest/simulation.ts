@@ -48,6 +48,15 @@ interface Checkpoint {
 const CHECKPOINT_COUNT = 21;
 const CHECKPOINT_INTERVAL_US = 50_000;
 
+/** When unrelated fields end together, the next serial group observes the
+ * longest remaining lockout. No row order is used to select a link. */
+function latestEnd(last: SkyTrack | undefined, track: SkyTrack): SkyTrack {
+  if (!last || track.span.endUs > last.span.endUs) return track;
+  if (track.span.endUs === last.span.endUs &&
+    track.state.safety.remainingForcedMissUs > last.state.safety.remainingForcedMissUs) return track;
+  return last;
+}
+
 class Evaluation {
   step = 0;
   input = 0;
@@ -251,7 +260,27 @@ class Evaluation {
     }
   }
 
-  private run(step: Step): void {
+  /** Take one snapshot before opening any of the fields at this instant.
+   * An active track, a reserved short gap or a direct continuation means
+   * that unrelated new tracks are parallel and start independently. */
+  private serialCarry(startUs: number): SkyStatus | undefined {
+    if (this.bridges.size || automatic(this.chart.mode, "sky")) return;
+    let last = this.lastSky;
+    for (const track of this.sky.values()) {
+      if (track.span.endUs > startUs || track.span.bridgeGap) return;
+      // Tails are removed after new starts at this same timestamp.
+      last = latestEnd(last, track);
+    }
+    if (!last?.state.safety.broken) return;
+    for (let i = this.step; i < this.chart.steps.length; i++) {
+      const step = this.chart.steps[i];
+      if (step.at !== this.at || !beforeInputs(step)) break;
+      if (step.kind === "skyStart" && step.span.previous) return;
+    }
+    return last.state;
+  }
+
+  private run(step: Step, serialCarry?: SkyStatus): void {
     if ("target" in step && this.done[step.target.index]) return;
     switch (step.kind) {
       case "holdStart": this.ground.active.add(step.note); break;
@@ -260,18 +289,19 @@ class Evaluation {
         const { span } = step;
         const previous = span.previous && (this.sky.get(span.previous)?.state ?? this.bridges.get(span.previous));
         if (span.previous?.bridgeGap) this.bridges.delete(span.previous);
-        const carry = previous ?? (this.sky.size === 0 && this.lastSky?.state.safety.broken ? this.lastSky.state : undefined);
-        const track = new SkyTrack(span, this.x, carry);
+        const track = new SkyTrack(span, this.x, previous ?? serialCarry);
         if (!previous) track.move(this.x, this.motion.origin(this.at, this.x));
         this.skySeeds.set(span, { status: { ...track.state }, x: this.x });
         this.sky.set(span, track);
         break;
       }
-      case "skyEnd":
-        this.lastSky = this.sky.get(step.span);
-        if (step.span.bridgeGap && this.lastSky) this.bridges.set(step.span, this.lastSky.state);
+      case "skyEnd": {
+        const ended = this.sky.get(step.span)!;
+        this.lastSky = latestEnd(this.lastSky, ended);
+        if (step.span.bridgeGap) this.bridges.set(step.span, ended.state);
         this.sky.delete(step.span);
         break;
+      }
       case "flickOpen":
         if (step.target.family === "flick") this.flicks.set(step.target, { reason: "no-motion" });
         break;
@@ -311,7 +341,17 @@ class Evaluation {
       if (!automatic(mode, "sky")) for (const track of this.sky.values()) track.advance(next, this.x);
       // Expire closed windows, expose new ones, process ties in capture order,
       // grade samples with the new input state, and only then remove tails.
-      while (steps[this.step]?.at === next && beforeInputs(steps[this.step])) this.run(steps[this.step++]);
+      let firstStart = true;
+      let carry: SkyStatus | undefined;
+      while (steps[this.step]?.at === next && beforeInputs(steps[this.step])) {
+        const step = steps[this.step];
+        if (firstStart && step.kind === "skyStart") {
+          firstStart = false;
+          carry = this.serialCarry(step.span.startUs);
+        }
+        this.step++;
+        this.run(step, carry);
+      }
       while (inputs[this.input]?.timeUs === next) this.apply(inputs[this.input++]);
       if (this.waiting.size) this.resolveFields();
       while (steps[this.step]?.at === next) this.run(steps[this.step++]);

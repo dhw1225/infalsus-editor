@@ -46,6 +46,43 @@ describe("flick geometry and movement", () => {
       expect(data.match(target, T + 39_501, 505_000)).toBe("no-motion");
     }
   });
+  it.each([49_999, 50_000, 50_001])(
+    "does not let a chart-time probe permanently expire a %i µs device interval", (elapsed) => {
+      const history = new SwipeHistory(1);
+      history.push({ ...move(T - 51_000, 500_600), deviceUs: 8 * T });
+      expect(history.origin(T, 500_600)).toBe(500_600);
+      expect(history.size).toBe(0);
+      expect(history.latestUs).toBeUndefined();
+      const restored = new SwipeHistory(1);
+      restored.restore(history.snapshot());
+      for (const h of [history, restored]) {
+        expect(h.size).toBe(0);
+        expect(h.origin(T - 1_000, 500_600)).toBe(500_000);
+        expect(h.origin(T, 500_600)).toBe(500_600);
+        h.push({ ...move(T, 501_200, 500_600), deviceUs: 8 * T + elapsed });
+        expect(h.match(target, T, 501_200)).toBe(elapsed <= 50_000 ? "hit" : "no-motion");
+      }
+    });
+  it.each([0.5, 1, 1.5, 2])("keeps a Flick independent of a Field start or expired neighbour at %f×", (rate) => {
+    const inputs = [
+      { ...move(T - 51_000 * rate, 500_600), deviceUs: 8 * T },
+      { ...move(T, 501_200, 500_600), deviceUs: 8 * T + 49_000 },
+    ];
+    const options = [[], [sky(segment())], [sky(segment("a", T - 1))],
+      [flick("expired", "left", T - 200_001, 900_000, 30_000)]];
+    for (const extra of options) {
+      const compiled = compilePlayChart(chart(flick(), ...extra), { rate });
+      const run = new PlaySession(compiled);
+      run.feed(inputs);
+      const all = run.finish();
+      expect(all.find((e) => e.target.noteId === "f")).toMatchObject({ grade: "exactPlus", errorUs: 0 });
+      const late = new PlaySession(compiled);
+      late.push(inputs[0]);
+      late.finish();
+      late.push(inputs[1]);
+      expect(late.finish()).toEqual(all);
+    }
+  });
   it("retains distinct samples sharing a quantized device timestamp in capture order", () => {
     const run = new PlaySession(compilePlayChart(chart(flick())));
     run.feed([500_400, 500_800, 501_200].map((x) => ({ ...move(T, x, x - 400), deviceUs: 2 * T })));

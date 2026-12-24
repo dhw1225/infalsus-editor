@@ -171,6 +171,18 @@ describe("compilation and practice boundaries", () => {
     expect(compilePlayChart(c, { range }).targets.map((t) => t.noteId)).toEqual(["inside"]);
   });
 
+  it("keeps rejected native headers and incomplete inputs out of the compiled target stream", () => {
+    const { chart: c, warnings } = parseNativeChart([
+      "chart(120,4)", "chart(240,0)", "tap(1000,1,)", "hold(1000,1,1,500)", "tap(,1,1)",
+    ].join("\n"));
+    expect(warnings).toHaveLength(3);
+    const compiled = compilePlayChart(c);
+    expect(compiled.warnings).toEqual([expect.stringContaining("未知")]);
+    expect(compiled.targets.map((t) => [t.family, t.timeUs])).toEqual([
+      ["hold", T], ["hold", T + 250_000], ["hold", T + 500_000],
+    ]);
+  });
+
   it("preserves native row and segment identity across mixed BPM, parallel samples and overlapping ground heads", () => {
     const { chart: c, warnings } = parseNativeChart([
       "chart(120,4)", "tap(1000,2,1)", "hold(1000,2,2,500)", "bpm(1250,240,3.5)",

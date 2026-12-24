@@ -27,7 +27,7 @@ function inputIndex(inputs: readonly PlayInput[], timeUs: number): number {
 }
 
 /** Reconstruct a local trace from captured samples, keeping the safety inherited at the join. */
-export function traceFor(session: PlaySession, target: Target): TracePoint[] {
+export function traceFor(session: PlaySession, target: Target, evidenceUs?: number): TracePoint[] {
   if ((target.family !== "sky" && target.family !== "flick") || automatic(session.chart.mode, target.family)) return [];
   const sky = target.family === "sky" ? target.span : undefined;
   const leadUs = F.near + Math.round(F.movementHistory * Math.max(1, session.chart.rate)) + 10_000;
@@ -66,9 +66,11 @@ export function traceFor(session: PlaySession, target: Target): TracePoint[] {
     if (timeUs > start) track.traceUntil(timeUs, x, sample);
   };
   const step = Math.max(1, Math.ceil((end - start) / 200));
-  // Include every captured horizontal change and the exact tick itself, even
-  // when it lies off the drawing grid. Never assign a new time to a gesture.
-  for (let t = start; ; t = Math.min(end, t + step, t < target.timeUs ? target.timeUs : Infinity)) {
+  // A history-based upgrade may have no physical sample at its exact time.
+  // Include it on the inspection grid without inventing another swipe.
+  const nextTime = (t: number) => Math.min(end, t + step, t < target.timeUs ? target.timeUs : Infinity,
+    evidenceUs !== undefined && t < evidenceUs ? evidenceUs : Infinity);
+  for (let t = start; ; t = nextTime(t)) {
     while (index < inputs.length && inputs[index].timeUs <= t) {
       const input = inputs[index++];
       if (input.kind !== "move" && input.kind !== "prime") continue;

@@ -10,29 +10,36 @@ export class SwipeHistory {
   private offset = 0;
   private dx = 0;
   private observed?: Motion;
+  // A chart-time probe can temporarily age a sample out of the window.
+  // A later device packet has the authoritative elapsed time, even when
+  // mapped into this very same chart instant after a clock adjustment.
+  private probeUs?: number;
+  private probeOffset = 0;
+  private probeDx = 0;
   private readonly windowUs: number;
 
   constructor(private readonly rate: number) {
     this.windowUs = Math.round(FLICK_WINDOWS_US.movementHistory * rate);
   }
 
-  get latestUs() { return this.samples.at(-1)?.timeUs; }
-  get size() { return this.samples.length - this.offset; }
+  get latestUs() { return this.size ? this.samples.at(-1)?.timeUs : undefined; }
+  get size() { return this.samples.length - this.probeOffset; }
 
   snapshot() {
-    return { samples: this.samples.slice(this.offset), observed: this.observed };
+    return { samples: this.samples.slice(this.offset), observed: this.observed, probeUs: this.probeUs };
   }
 
-  restore({ samples, observed }: ReturnType<SwipeHistory["snapshot"]>): void {
+  restore({ samples, observed, probeUs }: ReturnType<SwipeHistory["snapshot"]>): void {
+    this.clear();
     this.samples = samples.slice();
-    this.offset = 0;
     this.dx = samples.reduce((sum, input) => sum + input.dx, 0);
     this.observed = observed;
+    if (probeUs !== undefined) this.project(probeUs);
   }
 
   origin(timeUs: number, x: number): number {
-    this.trim(timeUs);
-    return x - this.dx;
+    this.project(timeUs);
+    return x - this.probeDx;
   }
 
   clear(): void {
@@ -40,6 +47,9 @@ export class SwipeHistory {
     this.offset = 0;
     this.dx = 0;
     this.observed = undefined;
+    this.probeUs = undefined;
+    this.probeOffset = 0;
+    this.probeDx = 0;
   }
 
   push(input: Motion): void {
@@ -49,12 +59,27 @@ export class SwipeHistory {
       this.dx += input.dx;
     }
     this.observed = input;
-    this.trim(input.timeUs);
+    this.probeUs = undefined;
+    this.project(input.timeUs);
+    // Only an actual observation permanently retires the expired prefix.
+    this.offset = this.probeOffset;
+    this.dx = this.probeDx;
+    if (this.offset === this.samples.length) this.clear();
+    else if (this.offset >= 256 && this.offset * 2 >= this.samples.length) {
+      this.samples = this.samples.slice(this.offset);
+      this.offset = this.probeOffset = 0;
+    }
   }
 
-  private trim(timeUs: number): void {
-    while (this.offset < this.samples.length) {
-      const sample = this.samples[this.offset];
+  private project(timeUs: number): void {
+    if (!this.samples.length || this.probeUs === timeUs) return;
+    if (this.probeUs === undefined || timeUs < this.probeUs) {
+      this.probeOffset = this.offset;
+      this.probeDx = this.dx;
+    }
+    this.probeUs = timeUs;
+    while (this.probeOffset < this.samples.length) {
+      const sample = this.samples[this.probeOffset];
       const current = this.observed;
       // A smoothed audio-clock mapping can move slightly between two DOM
       // batches. Prefer actual elapsed device time. For probes between
@@ -63,19 +88,14 @@ export class SwipeHistory {
         const remaining = FLICK_WINDOWS_US.movementHistory - (current.deviceUs - sample.deviceUs);
         if (remaining >= 0 && timeUs - current.timeUs <= Math.round(remaining * this.rate)) break;
       } else if (timeUs - sample.timeUs <= this.windowUs) break;
-      this.dx -= this.samples[this.offset++].dx;
-    }
-    if (this.offset === this.samples.length) this.clear();
-    else if (this.offset >= 256 && this.offset * 2 >= this.samples.length) {
-      this.samples = this.samples.slice(this.offset);
-      this.offset = 0;
+      this.probeDx -= this.samples[this.probeOffset++].dx;
     }
   }
 
   match(target: Flick, timeUs: number, x: number): Sweep {
     const from = this.origin(timeUs, x);
-    if (Math.abs(this.dx) <= FLICK_MIN_PPM) return "no-motion";
+    if (Math.abs(this.probeDx) <= FLICK_MIN_PPM) return "no-motion";
     if (!intersectsSweep(target.left, target.right, from, x)) return "outside";
-    return (this.dx > 0) === (target.note.direction === "right") ? "hit" : "direction";
+    return (this.probeDx > 0) === (target.note.direction === "right") ? "hit" : "direction";
   }
 }
