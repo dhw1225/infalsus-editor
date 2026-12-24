@@ -38,8 +38,8 @@
   align-items: center;
   border-bottom: 1px solid var(--pt-line);
 }
-.pt-top .ui-button { justify-self: start; margin-left: -10px; }
-.pt-top > .ui-button:last-child { grid-column: 3; justify-self: end; margin: 0 -10px 0 0; }
+.pt-top > .ui-button:first-child { justify-self: start; padding-inline-start: 2px; }
+.pt-top > .ui-button:last-child { grid-column: 3; justify-self: end; padding-inline-end: 2px; }
 .pt-top > div { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .pt-top .brand-mark { width: 29px; height: 29px; }
 .pt-top > div span { color: var(--pt-sub); letter-spacing: .16em; font-size: 10px; }
