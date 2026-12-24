@@ -16,15 +16,12 @@ export function groundMaterialBand(
   const near = Math.max(0, nearDepth);
   const far = Math.min(1, farDepth);
   if (far <= near || laneSpan <= 0) return [];
-  return [
-    ...groundSpanPoints(layout, laneStart, laneSpan, near),
-    ...groundSpanPoints(layout, laneStart, laneSpan, far).reverse(),
-  ];
+  return groundSpanPoints(layout, laneStart, laneSpan, near, far);
 }
 
 /** Caps belong to the object, never to the intermediate lanes of a wide note. */
 export function createGroundHeadShape(
-  layout: PerspectiveLayout, laneStart: number, laneSpan: number, depth: number,
+  layout: PerspectiveLayout, laneStart: number, laneSpan: number, depth: number, continuousShading = false,
 ) {
   const p = GROUND_NOTE_PROFILE;
   const near = depth - p.nearDepth;
@@ -39,7 +36,7 @@ export function createGroundHeadShape(
     rightCap: band(laneStart + laneSpan - p.cap, p.cap - p.lip),
     frontRim: band(laneStart + p.lip, laneSpan - p.lip * 2, near, near + p.bevelDepth),
     backRim: band(laneStart + p.lip, laneSpan - p.lip * 2, far - p.bevelDepth, far),
-    shading: Array.from({ length: 5 }, (_, index) => {
+    shading: Array.from({ length: continuousShading ? 0 : 5 }, (_, index) => {
       const a = near + p.bevelDepth;
       const length = far - p.bevelDepth - a;
       return band(laneStart + p.cap, laneSpan - p.cap * 2,

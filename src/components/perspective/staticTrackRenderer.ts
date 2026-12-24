@@ -15,6 +15,7 @@ export function renderStaticTrack(
   layout: ReturnType<typeof createPerspectiveLayout>,
   layers: EditorLayers,
   gradients: FillGradient[],
+  skyBackdrop = true,
 ): FillGradient[] {
   destroyPerspectiveSurfaceMaterials(layers);
   for (const layer of [layers.atmosphere, layers.trackGlow, layers.track]) clearLayer(layer);
@@ -85,11 +86,13 @@ export function renderStaticTrack(
     acquireGraphics(layers.track).poly(flatten(projectSurface(viewport, vertices)))
       .fill({ color: lane === 0 ? theme.leftEdge : lane === 5 ? theme.rightEdge : theme.lane, alpha: 0.08 });
   }
-  const sky = projectSurface(viewport, horizontalQuad(PLAYFIELD.skyLeft, PLAYFIELD.skyRight, PLAYFIELD.skyHeight, PLAYFIELD.judgeZ, depthToWorldZ(1)));
-  addPerspectiveSurfaceMeshes(layers, layers.track, [sky], "sky");
-  const skyPlane = acquireGraphics(layers.track).poly(flatten(sky));
-  if (!layers.capabilities.highQualityFilters) skyPlane.fill({ color: theme.skyNear, alpha: 0.22 });
-  skyPlane.stroke({ color: theme.skyEdge, alpha: 0.32, width: 0.8 });
+  if (skyBackdrop) {
+    const sky = projectSurface(viewport, horizontalQuad(PLAYFIELD.skyLeft, PLAYFIELD.skyRight, PLAYFIELD.skyHeight, PLAYFIELD.judgeZ, depthToWorldZ(1)));
+    addPerspectiveSurfaceMeshes(layers, layers.track, [sky], "sky");
+    const skyPlane = acquireGraphics(layers.track).poly(flatten(sky));
+    if (!layers.capabilities.highQualityFilters) skyPlane.fill({ color: theme.skyNear, alpha: 0.22 });
+    skyPlane.stroke({ color: theme.skyEdge, alpha: 0.32, width: 0.8 });
+  }
   // Explicit finite runtime endpoint, independent from the longer static mesh.
   const endpoint = acquireGraphics(layers.track);
   for (let lane = 0; lane < 6; lane += 1) line(endpoint, groundLaneEdges(layout, lane, 1));
@@ -269,12 +272,33 @@ export function renderTimingGrid(
 
 export function renderJudgementLines(
   layers: EditorLayers, layout: ReturnType<typeof createPerspectiveLayout>, _width: number, currentTimeUs: number,
+  labels = true,
 ): void {
   const theme = layers.palette;
   const pulse = judgementPulseAt(currentTimeUs);
   const glowWidth = 6 * layout.gameplayScale;
   const draw = (vertices: SurfaceVertex[], color: number) => {
     const polygon = projectSurface(layout.viewport, vertices);
+    if (!labels && polygon.length === 4) {
+      // A fine illuminated insert centred inside each physical ground/side block.
+      const edge = color === theme.leftEdge ? 0x9c73ff : color === theme.rightEdge ? 0xff7a9a : 0x54faff;
+      const [a, b, c, d] = polygon;
+      const g = acquireGraphics(layers.overlay);
+      const band = (start: number, end: number, tint: number, alpha: number) => {
+        const u = (1 - start) / 2, v = (1 - end) / 2;
+        g.poly([a.x * u + d.x * (1 - u), a.y * u + d.y * (1 - u),
+          b.x * u + c.x * (1 - u), b.y * u + c.y * (1 - u),
+          b.x * v + c.x * (1 - v), b.y * v + c.y * (1 - v),
+          a.x * v + d.x * (1 - v), a.y * v + d.y * (1 - v)]).fill({ color: tint, alpha });
+      };
+      band(-1, 1, 0x030c1f, .82);
+      band(-.79, .76, edge, .38 * pulse);
+      band(-.51, .51, edge, .98);
+      band(-.34, -.13, 0xc0feff, .75);
+      band(-.02, .08, 0x6e5bb3, .54);
+      band(.25, .49, 0xfffaff, .69);
+      return polygon;
+    }
     acquireGraphics(layers.overlay).poly(flatten(polygon)).fill({ color, alpha: 0.92 });
     acquireGraphics(layers.overlay).poly(flatten(polygon)).stroke({ color, alpha: 0.14 * pulse, width: glowWidth });
     return polygon;
@@ -295,6 +319,19 @@ export function renderJudgementLines(
     ), color);
   }
   const skyLine = [skyJudgementPoint(layout, 0), skyJudgementPoint(layout, 1)];
+  if (!labels) {
+    const g = acquireGraphics(layers.overlay);
+    const [a, b] = skyLine;
+    const s = layout.gameplayScale;
+    const w = b.x - a.x;
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x9253ff, width: s * 14, alpha: .19 * pulse });
+    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0xae82fd, width: s * 7.5, alpha: .33 });
+    g.poly([a.x + w * .055, a.y - s * 4, b.x - w * .055, b.y - s * 4,
+      b.x - w * .06, b.y + s * 4, a.x + w * .06, a.y + s * 4]).fill({ color: 0xaf80ff, alpha: .87 });
+    g.moveTo(a.x + w * .062, a.y + 2 * s).lineTo(b.x - w * .062, b.y + 2 * s)
+      .stroke({ color: 0xf6d7ff, alpha: .85, width: s * 1.9 });
+    return;
+  }
   line(acquireGraphics(layers.overlay), skyLine).stroke({ color: theme.skyEdge, alpha: 0.15 * pulse, width: 12 * layout.gameplayScale });
   draw(horizontalQuad(PLAYFIELD.judgeX - 1.5, PLAYFIELD.judgeX + 1.5, PLAYFIELD.skyHeight + 0.006, PLAYFIELD.judgeZ - 0.006, PLAYFIELD.judgeZ + 0.006), theme.skyAreaEdge);
   // The projected strip gets thicker as the fitted viewport grows. Position

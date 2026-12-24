@@ -3,6 +3,7 @@ import type { VisualNode } from "./pixiScene";
 
 export class PerspectiveNodePool {
   private readonly visibleKeys = new Set<string>();
+  private reusable?: Map<string, VisualNode[]>;
 
   constructor(
     private readonly nodes: Map<string, VisualNode>,
@@ -21,16 +22,28 @@ export class PerspectiveNodePool {
     this.visibleKeys.add(key);
     let node = this.nodes.get(key);
     if (!node) {
-      const reusableEntry = Array.from(this.nodes.entries()).find(([, candidate]) => (
-        !candidate.container.visible && candidate.kind === kind
-      ));
-      if (reusableEntry) {
-        const [previousKey, reusableNode] = reusableEntry;
-        this.nodes.delete(previousKey);
-        node = reusableNode;
+      // Only build buckets on churn. Each old node is examined at most twice,
+      // even when a dense section enters the frustum in one audio quantum.
+      if (!this.reusable) {
+        this.reusable = new Map();
+        for (const candidate of this.nodes.values()) {
+          if (candidate.container.visible) continue;
+          const bucket = this.reusable.get(candidate.kind);
+          if (bucket) bucket.push(candidate);
+          else this.reusable.set(candidate.kind, [candidate]);
+        }
+        for (const bucket of this.reusable.values()) bucket.reverse();
+      }
+      const bucket = this.reusable.get(kind);
+      while (bucket?.length) {
+        const candidate = bucket.pop()!;
+        if (candidate.container.visible || candidate.container.destroyed) continue;
+        node = candidate;
+        this.nodes.delete(node.key);
         node.key = key;
         node.objectId = objectId;
         this.nodes.set(key, node);
+        break;
       }
     }
     if (!node || node.kind !== kind) {
@@ -56,6 +69,7 @@ export class PerspectiveNodePool {
     node.key = key;
     node.objectId = objectId;
     node.container.visible = true;
+    node.container.alpha = 1;
     if (node.container.parent !== parent) parent.addChild(node.container);
     node.glow.clear();
     node.body.clear();

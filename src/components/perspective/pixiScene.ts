@@ -215,7 +215,12 @@ export function acquireText(layer: Container): Text {
 }
 
 export function flatten(points: PerspectivePoint[]): number[] {
-  return points.flatMap((point) => [point.x, point.y]);
+  const xy = new Array<number>(points.length * 2);
+  for (let i = 0; i < points.length; i++) {
+    xy[i * 2] = points[i].x;
+    xy[i * 2 + 1] = points[i].y;
+  }
+  return xy;
 }
 
 const OVERLAY_FONT = "Inter Variable, Segoe UI, Microsoft YaHei UI, sans-serif";
@@ -274,10 +279,7 @@ export function groundRibbon(
   nearDepth: number,
   farDepth: number,
 ): PerspectivePoint[] {
-  return [
-    ...groundSpanPoints(layout, laneStart, laneSpan, nearDepth),
-    ...groundSpanPoints(layout, laneStart, laneSpan, farDepth).reverse(),
-  ];
+  return groundSpanPoints(layout, laneStart, laneSpan, nearDepth, farDepth);
 }
 
 export function line(graphic: Graphics, points: PerspectivePoint[]): Graphics {

@@ -70,7 +70,7 @@ function installLayerFilters(layers: EditorLayers, width: number, height: number
   layers.managedFilters.push(noise, trackGlow, surfaceGlow);
 }
 
-export function usePerspectivePixi() {
+export function usePerspectivePixi(playtest = false) {
   const hostRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<Application | null>(null);
   const layersRef = useRef<EditorLayers | null>(null);
@@ -132,7 +132,7 @@ export function usePerspectivePixi() {
           await app.init({
             width: backingExtent(host.clientWidth, resolution),
             height: backingExtent(host.clientHeight, resolution),
-            autoStart: preference === "canvas",
+            autoStart: preference === "canvas" && !playtest,
             preference: [preference],
             antialias: true,
             backgroundColor: palette.background,
@@ -161,7 +161,7 @@ export function usePerspectivePixi() {
           layersRef.current = layers;
           setRendererKind(preference);
           setRendererError(undefined);
-          if (preference === "canvas") {
+          if (preference === "canvas" && !playtest) {
             useEditorStore.getState().setStatusMessage("WebGL 预览不可用，已切换到 Canvas 渲染器");
           }
           setRendererReady(true);
@@ -180,7 +180,7 @@ export function usePerspectivePixi() {
       const detail = lastError instanceof Error ? lastError.message : String(lastError);
       const message = `透视预览初始化失败：${detail}`;
       setRendererError(message);
-      useEditorStore.getState().setStatusMessage(message);
+      if (!playtest) useEditorStore.getState().setStatusMessage(message);
     };
     void initialize();
     return () => {
@@ -194,7 +194,7 @@ export function usePerspectivePixi() {
       layersRef.current = null;
       if (activeApp) destroyApp(activeApp, activeLayers);
     };
-  }, []);
+  }, [playtest]);
 
   return {
     appRef,

@@ -93,13 +93,27 @@ export function groundLaneTimePoint(layout: PerspectiveLayout, lane: number, dep
   return { x: groundLanePoint(layout, Math.round(lane), 0.5, depth).x, y: groundTimePoint(layout, depth).y };
 }
 
-export function groundSpanPoints(layout: PerspectiveLayout, laneStart: number, laneSpan: number, depth: number): PerspectivePoint[] {
+/** Pass a far depth to close the band in the same buffer, preserving the two edges of each lane. */
+export function groundSpanPoints(
+  layout: PerspectiveLayout, laneStart: number, laneSpan: number, depth: number, farDepth?: number,
+): PerspectivePoint[] {
   const start = clamp(laneStart, 0, 5.999999);
   const end = clamp(laneStart + laneSpan, start, 6);
-  const points: PerspectivePoint[] = [];
-  for (let lane = Math.floor(start); lane < Math.ceil(end); lane += 1) {
-    points.push(groundLanePoint(layout, lane, Math.max(0, start - lane), depth));
-    points.push(groundLanePoint(layout, lane, Math.min(1, end - lane), depth));
+  const first = Math.floor(start);
+  const limit = Math.ceil(end);
+  if (!(limit > first)) return [];
+  const points = new Array<PerspectivePoint>((limit - first) * (farDepth === undefined ? 2 : 4));
+  let front = 0;
+  let back = points.length;
+  for (let lane = first; lane < limit; lane++) {
+    const left = Math.max(0, start - lane);
+    const right = Math.min(1, end - lane);
+    points[front++] = groundLanePoint(layout, lane, left, depth);
+    points[front++] = groundLanePoint(layout, lane, right, depth);
+    if (farDepth !== undefined) {
+      points[--back] = groundLanePoint(layout, lane, left, farDepth);
+      points[--back] = groundLanePoint(layout, lane, right, farDepth);
+    }
   }
   return points;
 }

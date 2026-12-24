@@ -33,6 +33,8 @@ import {
   type TimingMap,
 } from "../../core";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
+import { playAreaMaterial } from "./playtestMaterial";
+import type { GroundBatch } from "./groundBatch";
 import {
   chainHandleVerticalBounds,
   type JoinHandleSide,
@@ -55,6 +57,16 @@ import {
 
 interface PerspectiveObjectRendererOptions {
   chart: ChartV1;
+  playtest?: {
+    startUs: number;
+    hiddenHeads?: ReadonlySet<string>;
+    reduced: boolean;
+    areas: ReadonlyMap<SkyAreaSegment, number>;
+    previous: ReadonlyMap<SkyAreaSegment, SkyAreaSegment>;
+    next: ReadonlyMap<SkyAreaSegment, SkyAreaSegment>;
+    holds: ReadonlyMap<string, boolean>;
+    batch?: GroundBatch;
+  };
   controlEventFocus: ControlEventFocus;
   layers: EditorLayers;
   nodePool: PerspectiveNodePool;
@@ -125,6 +137,7 @@ export function renderPerspectiveObjects(
     layers,
     layout,
     nodePool,
+    playtest,
     registerSelectionShape,
     renderDurationHandle,
     renderGroundWidthHandle,
@@ -136,7 +149,8 @@ export function renderPerspectiveObjects(
     visibleEndUs,
   } = options;
   const THEME = layers.palette;
-  const materialPulse = materialPulseAt(currentTimeUs);
+  const materialPulse = playtest?.reduced ? 1 : materialPulseAt(currentTimeUs);
+  const clipStart = Math.max(currentTimeUs, playtest?.startUs ?? currentTimeUs);
   const acquire = nodePool.acquire.bind(nodePool);
   const decorateSelection = (
     node: VisualNode,
@@ -159,27 +173,55 @@ export function renderPerspectiveObjects(
   let visibleSkyAreaSegments = 0;
 
   const renderGroundHead = (note: Extract<NoteV1, { type: "tap" | "hold" }>) => {
+    if (playtest && (note.timeUs < playtest.startUs || playtest.hiddenHeads?.has(note.id))) return;
     const depth = depthFor(note.timeUs);
     if (!inView(depth)) return;
     visibleNoteHeads += 1;
-    const shape = createGroundHeadShape(layout, note.laneStart, note.laneSpan, depth);
+    const batch = playtest?.batch?.heads;
+    const shape = createGroundHeadShape(layout, note.laneStart, note.laneSpan, depth, !!batch);
     const polygon = shape.outer;
     registerSelectionShape(note.id, polygon);
-    const crossSection = groundSpanPoints(layout, note.laneStart, note.laneSpan, depth);
-    const node = acquire(`${note.id}:head`, note.id, note.type, layers.notes, note.type.toUpperCase());
+    const node = batch ? undefined : acquire(`${note.id}:head`, note.id, note.type, layers.notes, note.type.toUpperCase());
     const bodyColor = note.type === "tap" ? THEME.tapBody : THEME.hold;
     const coreColor = note.type === "tap" ? THEME.tapCore : THEME.holdCore;
-    const fill = (graphic: Graphics, points: PerspectivePoint[], color: number, alpha: number) => {
-      if (points.length >= 3) graphic.poly(flatten(points)).fill({ color, alpha });
+    const fill = (graphic: Graphics | undefined, points: PerspectivePoint[], color: number, alpha: number) => {
+      if (batch) batch.append(points, color, alpha);
+      else if (graphic && points.length >= 3) graphic.poly(flatten(points)).fill({ color, alpha });
     };
     // A narrow material lip and independent caps separate adjacent heads. The
     // logical polygon, hit region and lane width are intentionally unchanged.
-    fill(node.body, shape.outer, NOTE_MATERIAL.shell, 0.98);
-    fill(node.body, shape.face, bodyColor, NOTE_MATERIAL.headOpacity);
-    fill(node.body, shape.inset, NOTE_MATERIAL.inset, 0.84);
+    if (playtest) {
+      const side = note.laneStart === 0 || note.laneStart === 5;
+      const glass = side ? note.laneStart === 0 ? 0x915aff : 0xff729c : 0x4297ca;
+      const edge = side ? 0xffedf9 : 0xe2ffff;
+      fill(node?.body, shape.outer, edge, .95);
+      fill(node?.body, shape.face, glass, .98);
+      if (batch) {
+        batch.append(shape.inset, 0x123261, .06, .52);
+        batch.append(shape.inset, 0xbcfeff, .66, .02);
+      } else {
+        fill(node?.body, shape.inset, 0x123261, .3);
+        shape.shading.forEach((band, i) => fill(node?.body, band, 0xbcfeff, [.65, .49, .32, .17, .06][i]));
+      }
+      fill(node?.detail, shape.backRim, edge, .58);
+      fill(node?.detail, shape.frontRim, edge, .96);
+      const mid = note.laneStart + note.laneSpan / 2;
+      for (const half of [.11, .035]) {
+        const core = groundMaterialBand(layout, mid - half, 2 * half,
+          depth - GROUND_NOTE_PROFILE.nearDepth, depth + GROUND_NOTE_PROFILE.farDepth);
+        if (batch) batch.append(core, 0xf0ffff, half > .05 ? .21 : .75, .02);
+        else fill(node?.detail, core, 0xf0ffff, half > .05 ? .14 : .42);
+      }
+      return;
+    }
+    fill(node?.glow, shape.face, coreColor, NOTE_MATERIAL.glowOpacity * materialPulse);
+    fill(node?.body, shape.outer, NOTE_MATERIAL.shell, 0.98);
+    fill(node?.body, shape.face, bodyColor, NOTE_MATERIAL.headOpacity);
+    fill(node?.body, shape.inset, NOTE_MATERIAL.inset, 0.84);
     shape.shading.forEach((band, index) => {
-      fill(node.body, band, coreColor, NOTE_MATERIAL.headSheen[index]);
+      fill(node?.body, band, coreColor, NOTE_MATERIAL.headSheen[index]);
     });
+    const crossSection = groundSpanPoints(layout, note.laneStart, note.laneSpan, depth);
     const headWidth = Math.abs(crossSection.at(-1)!.x - crossSection[0].x);
     if (headWidth >= NOTE_MATERIAL.textureMinWidth && shape.inset.length >= 4) {
       const nearLeft = shape.inset[0];
@@ -190,17 +232,16 @@ export function renderPerspectiveObjects(
         x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
       });
       // Broad, quiet diagonal facets; a spanning note still has one continuous face.
-      fill(node.detail, [nearLeft, mix(nearLeft, nearRight, 0.42), mix(farLeft, farRight, 0.65)],
+      fill(node?.detail, [nearLeft, mix(nearLeft, nearRight, 0.42), mix(farLeft, farRight, 0.65)],
         coreColor, NOTE_MATERIAL.textureOpacity);
-      fill(node.detail, [mix(nearLeft, nearRight, 0.68), farRight, mix(farLeft, farRight, 0.85)],
+      fill(node?.detail, [mix(nearLeft, nearRight, 0.68), farRight, mix(farLeft, farRight, 0.85)],
         coreColor, NOTE_MATERIAL.textureOpacity * 0.7);
     }
-    fill(node.detail, shape.leftCap, coreColor, NOTE_MATERIAL.capOpacity);
-    fill(node.detail, shape.rightCap, coreColor, NOTE_MATERIAL.capOpacity);
-    fill(node.detail, shape.backRim, coreColor, 0.65);
-    fill(node.detail, shape.frontRim, coreColor, 1);
-    // Broad bands carry the material: no per-lane marks or centre crosshair.
-    fill(node.glow, shape.face, coreColor, NOTE_MATERIAL.glowOpacity * materialPulse);
+    fill(node?.detail, shape.leftCap, coreColor, NOTE_MATERIAL.capOpacity);
+    fill(node?.detail, shape.rightCap, coreColor, NOTE_MATERIAL.capOpacity);
+    fill(node?.detail, shape.backRim, coreColor, 0.65);
+    fill(node?.detail, shape.frontRim, coreColor, 1);
+    if (playtest || !node) return;
     node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
     line(node.interaction, crossSection).stroke({ color: 0xffffff, alpha: 0.001, width: 18 });
     bindNoteInteraction(node, note, note.type.toUpperCase());
@@ -225,6 +266,7 @@ export function renderPerspectiveObjects(
   };
 
   const renderFlick = (note: Extract<NoteV1, { type: "flick" }>) => {
+    if (playtest?.hiddenHeads?.has(note.id)) return;
     const depth = depthFor(note.timeUs);
     if (!inView(depth)) return;
     visibleNoteHeads += 1;
@@ -279,6 +321,7 @@ export function renderPerspectiveObjects(
     line(node.detail, [shape.tail, shape.terminalCenter])
       .stroke({ color: 0xffffef, alpha: 0.85, width: 1.15 * scale });
     node.glow.poly(flatten(shape.terminal)).fill({ color, alpha: NOTE_MATERIAL.glowOpacity * materialPulse });
+    if (playtest) return;
     node.interaction.poly(flatten(shape.base)).fill({ color: 0xffffff, alpha: 0.001 });
     node.interaction.poly(flatten(shape.terminal)).fill({ color: 0xffffff, alpha: 0.001 });
     line(node.interaction, [shape.tail, shape.terminalCenter])
@@ -295,9 +338,10 @@ export function renderPerspectiveObjects(
     graphic: Graphics,
     left: PerspectivePoint,
     right: PerspectivePoint,
+    color = THEME.skyAreaEdge,
   ) => {
     line(graphic, [left, right])
-      .stroke({ color: THEME.skyAreaEdge, alpha: 0.7, width: 1.5 });
+      .stroke({ color, alpha: 0.7, width: 1.5 });
   };
 
   const drawSkyAreaJoin = (
@@ -305,6 +349,7 @@ export function renderPerspectiveObjects(
     previous: SkyAreaSegment,
     next: SkyAreaSegment,
     timeUs: number,
+    color = THEME.skyAreaEdge,
   ) => {
     const depth = depthFor(timeUs);
     if (!inView(depth)) return;
@@ -314,68 +359,100 @@ export function renderPerspectiveObjects(
       const left = Math.max(0, Math.min(1, span.left));
       const right = Math.max(0, Math.min(1, span.right));
       if (right - left <= 1e-6) continue;
-      drawSkyAreaEndpoint(graphic, skyPoint(layout, left, depth), skyPoint(layout, right, depth));
+      drawSkyAreaEndpoint(graphic, skyPoint(layout, left, depth), skyPoint(layout, right, depth), color);
     }
   };
 
   for (const note of chart.notes) {
     if (note.type === "hold") {
-      const bodyStartUs = Math.max(currentTimeUs, note.timeUs);
+      const bodyStartUs = Math.max(clipStart, note.timeUs);
       const bodyEndUs = Math.min(visibleEndUs, note.timeUs + note.durationUs);
       if (bodyEndUs > bodyStartUs) {
         const startDepth = depthFor(bodyStartUs);
         const endDepth = depthFor(bodyEndUs);
         const polygon = groundRibbon(layout, note.laneStart, note.laneSpan, startDepth, endDepth);
         registerSelectionShape(note.id, polygon);
-        const node = acquire(`${note.id}:body`, note.id, "hold-body", layers.bodies, "HOLD");
+        const batch = playtest?.batch?.bodies;
+        const node = batch ? undefined : acquire(`${note.id}:body`, note.id, "hold-body", layers.bodies, "HOLD");
+        const strength = playtest?.holds.get(note.id) === false ? 0.54 : 1;
         const p = GROUND_NOTE_PROFILE;
         const band = (start: number, width: number) =>
           groundMaterialBand(layout, start, width, startDepth, endDepth);
         const paint = (points: PerspectivePoint[], color: number, alpha: number) => {
-          if (points.length >= 3) node.body.poly(flatten(points)).fill({ color, alpha });
+          if (batch) batch.append(points, color, alpha * strength);
+          else if (node && points.length >= 3) node.body.poly(flatten(points)).fill({ color, alpha: alpha * strength });
         };
-        paint(polygon, NOTE_MATERIAL.shell, 0.66);
-        paint(band(note.laneStart + p.lip, note.laneSpan - p.lip * 2), THEME.hold, NOTE_MATERIAL.bodyOpacity);
-        paint(band(note.laneStart + p.cap, note.laneSpan - p.cap * 2), NOTE_MATERIAL.inset, 0.55);
-        // Longitudinal rails have material width, not fixed-pixel outlines.
-        paint(band(note.laneStart + p.lip, 0.025), THEME.holdCore, NOTE_MATERIAL.edgeOpacity);
-        paint(band(note.laneStart + note.laneSpan - p.lip - 0.025, 0.025), THEME.holdCore, NOTE_MATERIAL.edgeOpacity);
         const centerCoordinate = note.laneStart + note.laneSpan / 2;
-        paint(band(centerCoordinate - 0.035, 0.07), THEME.holdCore, 0.27);
-        paint(band(centerCoordinate - 0.012, 0.024), THEME.holdCore, 0.94);
-        const centerLine = [
-          groundLaneCoordinatePoint(layout, centerCoordinate, startDepth),
-          groundLaneCoordinatePoint(layout, centerCoordinate, endDepth),
-        ];
-        const spanAtStart = groundSpanPoints(layout, note.laneStart, note.laneSpan, startDepth);
-        const bodyWidth = Math.abs(spanAtStart.at(-1)!.x - spanAtStart[0].x);
-        if (bodyWidth >= NOTE_MATERIAL.textureMinWidth) {
-          const origin = depthFor(note.timeUs);
-          const spacing = NOTE_MATERIAL.holdRibSpacing;
-          const first = Math.max(1, Math.ceil((startDepth - origin) / spacing));
-          // Phase follows the original note head, so seeking/clipping never
-          // redistributes the pattern across the remaining visible duration.
-          for (let index = first; index < first + NOTE_MATERIAL.holdRibLimit; index++) {
-            const rib = origin + index * spacing;
-            if (rib >= endDepth) break;
-            paint(groundMaterialBand(
-              layout, note.laneStart + p.cap, note.laneSpan - p.cap * 2,
-              rib, Math.min(endDepth, rib + NOTE_MATERIAL.holdRibDepth),
-            ), THEME.holdCore, NOTE_MATERIAL.textureOpacity);
+        if (playtest) {
+          const side = note.laneStart === 0 || note.laneStart === 5;
+          const body = side ? note.laneStart === 0 ? 0x9555e9 : 0xf8518f : 0x217ab0;
+          paint(polygon, 0xd5fcff, .99);
+          paint(band(note.laneStart + .013, note.laneSpan - .026), body, .98);
+          for (const w of [.44, .37, .28]) {
+            const half = w * note.laneSpan;
+            const strip = band(centerCoordinate - half, 2 * half);
+            const strengthAtLine = side ? .09 : .21;
+            if (batch) batch.append(strip, 0x97faff, strengthAtLine * strength, strengthAtLine * strength * .44);
+            else paint(strip, 0x97faff, strengthAtLine);
+          }
+          paint(band(centerCoordinate - .064, .128), 0x0e434f, .21);
+          paint(band(centerCoordinate - .024, .048), 0x09203d, .55);
+        } else {
+          paint(polygon, NOTE_MATERIAL.shell, 0.66);
+          paint(band(note.laneStart + p.lip, note.laneSpan - p.lip * 2), THEME.hold, NOTE_MATERIAL.bodyOpacity);
+          paint(band(note.laneStart + p.cap, note.laneSpan - p.cap * 2), NOTE_MATERIAL.inset, 0.55);
+          // Longitudinal rails have material width, not fixed-pixel outlines.
+          paint(band(note.laneStart + p.lip, 0.025), THEME.holdCore, NOTE_MATERIAL.edgeOpacity);
+          paint(band(note.laneStart + note.laneSpan - p.lip - 0.025, 0.025), THEME.holdCore, NOTE_MATERIAL.edgeOpacity);
+          paint(band(centerCoordinate - 0.035, 0.07), THEME.holdCore, 0.27);
+          paint(band(centerCoordinate - 0.012, 0.024), THEME.holdCore, 0.94);
+          const spanAtStart = groundSpanPoints(layout, note.laneStart, note.laneSpan, startDepth);
+          const bodyWidth = Math.abs(spanAtStart.at(-1)!.x - spanAtStart[0].x);
+          if (bodyWidth >= NOTE_MATERIAL.textureMinWidth) {
+            const origin = depthFor(note.timeUs);
+            const spacing = NOTE_MATERIAL.holdRibSpacing;
+            const first = Math.max(1, Math.ceil((startDepth - origin) / spacing));
+            // Phase follows the original note head, so seeking/clipping never
+            // redistributes the pattern across the remaining visible duration.
+            for (let index = first; index < first + NOTE_MATERIAL.holdRibLimit; index++) {
+              const rib = origin + index * spacing;
+              if (rib >= endDepth) break;
+              paint(groundMaterialBand(
+                layout, note.laneStart + p.cap, note.laneSpan - p.cap * 2,
+                rib, Math.min(endDepth, rib + NOTE_MATERIAL.holdRibDepth),
+              ), THEME.holdCore, NOTE_MATERIAL.textureOpacity);
+            }
           }
         }
         // Only the real tail receives a cap. Clipping must not create a new head.
         const actualTailDepth = depthFor(note.timeUs + note.durationUs);
-        if (inView(actualTailDepth)) {
+        if (inView(actualTailDepth) && (!playtest || note.timeUs + note.durationUs <= visibleEndUs)) {
           paint(groundMaterialBand(
             layout, note.laneStart + p.lip, note.laneSpan - p.lip * 2,
             actualTailDepth - 0.0015, actualTailDepth,
           ), THEME.holdCore, 0.7);
         }
-        node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
-        line(node.interaction, centerLine).stroke({ color: 0xffffff, alpha: 0.001, width: 20 });
-        bindNoteInteraction(node, note, "HOLD");
-        decorateSelection(node, polygon);
+        if (playtest?.holds.has(note.id)) {
+          if (playtest.holds.get(note.id)) {
+            if (batch) batch.append(groundMaterialBand(layout, note.laneStart + .02, note.laneSpan - .04,
+              startDepth, Math.min(endDepth, startDepth + .095)), 0x9dfff9, .5, 0);
+            paint(band(note.laneStart + p.cap, note.laneSpan - p.cap * 2), 0x7bf9e7, 0.19 * materialPulse);
+            paint(band(centerCoordinate - .045, .09), 0x97ffff, .46);
+            paint(band(centerCoordinate - .008, .016), 0xfffcef, .86);
+          } else {
+            paint(band(centerCoordinate - 0.025, 0.05), 0xff8e92, 0.94);
+          }
+        }
+        if (!playtest && node) {
+          node.interaction.poly(flatten(polygon)).fill({ color: 0xffffff, alpha: 0.001 });
+          const centerLine = [
+            groundLaneCoordinatePoint(layout, centerCoordinate, startDepth),
+            groundLaneCoordinatePoint(layout, centerCoordinate, endDepth),
+          ];
+          line(node.interaction, centerLine).stroke({ color: 0xffffff, alpha: 0.001, width: 20 });
+          bindNoteInteraction(node, note, "HOLD");
+          decorateSelection(node, polygon);
+        }
       }
       if (selected.size === 1 && selected.has(note.id)) renderDurationHandle(note);
       renderGroundHead(note);
@@ -385,10 +462,11 @@ export function renderPerspectiveObjects(
       renderFlick(note);
     } else {
       for (const [segmentIndex, segment] of note.segments.entries()) {
-        const previous = note.segments[segmentIndex - 1];
-        const next = note.segments[segmentIndex + 1];
-        const visualEndUs = skyAreaRenderEndUs(segment.endUs, next?.startUs, timing);
-        const startUs = Math.max(currentTimeUs, segment.startUs);
+        const previous = playtest ? playtest.previous.get(segment) : note.segments[segmentIndex - 1];
+        const next = playtest ? playtest.next.get(segment) : note.segments[segmentIndex + 1];
+        const visualEndUs = playtest ? Math.max(segment.endUs, next?.startUs ?? segment.endUs)
+          : skyAreaRenderEndUs(segment.endUs, next?.startUs, timing);
+        const startUs = Math.max(clipStart, segment.startUs);
         const endUs = Math.min(visibleEndUs, visualEndUs);
         if (endUs <= startUs) continue;
         const leftPoints: PerspectivePoint[] = [];
@@ -414,6 +492,19 @@ export function renderPerspectiveObjects(
           layers.skyArea,
           "SKYAREA",
         );
+        const clippedStart = startUs > segment.startUs;
+        const clippedEnd = endUs < visualEndUs;
+        const connectedToPrevious = previous !== undefined
+          && (!!playtest || skyAreaTimesConnected(previous.endUs, segment.startUs, timing));
+        const connectedToNext = next !== undefined
+          && (!!playtest || skyAreaTimesConnected(segment.endUs, next.startUs, timing));
+        if (playtest) {
+          const edge = playAreaMaterial(node, leftPoints, rightPoints, centerPoints, playtest.areas.get(segment),
+            layout.gameplayScale, materialPulse, !connectedToPrevious && !clippedStart, !connectedToNext && !clippedEnd,
+            startUs, endUs);
+          if (!clippedStart && connectedToPrevious) drawSkyAreaJoin(node.detail, previous, segment, segment.startUs, edge);
+          continue;
+        }
         node.glow.poly(flatten(polygon)).fill({ color: THEME.skyAreaGlow, alpha: 0.07 * materialPulse });
         line(node.glow, leftPoints)
           .stroke({ color: THEME.skyAreaGlow, alpha: 0.3 * materialPulse, width: 13 });
@@ -431,12 +522,6 @@ export function renderPerspectiveObjects(
           line(node.detail, [leftPoints[sampleIndex], rightPoints[sampleIndex]])
             .stroke({ color: THEME.skyAreaEdge, alpha: 0.18, width: 1 });
         }
-        const clippedStart = startUs > segment.startUs;
-        const clippedEnd = endUs < visualEndUs;
-        const connectedToPrevious = previous !== undefined
-          && skyAreaTimesConnected(previous.endUs, segment.startUs, timing);
-        const connectedToNext = next !== undefined
-          && skyAreaTimesConnected(segment.endUs, next.startUs, timing);
         if (clippedStart || !connectedToPrevious) {
           drawSkyAreaEndpoint(node.detail, leftPoints[0], rightPoints[0]);
         } else if (previous) {
@@ -479,7 +564,7 @@ export function renderPerspectiveObjects(
     if ((note.type === "hold" || isSkyAreaNote(note))
       && (hoveredId === note.id || selected.has(note.id))) {
       const node = acquire(`${note.id}:handles`, note.id, "handles", layers.edit, note.type.toUpperCase());
-      for (const sample of noteSamples(note, chart)) {
+      for (const sample of noteSamples(note, chart, timing)) {
         const depth = depthFor(sample.timeUs);
         if (!inView(depth)) continue;
         let point: PerspectivePoint;

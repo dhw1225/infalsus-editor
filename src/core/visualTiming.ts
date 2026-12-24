@@ -53,13 +53,19 @@ export class VisualTimingMap {
     this.points = speedPoints(chart);
   }
 
-  multiplierAt(timeUs: number): number {
-    let multiplier = 1;
-    for (const point of this.points) {
-      if (point.timeUs > timeUs) break;
-      multiplier = point.multiplier;
+  private after(timeUs: number): number {
+    let low = 0;
+    let high = this.points.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (this.points[mid].timeUs <= timeUs) low = mid + 1;
+      else high = mid;
     }
-    return multiplier;
+    return low;
+  }
+
+  multiplierAt(timeUs: number): number {
+    return this.points[this.after(timeUs) - 1]?.multiplier ?? 1;
   }
 
   visualDeltaUs(fromUs: number, toUs: number): number {
@@ -67,10 +73,11 @@ export class VisualTimingMap {
     if (toUs < fromUs) return -this.visualDeltaUs(toUs, fromUs);
 
     let cursor = fromUs;
-    let multiplier = this.multiplierAt(fromUs);
+    const first = this.after(fromUs);
+    let multiplier = this.points[first - 1]?.multiplier ?? 1;
     let distance = 0;
-    for (const point of this.points) {
-      if (point.timeUs <= fromUs) continue;
+    for (let i = first; i < this.points.length; i++) {
+      const point = this.points[i];
       if (point.timeUs >= toUs) break;
       distance += (point.timeUs - cursor) * multiplier;
       cursor = point.timeUs;
@@ -90,6 +97,7 @@ export class VisualTimingMap {
   timeAtDepth(originUs: number, depth: number, trackSpeed: number): number {
     if (!Number.isFinite(depth) || depth === 0) return Math.round(originUs);
     const target = depth * TRACK_VISUAL_LENGTH_US / normalizeTrackSpeed(trackSpeed);
+    if (!this.points.length) return Math.round(originUs + target);
     let low = originUs;
     let high = originUs;
     let step = 1_000_000;
