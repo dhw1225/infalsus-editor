@@ -1833,6 +1833,11 @@ test("shows safe multi-selection Inspector fields with explicit Apply", async ({
   const offset = page.locator(".multi-selection-inspector .batch-field").filter({ hasText: "时间偏移 (ms)" });
   const offsetInput = offset.locator("input");
   await offsetInput.fill("100");
+  const snapshot = page.waitForEvent("download");
+  await offsetInput.press("Control+s");
+  await snapshot;
+  await expect(offsetInput).toHaveValue("100");
+  await expect(offset.getByRole("button", { name: "应用" })).toBeEnabled();
   await page.getByText("整体变换", { exact: true }).click();
   await expect(offsetInput).toHaveValue("100");
   await offset.getByRole("button", { name: "应用" }).click();

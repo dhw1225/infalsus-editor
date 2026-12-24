@@ -25,6 +25,7 @@ test("keeps desktop project commands and device preferences separate through sav
   const manifestPath = `${projectDir}\\project.ifproj.json`;
   const dialogs: string[] = [];
   let project: ProjectPayload | undefined;
+  let saveCount = 0;
   let opened: string | undefined;
   let settings = JSON.stringify({
     schemaVersion: 1, hitSoundVolume: 0.37, metronomeVolume: 0.56,
@@ -51,6 +52,7 @@ test("keeps desktop project commands and device preferences separate through sav
         project = args.payload;
         return { projectDir };
       case "save_project":
+        saveCount += 1;
         project = args.payload;
         return {};
       case "load_project": {
@@ -118,15 +120,28 @@ test("keeps desktop project commands and device preferences separate through sav
   await page.getByLabel("曲名", { exact: true }).fill("Reopened session");
   await page.keyboard.press("Enter");
   await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+  const baseBpm = page.getByLabel("基础 BPM", { exact: true });
+  await baseBpm.fill("0");
+  await baseBpm.press("Control+s");
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await button(page, "知道了").click();
+  await expect(baseBpm).toHaveValue("150");
+  expect(saveCount).toBe(0);
+  const artist = page.getByLabel("艺术家", { exact: true });
+  await artist.fill("Studio Artist");
   await page.keyboard.press("Control+s");
   await expect(page.getByText("已保存", { exact: true })).toBeVisible();
+  await expect(artist).toBeFocused();
+  expect(saveCount).toBe(1);
   expect(project?.projectDir).toBe(projectDir);
   expect(project?.manifestJson).not.toContain("layout");
+  expect(project?.manifestJson).toContain("Studio Artist");
   expect(project?.charts[0].text).toContain("tap(1200,1,2)");
 
   await button(page, "工程菜单").click();
   await button(page, "打开工程 JSON").click();
   await expect(page.locator(".project-title")).toHaveText("Reopened session");
+  await expect(artist).toHaveValue("Studio Artist");
   await expect(button(page, "重新选择音频：Lead.wav")).toBeVisible();
   await expect(button(page, "重新选择曲绘：Cover.jpg")).toBeVisible();
   expect(opened).toBe(manifestPath);

@@ -20,6 +20,13 @@ export function useEditorShortcuts(onSave: () => void, togglePlayback: () => voi
         if (!event.repeat) toggleMode();
       } else if (event.ctrlKey && key === "s") {
         event.preventDefault();
+        // Match clicking Save. Single fields submit on blur, while batch
+        // fields still require their own explicit Apply action.
+        if (target instanceof HTMLInputElement && (target.type === "text" || target.type === "number")) {
+          target.blur();
+          if (useEditorStore.getState().alert) return;
+          target.focus({ preventScroll: true });
+        }
         void onSave();
       } else if (editingText) {
         return;
