@@ -1,8 +1,17 @@
 import { z } from "zod";
 import { MODES } from "../core/playtest/rules";
 
+// The browser storage slot and application schema stay stable. The nested
+// playtest record carries its own version on both browser and desktop.
 export const PLAYTEST_STORAGE_KEY = "infalsus-editor.playtest.v1";
 export const MAX_OFFSET_US = 300_000;
+export const MAX_AUDIO_OFFSET_US = 1_000_000;
+export const HIT_SOUND_MUTE_US = 100_000;
+
+/** The release settings page specifies an inclusive ±100 ms boundary. */
+export function hitSoundsMuted(audioOffsetUs: number): boolean {
+  return Math.abs(audioOffsetUs) >= HIT_SOUND_MUTE_US;
+}
 
 const offset = z.number().int().min(-MAX_OFFSET_US).max(MAX_OFFSET_US);
 const volume = z.number().min(0).max(1);
@@ -21,14 +30,14 @@ export function keyName(code: string): string {
   return names[code] ?? code.replace(/^(Key|Digit)/, "").replace("Numpad", "Num ");
 }
 
-export const playtestPreferencesSchema = z.object({
-  version: z.literal(1),
+const preferencesV2 = z.object({
+  version: z.literal(2),
   bindings: z.array(z.array(z.string().refine(bindable)).min(1).max(2)).length(6)
     .refine((lanes) => new Set(lanes.flat()).size === lanes.flat().length, "同一物理键只能分配一次"),
   mode: z.enum(MODES),
   pointerMode: z.enum(["relative", "absolute"]),
-  sensitivity: z.number().min(0.05).max(5),
-  audioOffsetUs: offset,
+  sensitivity: z.number().min(0.01).max(5),
+  audioOffsetUs: z.number().int().min(-MAX_AUDIO_OFFSET_US).max(MAX_AUDIO_OFFSET_US).multipleOf(1000),
   inputOffsetUs: offset,
   visualOffsetUs: offset,
   prerollUs: z.number().int().min(0).max(10_000_000),
@@ -40,10 +49,49 @@ export const playtestPreferencesSchema = z.object({
   metronome: z.boolean(),
 }).strict();
 
-export type PlaytestPreferences = z.infer<typeof playtestPreferencesSchema>;
+const preferencesV1 = preferencesV2.extend({
+  version: z.literal(1),
+  sensitivity: z.number().min(0.05).max(5),
+  audioOffsetUs: offset,
+});
+
+const preferencesV3 = preferencesV2.extend({
+  version: z.literal(3),
+  masterVolume: volume,
+  tapVolume: volume,
+  holdVolume: volume,
+  flickVolume: volume,
+  skyVolume: volume,
+  keyHints: z.enum(["always", "start", "off"]),
+  earlyLatePosition: z.enum(["default", "high", "center"]),
+  exactEarlyLate: z.boolean(),
+  mirror: z.boolean(),
+});
+
+export type PlaytestPreferences = z.infer<typeof preferencesV3>;
+
+const newDefaults = {
+  masterVolume: 1, tapVolume: 1, holdVolume: 1, flickVolume: 1, skyVolume: 1,
+  keyHints: "start", earlyLatePosition: "default", exactEarlyLate: true, mirror: false,
+} as const;
+
+export const playtestPreferencesSchema = z.discriminatedUnion("version", [
+  preferencesV3, preferencesV2, preferencesV1,
+]).transform((prefs): PlaytestPreferences => {
+  if (prefs.version === 3) return prefs;
+  // Only the first implementation stored music delay. Preserve v2's sign,
+  // both versions' existing gain levels and their always-visible key hints.
+  let { audioOffsetUs } = prefs;
+  if (prefs.version === 1) {
+    const ms = Math.round(Math.abs(audioOffsetUs) / 1000);
+    audioOffsetUs = -Math.sign(audioOffsetUs) * ms * 1000 || 0;
+  }
+  return { ...prefs, ...newDefaults, version: 3, audioOffsetUs, keyHints: "always" };
+});
 
 export const DEFAULT_PLAYTEST: PlaytestPreferences = {
-  version: 1,
+  ...newDefaults,
+  version: 3,
   bindings: [["ShiftLeft"], ["KeyA"], ["KeyS"], ["KeyD"], ["KeyF"], ["Space"]],
   mode: "manual", pointerMode: "relative", sensitivity: 1,
   audioOffsetUs: 0, inputOffsetUs: 0, visualOffsetUs: 0, prerollUs: 2_000_000,

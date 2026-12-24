@@ -26,18 +26,23 @@ export class OutputClock {
 
   constructor(readonly context: AudioTimeSource) {}
 
+  reset() {
+    this.intercept = undefined;
+    this.lastRead = -Infinity;
+  }
+
   sync(nowMs = performance.now()): number {
     const ctx = this.context;
     const current = ctx.currentTime;
-    const lag = latency(ctx.baseLatency) + latency(ctx.outputLatency);
-    let output = current - lag;
-    let source: OutputClock["source"] = lag ? "latency" : "context";
+    let output = current;
+    let source: OutputClock["source"] = "context";
     try {
       const timestamp = ctx.getOutputTimestamp?.();
       if (timestamp && timestamp.contextTime !== undefined && timestamp.performanceTime !== undefined) {
         const age = (nowMs - timestamp.performanceTime) / 1000;
         const estimate = timestamp.contextTime + age;
-        if (timestamp.contextTime > 0 && timestamp.performanceTime > 0 && age >= -0.01 && age <= 0.25 &&
+        if (timestamp.contextTime > 0 && timestamp.contextTime <= current && timestamp.performanceTime > 0 &&
+          age >= -0.01 && age <= 0.25 &&
           estimate <= current + 0.005 && estimate >= current - 1) {
           source = "output";
           output = Math.min(current, estimate);
@@ -46,9 +51,20 @@ export class OutputClock {
     } catch {
       // Some embedded browsers expose the method before an output stream exists.
     }
+    // getOutputTimestamp already describes the sample at the output device.
+    // Only approximate the two consecutive latency stages when the pair fails.
+    if (source !== "output") {
+      let lag = latency(ctx.baseLatency);
+      try { lag += latency(ctx.outputLatency); } catch { /* Optional device estimate. */ }
+      if (lag) {
+        output -= lag;
+        source = "latency";
+      }
+    }
     const measured = output - nowMs / 1000;
     // Suppress render-quantum jitter without averaging over device or seek changes.
-    if (this.intercept === undefined || Math.abs(measured - this.intercept) > 0.03 || nowMs - this.lastRead > 500) {
+    if (this.intercept === undefined || this.source !== source ||
+      Math.abs(measured - this.intercept) > 0.03 || nowMs - this.lastRead > 500) {
       this.intercept = measured;
     } else {
       const smoothing = Math.min(1, (nowMs - this.lastRead) / 100);
@@ -61,7 +77,7 @@ export class OutputClock {
 
   eventTime(stamp: number, nowMs = performance.now(), origin = performance.timeOrigin): number {
     if (this.intercept === undefined || nowMs - this.lastRead > 100) this.sync(nowMs);
-    return eventPerformanceMs(stamp, nowMs, origin) / 1000 + this.intercept!;
+    return Math.min(this.context.currentTime, eventPerformanceMs(stamp, nowMs, origin) / 1000 + this.intercept!);
   }
 }
 
@@ -82,19 +98,22 @@ export class ChartClock {
   }
 
   judgeAt(seconds: number): number {
-    return this.chartAt(seconds - this.settings.inputOffsetUs / 1_000_000);
+    // Round the device offset once, in the same units as the compiled
+    // assisted events. Preserve exact ties even at fractional rates.
+    return this.chartAt(seconds) - Math.round(this.settings.inputOffsetUs * this.settings.rate);
   }
 
   displayAt(seconds: number): number {
-    return this.chartAt(seconds + this.settings.visualOffsetUs / 1_000_000);
+    return this.chartAt(seconds) + Math.round(this.settings.visualOffsetUs * this.settings.rate);
   }
 
-  /** Positive delay makes a given music sample audible later, including after a seek. */
-  music(durationSeconds: number, untilUs: number) {
-    const zero = this.contextAt(0) + this.settings.audioOffsetUs / 1_000_000;
+  /** Demo convention: chart time = audible transport time minus audio offset.
+   * Keep the judgement/visual clock anchored and schedule the music relative to it. */
+  music(durationSeconds: number, untilUs: number, whole = false) {
+    const zero = this.contextAt(0) - this.settings.audioOffsetUs / 1_000_000;
     const when = Math.max(this.anchorContext, zero);
     const offset = (when - zero) * this.settings.rate;
-    const stop = Math.min(this.contextAt(untilUs), zero + durationSeconds / this.settings.rate);
+    const stop = Math.min(whole ? Infinity : this.contextAt(untilUs), zero + durationSeconds / this.settings.rate);
     if (stop <= when || offset >= durationSeconds) return undefined;
     return { when, offset, stop };
   }

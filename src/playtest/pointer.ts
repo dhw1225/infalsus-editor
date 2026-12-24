@@ -14,7 +14,12 @@ export interface MouseSample {
 }
 
 export function coalesced(event: PointerEvent): MouseSample[] {
-  const samples = event.getCoalescedEvents?.();
+  let samples: PointerEvent[] | undefined;
+  try {
+    samples = event.getCoalescedEvents?.();
+  } catch {
+    // A WebView can expose the API but disallow it for this input source.
+  }
   if (!samples?.length) return [event];
   // The outer pointermove is the aggregate of the delivered samples.
   for (let i = 1; i < samples.length; i++) {
@@ -33,6 +38,7 @@ export class PointerSampler {
   constructor(readonly sensitivity: number) {}
 
   get x() { return this.last; }
+  get rawX() { return Math.round(this.raw); }
   reset(x = SKY_SCALE / 2): void {
     this.raw = this.last = x;
   }
@@ -45,11 +51,15 @@ export class PointerSampler {
     const next = relative
       ? old + event.movementX * this.sensitivity * bounds.fitScale * SKY_SCALE / 2_000
       : (event.clientX - bounds.left) * SKY_SCALE / (bounds.right - bounds.left);
-    if (!Number.isFinite(next)) return undefined;
-    const x = Math.max(0, Math.min(SKY_SCALE, Math.round(next)));
-    const dx = relative ? Math.round(next) - Math.round(old) : x - this.last;
+    const rawX = Math.round(next);
+    if (!Number.isSafeInteger(rawX)) return undefined;
+    const x = Math.max(0, Math.min(SKY_SCALE, rawX));
+    const dx = relative ? rawX - Math.round(old) : x - this.last;
+    if (!Number.isSafeInteger(dx)) return undefined;
     this.raw = relative ? next : x;
     this.last = x;
-    return { kind: "move", timeUs, deviceUs, x, dx };
+    const motion: Motion = { kind: "move", timeUs, deviceUs, x, dx };
+    if (relative && rawX !== x) motion.rawX = rawX;
+    return motion;
   }
 }

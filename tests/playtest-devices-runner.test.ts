@@ -1,0 +1,617 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { compilePlayChart, DEMO_RULES, PLAYTEST_RULES, PlaySession, replay, type InputRecording } from "../src/core/playtest";
+import type { NoteV1 } from "../src/core/types";
+import { PlayAudio } from "../src/playtest/audio";
+import { practiceChart, type PracticePlan, type PracticeSource } from "../src/playtest/practice";
+import { DEFAULT_PLAYTEST, type PlaytestPreferences } from "../src/playtest/preferences";
+import { PlayRunner } from "../src/playtest/runner";
+import { chart, flick, hold, segment, sky, T, tap } from "./helpers/playtest";
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  while (cleanup.length) cleanup.pop()!();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+// The synthetic output clock is independent of the animation queue. A draw
+// may occur zero, one or many times after a given DOM timestamp.
+function device(
+  notes: NoteV1[], preferences: Partial<PlaytestPreferences> = {},
+  options: Partial<PracticePlan> = {}, recording?: InputRecording,
+) {
+  let now = 5_000;
+  let serial = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.set(++serial, cb);
+    return serial;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  const context = Object.assign(new EventTarget(), {
+    currentTime: 5, state: "running", baseLatency: 0.01, outputLatency: 0.02,
+    getOutputTimestamp: () => ({ contextTime: context.currentTime, performanceTime: now }),
+    resume: vi.fn(() => Promise.resolve()),
+    createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
+    createWaveShaper: () => ({ connect() {}, disconnect() {} }),
+    createBufferSource: vi.fn(() => ({
+      buffer: undefined as { kind?: string } | undefined, playbackRate: { value: 1 }, loop: false,
+      start: vi.fn(), stop: vi.fn(), disconnect: vi.fn(), connect: vi.fn(), onended: null,
+    })),
+  });
+  const audio = new PlayAudio({ context: context as unknown as AudioContext, music: { duration: 2 } as AudioBuffer },
+    async (_, kind) => ({ kind } as unknown as AudioBuffer));
+  const host = document.createElement("div");
+  host.tabIndex = -1;
+  document.body.appendChild(host);
+  const source: PracticeSource = {
+    chart: practiceChart({ ...chart(...notes), chartId: "devices" }, preferences.mirror ?? false),
+    title: "", rate: 1, chartSpeed: 5, missingAudio: false, positionUs: 0, durationUs: 2 * T,
+  };
+  const plan: PracticePlan = {
+    label: "", whole: true, repeat: false, range: { startUs: 0, endUs: 2 * T + 1 },
+    chartSpeed: 5, rate: 1,
+    prefs: { ...DEFAULT_PLAYTEST, prerollUs: 0, pointerMode: "absolute", ...preferences }, ...options,
+  };
+  const view = {
+    paint: vi.fn(), notify: vi.fn(), error: vi.fn(),
+    bounds: vi.fn(() => ({ left: 0, right: 1000, fitScale: 1 })),
+  };
+  const run = new PlayRunner(source, plan, audio, host, view, recording);
+  cleanup.push(() => { run.dispose(); host.remove(); });
+  function at(ms: number) {
+    now = ms;
+    context.currentTime = ms / 1000;
+  }
+  function frame(ms: number) {
+    at(ms);
+    const callbacks = Array.from(frames.values());
+    frames.clear();
+    for (const cb of callbacks) cb(now);
+  }
+  function key(code: string, down = true, timeStamp = now, options: KeyboardEventInit = {}) {
+    const e = new KeyboardEvent(down ? "keydown" : "keyup", { code, cancelable: true, ...options });
+    Object.defineProperty(e, "timeStamp", { value: timeStamp });
+    window.dispatchEvent(e);
+    return e;
+  }
+  function pointer(type: string, sample: Record<string, unknown> = {}) {
+    const e = new MouseEvent(type);
+    for (const [key, value] of Object.entries({ pointerType: "mouse", timeStamp: now, ...sample })) {
+      Object.defineProperty(e, key, { value });
+    }
+    window.dispatchEvent(e);
+  }
+  const voices = () => context.createBufferSource.mock.results.map((r) => r.value);
+  return { run, view, audio, context, host, at, frame, frames, key, pointer, voices };
+}
+
+function lockAPI() {
+  let locked: HTMLElement | null = null;
+  const exit = vi.fn(() => set(null));
+  function set(element: HTMLElement | null) {
+    locked = element;
+    document.dispatchEvent(new Event("pointerlockchange"));
+  }
+  Object.defineProperties(document, {
+    pointerLockElement: { configurable: true, get: () => locked },
+    exitPointerLock: { configurable: true, value: exit },
+  });
+  cleanup.push(() => {
+    Reflect.deleteProperty(document, "pointerLockElement");
+    Reflect.deleteProperty(document, "exitPointerLock");
+  });
+  return { set, exit };
+}
+
+const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe("DOM input to the audio-clock playtest", () => {
+  it("uses all six physical lanes and permits an alternate key while rejecting shortcuts, IME and repeats", async () => {
+    const bindings = DEFAULT_PLAYTEST.bindings.map((codes) => codes.slice());
+    bindings[2].push("KeyK");
+    const { run, key, at, voices, audio, frames } = device(bindings.map((_, i) => tap(String(i), i)), { bindings });
+    await run.start();
+    at(6025);
+    expect(key("KeyS", true, 6025, { ctrlKey: true }).defaultPrevented).toBe(true);
+    key("KeyA", true, 6025, { isComposing: true });
+    key("KeyS", true, 6025, { altKey: true });
+    key("KeyF", true, 6025, { metaKey: true });
+    key("KeyD", true, 6025, { repeat: true });
+    expect(run.session.inputs).toHaveLength(0);
+    for (const [code] of bindings) key(code, true, 6025, { shiftKey: true });
+    key("KeyD");
+    key("KeyK");
+    expect(run.session.state.events.map((e) => e.lane)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(run.session.state.score.counts.exactPlus).toBe(6);
+    expect(run.session.inputs).toHaveLength(7);
+    expect(run.controls.heldMask).toBe(63);
+    expect(run.session.state.ground.held[2]).toBe(2);
+    key("KeyS", false, 6025, { ctrlKey: true });
+    expect(run.session.state.ground.held[2]).toBe(1);
+    key("KeyK", false);
+    expect(run.controls.heldMask).toBe(59);
+    expect(voices().map((v) => v.buffer?.kind)).toEqual([undefined, "side", "floor"]);
+    run.dispose();
+    expect(audio.voiceCount).toBe(0);
+    expect(frames.size).toBe(0);
+    expect(key("Space").defaultPrevented).toBe(false);
+  });
+
+  it("revises a past miss from a delayed epoch timestamp at half speed without replaying stale audio", async () => {
+    const { run, key, frame, voices } = device([tap()], {
+      audioOffsetUs: 100_000, inputOffsetUs: 35_000, visualOffsetUs: -20_000,
+    }, { whole: false, rate: 0.5, chartSpeed: 12 });
+    await run.start();
+    frame(7310);
+    expect(run.session.state.events[0].grade).toBe("break");
+    expect(run.displayUs).toBe(1_132_500);
+    key("KeyA", true, performance.timeOrigin + 7060);
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", errorUs: 0, decidedUs: T });
+    expect(run.session.revisions).toBe(1);
+    expect(voices()).toHaveLength(1);
+    expect(voices()[0].playbackRate.value).toBe(0.5);
+    expect(voices()[0].start.mock.calls[0][1]).toBeCloseTo(0.05);
+    frame(9400);
+    expect(run.phase).toBe("practice");
+    expect(run.result?.clockSource).toBe("output");
+    expect(run.result?.recording.settings).toMatchObject({ inputOffsetUs: 35_000, chartSpeed: 12, rate: 0.5 });
+  });
+
+  it("re-primes sustained input through repeated focus loss without spending fresh taps or swipes", async () => {
+    const notes = [hold(), tap("tap", 2, 1, 1_100_000), flick("f", "right", 1_100_000)];
+    const { run, audio, view, at, key, frame, pointer } = device(notes);
+    await run.start();
+    at(6025);
+    key("KeyA");
+    at(6075);
+    window.dispatchEvent(new Event("blur"));
+    expect(run.phase).toBe("paused");
+    expect(run.positionUs).toBe(1_050_000);
+    expect(audio.voiceCount).toBe(0);
+    expect(run.controls.heldMask).toBe(0);
+    run.resume();
+    await settled();
+    frame(6700);
+    key("KeyA");
+    window.dispatchEvent(new Event("blur"));
+    expect(run.phase).toBe("paused");
+    expect(run.positionUs).toBe(1_050_000);
+    run.resume();
+    await settled();
+    at(7100);
+    key("KeyA");
+    key("KeyS");
+    pointer("pointermove", { clientX: 750 });
+    view.paint.mockClear();
+    frame(7100);
+    expect(view.paint).toHaveBeenCalledOnce();
+    expect(run.phase).toBe("resuming");
+    expect(run.controls.heldMask).toBe(6);
+    expect(run.controls.x).toBe(750_000);
+    expect(run.session.inputs.map((event) => event.kind)).toEqual(["down", "reset"]);
+    frame(7735);
+    expect(run.session.inputs.at(-1)).toMatchObject({ kind: "prime", x: 750_000, timeUs: 1_050_001 });
+    expect(run.session.state.ground.held[1]).toBe(1);
+    expect(run.session.state.ground.held[2]).toBe(1);
+    expect(run.session.state.events).toHaveLength(1);
+    at(7775);
+    key("KeyS", false);
+    key("KeyS");
+    expect(run.session.state.events.find((e) => e.target.noteId === "tap")?.errorUs).toBe(0);
+    frame(9150);
+    expect(run.phase).toBe("results");
+    expect(run.session.state.events.filter((e) => e.target.family === "hold").every((e) => e.grade === "exactPlus")).toBe(true);
+    expect(run.session.state.events.find((e) => e.target.family === "flick")?.reason).toBe("no-motion");
+    const playback = device(notes, {}, {}, run.result!.recording);
+    await playback.run.start();
+    playback.frame(6025);
+    playback.key("KeyS");
+    playback.pointer("pointermove", { clientX: 0 });
+    playback.run.pause();
+    playback.run.resume();
+    await settled();
+    playback.frame(8400);
+    expect(playback.run.result?.replaying).toBe(true);
+    expect(playback.run.session.inputs).toEqual(run.session.inputs);
+    expect(playback.run.session.state.events).toEqual(run.session.state.events);
+  });
+
+  it("judges the first post-resume key even if the next animation frame is late", async () => {
+    const { run, at, key } = device([tap()]);
+    await run.start();
+    at(5925);
+    run.pause();
+    run.resume();
+    await settled();
+    at(7050);
+    key("KeyA");
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", errorUs: 0 });
+  });
+
+  it("corrects a delayed pre-resume mouse batch without absorbing a later keyboard hit into the held state", async () => {
+    const { run, at, key, frame, pointer } = device([tap()]);
+    await run.start();
+    at(5925);
+    run.pause();
+    run.resume();
+    await settled();
+    at(7050);
+    key("KeyA");
+    expect(run.session.state.events[0].grade).toBe("exactPlus");
+    pointer("pointermove", { getCoalescedEvents: () => [
+      { timeStamp: 6948, clientX: 760 }, { timeStamp: 6949, clientX: 750 },
+    ] });
+    frame(7060);
+    expect(run.session.inputs.filter((input) => input.kind === "prime")).toEqual([
+      { kind: "prime", timeUs: 900_001, keys: [], x: 750_000 },
+    ]);
+    expect(run.session.state.x).toBe(750_000);
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", errorUs: 0 });
+    expect(run.session.state.ground.held[1]).toBe(1);
+  });
+
+  it("keeps a post-resume swipe distinct from a delayed key release in the count-in", async () => {
+    const { run, at, key, frame, pointer } = device([flick()]);
+    await run.start();
+    at(5925);
+    run.pause();
+    run.resume();
+    await settled();
+    at(6500);
+    key("KeyA");
+    at(7050);
+    pointer("pointermove", { clientX: 750 });
+    frame(7055);
+    key("KeyA", false, 6949);
+    frame(7060);
+    expect(run.session.inputs.filter((input) => input.kind === "prime")).toEqual([
+      { kind: "prime", timeUs: 900_001, keys: [], x: 500_000 },
+    ]);
+    expect(run.session.state.x).toBe(750_000);
+    expect(run.session.state.ground.held[1]).toBe(0);
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", errorUs: 0 });
+  });
+
+  it("keeps transient pointer batches ordered and distinct from the aggregate, even if raw delivery stops", async () => {
+    const { run, at, frame, pointer } = device([flick(), sky(segment())]);
+    await run.start();
+    at(6030);
+    pointer("pointerrawupdate", {
+      getCoalescedEvents: () => [{ clientX: 570, timeStamp: 6025 }, { clientX: 410, timeStamp: 6024 }],
+    });
+    pointer("pointermove", { clientX: 555 });
+    expect(run.session.pending).toBe(2);
+    pointer("pointermove", { clientX: 520 });
+    pointer("pointermove", { pointerType: "pen", clientX: 0 });
+    frame(6030);
+    expect(run.session.inputs.map((e) => e.timeUs)).toEqual([999_000, T, 1_005_000]);
+    expect(run.session.state.x).toBe(520_000);
+    expect(run.maxPending).toBe(3);
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", target: { family: "flick" } });
+    pointer("pointercancel");
+    expect(run.phase).toBe("paused");
+    expect(run.controls.source).toBe("pointerrawupdate + pointermove");
+  });
+});
+
+describe("playtest input ownership and round boundaries", () => {
+  it("waits for lock, preserves overshoot, and pauses when pointer lock is released", async () => {
+    const lock = lockAPI();
+    const { run, host, pointer, frame } = device([flick()], { pointerMode: "relative" });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    pointer("pointermove", { clientX: 0 });
+    expect(run.session.inputs).toHaveLength(0);
+    lock.set(host);
+    pointer("pointerrawupdate", { movementX: 0 });
+    pointer("pointermove", { movementX: 1200 });
+    pointer("pointerrawupdate", { movementX: -100 });
+    pointer("pointermove", { movementX: -100 });
+    frame(5100);
+    expect(run.session.inputs).toHaveLength(2);
+    expect(run.session.state.rawX).toBe(1_050_000);
+    expect(run.session.state.x).toBe(T);
+    lock.set(null);
+    expect(run.phase).toBe("paused");
+    expect(run.controls.locked).toBe(false);
+    expect(lock.exit).not.toHaveBeenCalled();
+  });
+
+  it("releases a delayed lock after disposal and falls back to absolute input on rejection", async () => {
+    const lock = lockAPI();
+    const abandoned = device([], { pointerMode: "relative" });
+    let release!: () => void;
+    abandoned.host.requestPointerLock = () => new Promise<void>((resolve) => { release = resolve; });
+    await abandoned.run.start();
+    abandoned.run.dispose();
+    lock.set(abandoned.host);
+    release();
+    await settled();
+    expect(lock.exit).toHaveBeenCalledOnce();
+    const { run, host, pointer, frame } = device([flick()], { pointerMode: "relative" });
+    host.requestPointerLock = () => Promise.reject(new Error("denied"));
+    await run.start();
+    expect(run.controls.absoluteFallback).toBe(true);
+    pointer("pointermove", { clientX: 250 });
+    frame(5300);
+    expect(run.session.state.x).toBe(250_000);
+    frame(7300);
+    expect(run.result?.recording.settings.pointerMode).toBe("absolute");
+  });
+
+  it("does not release a new lock when an obsolete request resolves on the same host", async () => {
+    const lock = lockAPI();
+    const { run, host, pointer, frame } = device([flick()], { pointerMode: "relative" });
+    let release!: () => void;
+    host.requestPointerLock = () => new Promise<void>((resolve) => { release = resolve; });
+    await run.start();
+    run.pause();
+    host.requestPointerLock = () => Promise.resolve();
+    run.resume();
+    await settled();
+    lock.set(host);
+    release();
+    await settled();
+    expect(lock.exit).not.toHaveBeenCalled();
+    expect(run.controls.locked).toBe(true);
+    frame(6100);
+    pointer("pointerrawupdate", { movementX: 10 });
+    frame(6110);
+    expect(run.session.state.x).toBe(505_000);
+    run.dispose();
+    run.dispose();
+    expect(lock.exit).toHaveBeenCalledOnce();
+  });
+
+  it("retains diagnostics across a change from locked raw input to unlocked fallback after a pause", async () => {
+    const lock = lockAPI();
+    const { run, host, pointer, frame } = device([flick()], { pointerMode: "relative" });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    lock.set(host);
+    frame(5300);
+    pointer("pointerrawupdate", { movementX: 10 });
+    run.pause();
+    host.requestPointerLock = () => Promise.reject(new Error("lock unavailable"));
+    run.resume();
+    await settled();
+    frame(6400);
+    pointer("pointermove", { clientX: 250 });
+    frame(8400);
+    expect(run.result?.recording.settings.pointerMode).toBe("relative + absolute");
+    expect(run.result?.pointerSource).toBe("pointerrawupdate + pointermove");
+    expect(run.result?.session.state.x).toBe(250_000);
+  });
+
+  it("drops stale asynchronous starts and leaves no voices, keys or frames on device suspension or failure", async () => {
+    const { run, context, key, audio, frames, view } = device([tap()]);
+    let reject!: (reason: Error) => void;
+    context.resume.mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
+    const stale = run.start();
+    for (let i = 0; i < 10; i++) key("F9");
+    await settled();
+    reject(new Error("stale"));
+    await stale;
+    expect(view.error).not.toHaveBeenCalled();
+    expect(audio.voiceCount).toBe(1);
+    expect(frames.size).toBe(1);
+    context.state = "suspended";
+    context.dispatchEvent(new Event("statechange"));
+    expect(run.phase).toBe("paused");
+    expect(frames.size).toBe(0);
+    expect(audio.voiceCount).toBe(0);
+    context.resume.mockRejectedValueOnce(new Error("closed"));
+    run.resume();
+    await settled();
+    expect(view.error).toHaveBeenCalledWith("closed");
+    expect(key("KeyS").defaultPrevented).toBe(false);
+    expect(frames.size).toBe(0);
+    expect(audio.voiceCount).toBe(0);
+  });
+
+  it("handles suspension during startup, then releases the graph if rendering fails", async () => {
+    const { run, context, key, audio, view, frames } = device([tap()]);
+    context.state = "suspended";
+    await run.start();
+    expect(run.phase).toBe("paused");
+    expect(audio.voiceCount).toBe(0);
+    expect(frames.size).toBe(0);
+    context.state = "running";
+    view.paint.mockImplementationOnce(() => { throw new Error("renderer unavailable"); });
+    run.resume();
+    await settled();
+    expect(view.error).toHaveBeenCalledWith("renderer unavailable");
+    expect(frames.size).toBe(0);
+    expect(audio.voiceCount).toBe(0);
+    expect(key("KeyA").defaultPrevented).toBe(false);
+  });
+
+  it("uses the retail aggregate ceiling for live and round points while keeping the legacy Demo distinction", async () => {
+    const { run, key, frame, at } = device([tap(), tap("b", 2), tap("c", 3)]);
+    await run.start();
+    at(6025);
+    key("KeyA");
+    frame(7300);
+    expect(run.result?.recording.rules).toBe(PLAYTEST_RULES);
+    expect(run.session.state.score.points).toBe(33_333_335);
+    expect(run.result?.rounds[0].points).toBe(33_333_335);
+    const demo = new PlaySession(compilePlayChart(run.chart.source, { range: run.chart.range, rules: DEMO_RULES }));
+    demo.feed(run.session.inputs);
+    demo.finish();
+    expect(demo.state.score.points).toBe(33_333_335);
+    expect(demo.state.score.resultPoints).toBe(33_333_334);
+    expect(run.result?.pointerSource).toBe("未采样");
+  });
+
+  it("keeps the physical keyboard order and swipe direction aligned to the mirrored practice copy", async () => {
+    const notes = [tap("side", 0), tap("inner", 1), flick("f", "right", T, 300_000)];
+    const original = structuredClone(notes);
+    const { run, key, frame, at, pointer } = device(notes, { mirror: true });
+    await run.start();
+    at(5975);
+    pointer("pointermove", { clientX: 850 });
+    at(6025);
+    pointer("pointermove", { clientX: 670 });
+    key("Space");
+    key("KeyF");
+    frame(7300);
+    expect(run.session.state.events.map((e) => e.target.noteId)).toEqual(["side", "inner", "f"]);
+    expect(run.session.state.score.counts.exactPlus).toBe(3);
+    expect(notes).toEqual(original);
+    const recording = run.result!.recording;
+    expect(recording.settings.mirror).toBe(true);
+    const wrong = compilePlayChart(run.chart.source, { range: run.chart.range, mirror: false });
+    expect(() => replay(wrong, recording)).toThrow(/回放/);
+    const playback = device(notes, { mirror: true }, {}, recording);
+    await playback.run.start();
+    playback.frame(7300);
+    expect(playback.run.session.state.events).toEqual(run.session.state.events);
+  });
+
+  it("resets state on a practice loop and uses F8 to stop at the end of the current pass", async () => {
+    const { run, frame, at, key, pointer, frames } = device([tap()], {}, {
+      whole: false, repeat: true, range: { startUs: T, endUs: T + 1 },
+    });
+    await run.start();
+    at(5025);
+    key("KeyA");
+    pointer("pointermove", { clientX: 0 });
+    frame(5220);
+    expect(run.rounds).toHaveLength(1);
+    expect(run.controls.heldMask).toBe(0);
+    expect(run.controls.x).toBe(500_000);
+    expect(run.session.inputs).toHaveLength(0);
+    key("KeyA", true, 5025);
+    key("KeyA", true, 5220, { repeat: true });
+    key("F8", true, 5025);
+    key("Escape", true, 5025);
+    pointer("pointercancel", { timeStamp: 5025 });
+    expect(run.repeat).toBe(true);
+    expect(run.phase).toBe("playing");
+    key("F8");
+    frame(5460);
+    expect(run.phase).toBe("practice");
+    expect(run.rounds.map((r) => r.breaks)).toEqual([0, 1]);
+    expect(frames.size).toBe(0);
+    expect(run.result?.recording.inputs).toHaveLength(0);
+  });
+
+  it.each([-1, 1])("preserves both ends of complete audio at the maximum signed offset %i s", async (sign) => {
+    const { run, frame, voices } = device([tap()], { audioOffsetUs: sign * T, mode: "auto" });
+    await run.start();
+    const node = voices()[0];
+    expect(node.start.mock.calls[0][1]).toBe(0);
+    expect(node.stop.mock.calls[0][0] - node.start.mock.calls[0][0]).toBeCloseTo(2);
+    frame(7900);
+    expect(run.phase).toBe("playing");
+    frame(8320);
+    expect(run.phase).toBe("results");
+    expect(run.result?.session.state.score.counts.exactPlus).toBe(1);
+  });
+
+  it.each(["manual", "auto", "ground", "sky"] as const)("expires %s hit effects during delayed audio tails", async (mode) => {
+    const { run, frame } = device([tap("last", 1, 1, 2 * T)], { mode, audioOffsetUs: -T, inputOffsetUs: 250_000 });
+    await run.start();
+    frame(7950);
+    expect(run.phase).toBe("playing");
+    expect(run.session.timeUs).toBe(run.chart.finishUs);
+    expect(run.feedbackUs - run.session.state.events.at(-1)!.decidedUs).toBeGreaterThan(530_000);
+    expect(run.feedbackUs).toBe(mode === "auto" ? 2_925_000 : 2_675_000);
+    run.pause();
+    frame(8450);
+    expect(run.feedbackUs).toBe(mode === "auto" ? 2_925_000 : 2_675_000);
+  });
+
+  it("accepts the last compensated pointer packet after the visual interval has ended", async () => {
+    const { run, frame, pointer } = device([flick()], { inputOffsetUs: 300_000 }, {
+      whole: false, range: { startUs: 0, endUs: T + 1 },
+    });
+    await run.start();
+    frame(6530);
+    expect(run.phase).toBe("playing");
+    pointer("pointermove", { clientX: 580, timeStamp: 6525 });
+    frame(6560);
+    expect(run.phase).toBe("practice");
+    expect(run.result?.session.state.events[0]).toMatchObject({ grade: "near", errorUs: 200_000 });
+  });
+});
+
+describe("assisted audio and judgement clock alignment", () => {
+  for (const mode of ["ground", "sky"] as const) for (const correction of [-300_000, 300_000]) {
+    const prefs = { mode, inputOffsetUs: correction };
+    it.each([0.5, 1, 2])(mode + " manual with " + correction + " µs correction at %f×", async (rate) => {
+      const notes = mode === "ground"
+        ? [flick(), sky(segment("s", T, T + 100_000)), tap("manual", 1, 1, T + 800_000)]
+        : [hold("h", 1, 1, 100_000), flick("manual", "right", T + 800_000)];
+      const { run, voices, frame, at, key, pointer } = device(notes, prefs, { rate });
+      await run.start();
+      const assisted = 5025 + 1000 / rate;
+      const manual = 5025 + 1800 / rate + correction / 1000;
+      frame(assisted - 50);
+      expect(run.session.state.events).toHaveLength(0);
+      const sustained = voices().filter((voice) => voice.loop);
+      expect(sustained).toHaveLength(1);
+      expect(sustained[0].start.mock.calls[0][0]).toBeCloseTo(assisted / 1000);
+      expect(sustained[0].stop.mock.calls[0][0]).toBeCloseTo(assisted / 1000 + 0.1 / rate);
+      const attacks = voices().filter((voice) => voice.buffer?.kind === (mode === "ground" ? "flick" : "floor"));
+      expect(attacks).toHaveLength(1);
+      expect(attacks[0].start.mock.calls[0][0]).toBeCloseTo(assisted / 1000);
+      const active = () => run.session.state.sky.size + run.session.state.ground.active.size;
+      expect(active()).toBe(0);
+      frame(assisted);
+      expect(run.positionUs).toBe(T);
+      expect(active()).toBe(1);
+      expect(run.session.state.events[0]).toMatchObject({
+        target: { timeUs: T }, auto: true, decidedUs: T - correction * rate, grade: "exactPlus",
+      });
+      frame(assisted + 100 / rate);
+      expect(active()).toBe(0);
+      at(manual);
+      if (mode === "ground") key("KeyA");
+      else pointer("pointermove", { clientX: 570 });
+      frame(manual + 1);
+      expect(run.session.state.events.find((e) => !e.auto)).toMatchObject({
+        target: { noteId: "manual" }, grade: "exactPlus", errorUs: 0,
+      });
+      frame(6025 + 2500 / rate);
+      expect(run.result?.session.state.score.counts.break).toBe(0);
+      expect(run.result?.session.state.score.judged).toBe(run.chart.targets.length);
+      const playback = device(notes, prefs, { rate }, run.result!.recording);
+      await playback.run.start();
+      playback.frame(assisted);
+      expect(playback.run.session.state.events[0]).toEqual(run.session.state.events[0]);
+      playback.frame(6025 + 2500 / rate);
+      expect(playback.run.result?.session.state.events).toEqual(run.session.state.events);
+    });
+
+    it(mode + " manual keeps clipped automatic loops on the original negative range with " + correction + " µs", async () => {
+      const notes = mode === "ground"
+        ? [sky(segment("s", -500_000, 500_000))] : [hold("h", 1, 1, T, -500_000)];
+      const { run, voices, frame, key } = device(notes, prefs, {
+        rate: 0.75, whole: false, repeat: true, range: { startUs: -100_000, endUs: 100_000 },
+      });
+      await run.start();
+      const active = () => run.session.state.sky.size + run.session.state.ground.active.size;
+      expect(active()).toBe(0);
+      frame(5025);
+      expect(active()).toBe(1);
+      expect(run.positionUs).toBe(-100_000);
+      const sustained = voices().filter((voice) => voice.loop);
+      expect(sustained).toHaveLength(1);
+      expect(sustained[0].start.mock.calls[0][0]).toBeCloseTo(5.025);
+      expect(sustained[0].stop.mock.calls[0][0]).toBeCloseTo(5.025 + 0.2 / 0.75);
+      frame(5300);
+      expect(active()).toBe(0);
+      frame(5700);
+      expect(run.round).toBe(2);
+      expect(active()).toBe(0);
+      expect(run.session.state.events).toHaveLength(0);
+      key("F8");
+      frame(6400);
+      expect(run.phase).toBe("practice");
+      expect(run.rounds.map((r) => r.breaks)).toEqual([0, 0]);
+    });
+  }
+});
