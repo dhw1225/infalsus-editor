@@ -2,6 +2,19 @@
 
 一个非官方、本地优先的 Windows 社区制谱器。项目使用原创界面与合成测试数据。
 
+## Milestone 2 · 键鼠试玩
+
+打开或导入自己的谱面，按 **F9**，选择「从头」后再按 F9。六轨从左到右是 **左 Shift、A、S、D、F、空格**。鼠标左右移动跟随 SKY，按箭头方向划过 Flick，无需点击。按 Esc 暂停或继续，F9 重试，F8 在本轮后停止循环，F11 切换全屏。未保存的修改也能直接试玩。
+
+![试玩中的地面同押](e2e/playtest-visual.spec.ts-snapshots/webgl-chord-chromium-win32.png)
+
+- 支持全手动、地面手动、SKY 手动和自动演示。辅助部分有单独标识。预滚、键位、镜像、音频偏移、输入补偿和显示设置只保存在设备上。
+- 「试玩设置 → 输入检查」能检测键盘同押、鼠标采样间隔和超过 8 ms 的活动间隔比例。在「偏移与校准」里可以跟拍校准并试听音频偏移。
+- 只有从头单次试玩自动进入全谱总览。当前位置、选区、循环和自定义范围用于练习。可查看逐点判定、误差分布与鼠标轨迹，定位到原音符或分段，或重复练习附近几秒。
+- 正式版资料优先，未说明的细节单独记录 Demo 证据与本项目选择。试玩成绩用于本地调谱，不与官方服务交换数据。
+
+[操作与校准](docs/playtest-user-guide.md) · [判定证据](docs/playtest-mechanics.md) · [画面与反馈](docs/playtest-feedback.md) · [时钟与设备](docs/playtest-devices.md) · [架构](docs/playtest-architecture.md) · [测试](docs/playtest-testing.md) · [性能](docs/playtest-performance.md)
+
 ## Editor UI 2.0
 
 打开工程后，左上角的工程名可展开文件菜单。中央控制播放、长按预览、定位与倍率。第二行切换难度、时间吸附、SKY 水平对齐、谱面流速和网格。播放倍率改变试听速度，谱面流速改变画面中的可视距离。
@@ -33,6 +46,8 @@ pnpm test
 pnpm build
 pnpm dev
 ```
+
+用 `pnpm tauri build --no-bundle` 可以单独生成 `src-tauri/target/release/infalsus-editor.exe`。Windows 需要 WebView2 Runtime。工程不依赖本机安装游戏。
 
 桌面开发与打包：
 

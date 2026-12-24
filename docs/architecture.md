@@ -2,15 +2,15 @@
 
 ## Status
 
-Accepted for milestone 1 on 2026-08-06.
+Accepted for milestone 1 on 2026-08-06. Extended with the isolated playtest workspace in milestone 2.
 
 ## Decision
 
 The editor is a Tauri 2 desktop application with a React 19/Vite interface and PixiJS 8 WebGL rendering. The application is split into four dependency layers:
 
-1. `src/core`: immutable project types, v2 schema validation, musical and visual timing, pure perspective geometry, sampling, validation, SkyArea interpolation, and native chart text conversion.
+1. `src/core`: immutable project types, v2 schema validation, musical and visual timing, pure perspective geometry, sampling, validation, SkyArea interpolation, native chart text conversion, judgement and replay.
 2. `src/store`: command/history transactions and transient editor state.
-3. `src/components` and `src/audio`: React panels, Pixi canvases, and an AudioContext-backed transport.
+3. `src/components`, `src/audio` and `src/playtest` own React panels, Pixi canvases, the Web Audio transport, device adapters and workspace lifecycle.
 4. `src-tauri`: narrowly scoped desktop file operations.
 
 Dependencies flow downward only. In particular, core code does not know that a browser, React, or Tauri exists.
@@ -63,9 +63,11 @@ The low-frequency editor Zustand store is composed from four slices behind the s
 
 The UI primitives include `Button`, `Field`, `Panel`, `Dialog`, `Popover` and a shared `TooltipLayer`. A native modal dialog owns keyboard focus until dismissal. Popovers close on outside focus or click, and Escape returns focus to the opener. Tooltips use fixed viewport coordinates to avoid scroll clipping. Reduced motion disables decorative transitions without removing interaction feedback.
 
-### Future playtest boundary
+### Playtest boundary
 
-A future playtest workspace should mount alongside `EditorWorkspace` under the application session. It can reuse the immutable chart, Web Audio clock and calibrated projection. It needs its own timestamped input listeners with the editor listeners and pointer handlers unmounted. The playtest HUD can follow the same fitted rectangle, with separate settings, device latency calibration and results views. End a run by releasing listeners and returning to the previous editing layout. No playtest mode, input judgement, scoring, results or inactive controls are included in UI 2.0.
+`App` mounts either `EditorWorkspace` or `PlaytestWorkspace`. F10 still changes the authoring layout. F9 captures the active difficulty, range, panel scroll and transport position, flushes any outstanding recovery snapshot and unmounts editing controls. The [playtest runtime](playtest-architecture.md) reuses decoded creator audio and camera geometry. It owns input and audio nodes, mapped timestamps, the projected HUD, calibration, practice, analysis and return to the source object. The [core](playtest-mechanics.md) compiles a disposable chart view and receives integer timestamps from its caller. No judgement state is attached to a document or stored in history.
+
+The optional, independently versioned `playtest` record uses the same application preferences repository. Browser storage uses `infalsus-editor.playtest.v1`. Desktop storage retains the version 1 file. The current nested schema is version 3, with explicit migration from earlier audio offset conventions. See [device settings](playtest-devices.md). Input recordings and scores expire with the workspace.
 
 ## Persistence
 

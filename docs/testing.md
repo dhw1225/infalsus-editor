@@ -1,5 +1,7 @@
 # 测试基线
 
+Milestone 2 在原有检查之外增加[判定、设备、端到端和视觉验证](playtest-testing.md)与[试玩专项性能测试](playtest-performance.md)。快速练习、镜像、校准、回放和返回编辑器均使用合成工程。下方保留历史编辑器基线，方便区分历次验收环境。
+
 Tap/Hold/Flick 的独立轮廓、参考尺寸与合成视觉用例见 [音符外观重建](note-appearance.md)。`e2e/note-materials.spec.ts` 单独覆盖宽窄音符、Canvas/WebGL、DPR 2 裁剪与沉浸布局，以及短 Flick 显示尾部超出逻辑宽度后的选择/拖宽/撤销重做。
 
 验证分为三层：

@@ -1,4 +1,4 @@
-# Implementation status — 2026-12-24
+# Implementation status — 2026-12-25
 
 ## Delivered
 
@@ -65,11 +65,28 @@
 - independent SkyArea endpoint handles: every segment start and end exposes symmetric width handles and a centre handle that slides the endpoint while keeping its width, including both sides of each join (upper half for the next start, lower half for the previous end), so neighbouring segments need not meet at the same geometry; crowded distant rows leave the middle third of each segment to its body, and the time diamond stays below the endpoint handles with a hit circle close to its drawn size;
 - segment and whole SkyArea selection: a click selects one segment, which moves only horizontally and alone while the chain keeps its time; a double-click selects the whole SkyArea, which moves every segment through time and horizontally; pressing a whole or multi-object selection keeps it for dragging and a click without a drag selects the pressed segment; the Inspector states the current scope for multi-segment chains.
 
-## Deferred
+## Milestone 2 — chart playtesting
 
-- Milestone 2 play simulation has not started: there is no input timestamping, judgement, scoring, offset calibration, practice mode or results UI. The judgement windows in `src/core/sampling.ts` and the SkyArea safety state machine in `src/core/skyArea.ts` are tested core helpers that the editor does not use yet.
+- F9 opens an independent read-only workspace for the current difficulty, including unsaved changes. It preserves edit position, selection, scroll, tools, loops, undo and recovery state. Only an explicit jump from a record seeks and selects its source note or Field segment.
+- [Pure TypeScript simulation](playtest-architecture.md) compiles integer-microsecond steps, six candidate queues, independent continuous-note state, stamped gestures and deterministic replay. Bounded checkpoints support delayed input repair. [Rule evidence](playtest-mechanics.md) separates retail Wiki records from older Demo observations and replaceable compatibility choices.
+- The [device layer](playtest-devices.md) maps event timestamps to the Web Audio output clock and handles primary and alternate keys, relative and absolute pointer input, three offsets, sound controls and calibration. The independent input check measures keyboard rollover and pointer event intervals. Playback rate and chart speed are independent.
+- [Projected feedback](playtest-feedback.md) includes keyboard, side and sustain responses, a SKY cursor, swept Flick feedback, Field safety and lockout, per-position judgements, an optional HUD, reduced motion and desktop fullscreen. WebGL batches geometry and Canvas uses the same projections.
+- [Play and practice](playtest-user-guide.md) cover manual, two assisted and automatic modes, mirror, pre-roll, interruption recovery, current position, selection, custom range and loops. A single whole-chart run opens the overview. Practice returns to standby with analysis on demand. Results include signed timing distributions, motion evidence, score comparisons within a manual session, replay and local retry.
 
-## Current verification — 2026-12-24
+## Remaining checks
+
+- Confirm retail details that have no version-matched evidence, including ambiguous overlaps, Field re-entry and extra clear counters. The older Demo remains a separate research profile. No runtime game installation is required.
+- Physical keyboard rollover, sustained high-polling mouse intervals, speaker and display latency, hardware pointer lock and mixed-monitor DPI transitions need [device testing](playtest-testing.md). Synthetic timestamps do not measure hardware precision.
+
+## Milestone 2 verification — 2026-12-25 UTC+8
+
+- The frontend passed 888 tests in 44 files, the production build and all 102 single-worker Chromium cases. This includes 32 new visual baselines, separate WebGL and Canvas paths, and the editor regression suite.
+- Both original performance scenarios, four playtest core stress cases, two browser stress cases and six production backend runs passed. An isolated desktop build also ran synthetic keyboard and pointer events in manual mode and three 30k load samples on WebView2 at 150% display scaling.
+- All 14 Rust tests, the release configuration check, the unbundled Windows x64 build and whitespace checks passed. No installer was created.
+
+See the [acceptance log](playtest-testing.md) and [measurement conditions and results](playtest-performance.md) for this build.
+
+## Historical editor UI 2.0 verification — 2026-12-24
 
 - `pnpm test` passed 318 tests across 35 files. Coverage includes the welcome illustration geometry, timing and native format rules, guide reuse, viewport hit boundaries, timeline geometry and application preferences.
 - `pnpm build` passed strict TypeScript checks and created the production frontend.

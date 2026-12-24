@@ -1,6 +1,6 @@
 # Mechanics research baseline
 
-For the dated Demo evidence, corrections and working rules see [playtest mechanics](playtest-mechanics.md).
+This is the original authoring and Demo research log. The [current playtest rules](playtest-mechanics.md) give the newer retail Wiki precedence over Demo build 23040702. That changes the Field timing interpretation, meter limits, score rounding and clear conditions. See [feedback observations](playtest-feedback.md) for the silent frame study and [device research](playtest-devices.md) for the audio sign convention.
 In particular the two easing channels drive the **edges** independently. Recompute centre and width afterwards.
 
 ## Reference build
@@ -90,10 +90,10 @@ A Hold has a head sample, interval samples, and an exact tail sample when the fi
 Edges are inclusive. A fresh ground press more than 100 ms early and at most 150 ms early consumes a head as BREAK.
 Flick motion evidence can outlast the original sample. See the detailed report for expiry, interruption and recovery.
 
-| Category |  Ground |   Flick |
+| Category |  Ground |   Flick and Field entry |
 | -------- | ------: | ------: |
-| Exact+   |  ±25 ms |  ±50 ms |
-| Exact    |  ±50 ms | ±100 ms |
+| EXACT Shiny (Exact+) |  ±25 ms |  ±50 ms |
+| EXACT Perfect |  ±50 ms | ±100 ms |
 | Near     | ±100 ms | ±200 ms |
 
 ## Sources

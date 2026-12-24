@@ -15,10 +15,15 @@ Done means a creator can import their own audio, chart every supported note/cont
 
 ## Editor UI 2.0 — Authoring workspace
 
-The [workspace redesign](editor-ui-2.md) separates project actions, transport, placement tools, timing and properties. Both the regular and immersive layouts remain editable. The [workspace boundary](architecture.md#future-playtest-boundary) permits a separate play surface with its own input, HUD, settings and results. Panel sizes stay in application preferences.
+The [workspace redesign](editor-ui-2.md) separates project actions, transport, placement tools, timing and properties. Both the regular and immersive layouts remain editable. The [workspace boundary](architecture.md#playtest-boundary) isolates the play surface. Panel sizes stay in application preferences.
 
 ## Milestone 2 — Play simulation
 
-- Timestamp keyboard and pointer samples against the audio clock.
-- Implement ground and Flick judgement windows, Hold/SkyArea tick states, score categories, offset calibration, practice loops, and results.
-- Measure browser pointer delivery. Add Windows Raw Input only if event gaps exceed 8 ms under a high-polling-rate mouse test.
+Implemented in the [playtest workspace](playtest-architecture.md). F9 opens a chart snapshot with manual, assisted and demonstration modes. Timestamped input, independent Ground, Hold, Flick and Field rules, calibration and input replay support the [creator workflow](playtest-user-guide.md). Only a single whole-chart playthrough opens the final overview. Short sections return to practice and can be inspected on demand.
+
+[Rule evidence](playtest-mechanics.md), [visual checks](playtest-feedback.md), [regression coverage](playtest-testing.md) and [performance measurements](playtest-performance.md) are separate so a future version change can be traced to the relevant implementation and test.
+
+### Remaining verification
+
+- Recheck conventions where the retail Wiki is silent, especially simultaneous overlapping notes, interruptible holds, moving Field boundaries, control sensitivity and ambiguous clear conditions.
+- Record physical keyboard rollover, speaker and display latency, mixed-DPI window changes and sustained high-polling mouse input in WebView2. The device report separates idle gaps and reports active intervals above 8 ms. Consider a native input bridge only if repeatable gaps affect actual judgement. Simulation stays in TypeScript.
