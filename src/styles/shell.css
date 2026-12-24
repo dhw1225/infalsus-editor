@@ -180,13 +180,13 @@
   white-space: nowrap;
   transition: color var(--motion), background-color var(--motion);
 }
-.tool-button[data-tool="tap"], .tool-button[data-tool="hold"] { --accent: var(--canvas-tap-core); }
-.tool-button[data-tool="flick-left"] { --accent: var(--canvas-flick-left); }
-.tool-button[data-tool="flick-right"] { --accent: var(--canvas-flick-right); }
-.tool-button[data-tool="sky-area"] { --accent: var(--purple); }
-.tool-button[data-tool="tempo"] { --accent: var(--canvas-tempo); }
-.tool-button[data-tool="scroll"] { --accent: var(--canvas-scroll); }
-.tool-button[data-tool="lane"] { --accent: var(--canvas-lane-event); }
+:is(.tool-button, .note-chip)[data-tool="tap"], :is(.tool-button, .note-chip)[data-tool="hold"] { --accent: var(--canvas-tap-core); }
+:is(.tool-button, .note-chip)[data-tool="flick-left"] { --accent: var(--canvas-flick-left); }
+:is(.tool-button, .note-chip)[data-tool="flick-right"] { --accent: var(--canvas-flick-right); }
+:is(.tool-button, .note-chip)[data-tool="sky-area"] { --accent: var(--purple); }
+:is(.tool-button, .note-chip)[data-tool="tempo"] { --accent: var(--canvas-tempo); }
+:is(.tool-button, .note-chip)[data-tool="scroll"] { --accent: var(--canvas-scroll); }
+:is(.tool-button, .note-chip)[data-tool="lane"] { --accent: var(--canvas-lane-event); }
 .tool-button .ui-icon { color: var(--accent); width: 22px; height: 22px; }
 .tool-button kbd {
   position: absolute;

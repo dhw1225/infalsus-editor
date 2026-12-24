@@ -116,7 +116,6 @@
 .difficulty-controls { height: 100%; flex: none; }
 .difficulty-tabs { gap: 0; height: 100%; }
 .difficulty-tabs button {
-  --difficulty: var(--cyan);
   position: relative;
   height: 100%;
   font-size: var(--type-label);
@@ -125,9 +124,10 @@
   padding-inline: 12px;
   color: var(--muted);
 }
-.difficulty-tabs button[data-difficulty="evolved"] { --difficulty: var(--success); }
-.difficulty-tabs button[data-difficulty="ultimate"] { --difficulty: var(--purple); }
-.difficulty-tabs button[data-difficulty="forbidden"] { --difficulty: var(--danger); }
+[data-difficulty="minimal"] { --difficulty: var(--cyan); }
+[data-difficulty="evolved"] { --difficulty: var(--success); }
+[data-difficulty="ultimate"] { --difficulty: var(--purple); }
+[data-difficulty="forbidden"] { --difficulty: var(--danger); }
 .difficulty-tabs button:hover { background: var(--surface-3); color: var(--text); }
 .difficulty-tabs button.active {
   color: var(--difficulty);

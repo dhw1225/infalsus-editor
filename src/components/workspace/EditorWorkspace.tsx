@@ -134,7 +134,7 @@ export function EditorWorkspace({ workspace, toolbar, chart, audio, onScrubStart
             </div>
             <div hidden={showTiming} className="inspector-page">
               <ProfileBoundary id="inspector">
-                <Inspector issues={issues} />
+                <Inspector chart={chart} issues={issues} />
               </ProfileBoundary>
             </div>
             <div hidden={!showTiming} className="timing-page" ref={setTimingHost} />

@@ -225,14 +225,14 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
 
   await expect(page.getByText("SKYAREA", { exact: true })).toBeVisible();
   await page.getByTitle("从当前末端连续追加").click();
-  await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 / 2 段", { exact: true })).toBeVisible();
   const durationBeats = page.locator(".inspector-panel .field-row").filter({ hasText: "持续拍数" }).locator("input");
   const durationMilliseconds = page.locator(".inspector-panel .field-row").filter({ hasText: "持续时间 (ms)" }).locator("input");
   await expect(durationBeats).toHaveValue("1");
   await expect(durationMilliseconds).toHaveValue("500");
   await page.locator(".inspector-panel .field-row").filter({ hasText: "起点中心" }).locator("input").fill("0.75");
   await page.locator(".inspector-panel .field-row").filter({ hasText: "起点宽度" }).locator("input").fill("0.1");
-  await page.getByRole("button", { name: "1", exact: true }).click();
+  await page.getByRole("button", { name: "编辑第 1 段", exact: true }).click();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "终点中心" }).locator("input"))
     .toHaveValue("1/2");
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "终点宽度" }).locator("input"))
@@ -243,7 +243,7 @@ test("creates and edits a chart entirely in the perspective editor", async ({ pa
   await durationBeats.press("Tab");
   await expect(durationBeats).toHaveValue("11/4");
   await expect(durationMilliseconds).toHaveValue("1375");
-  await page.getByRole("button", { name: "2", exact: true }).click();
+  await page.getByRole("button", { name: "编辑第 2 段", exact: true }).click();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "分段开始 (ms)" }).locator("input"))
     .toBeDisabled();
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "分段开始 (ms)" }).locator("input"))
@@ -379,7 +379,7 @@ test("merges selected near-contiguous SkyAreas from the Inspector", async ({ pag
 
   await mergeButton.click();
   await expect(page.getByText("1 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 2 段", { exact: true })).toBeVisible();
   await expect(page.locator(".segment-tabs button")).toHaveCount(2);
   await expect(viewport).toHaveAttribute("data-visible-skyarea-segments", "2");
 
@@ -398,7 +398,7 @@ test("merges selected near-contiguous SkyAreas from the Inspector", async ({ pag
   await expect(splitButton).toBeEnabled();
   await splitButton.click();
   await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("分段链 · 共 1 段", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 1 段", { exact: true })).toBeVisible();
   await expect(page.locator(".segment-tabs button")).toHaveCount(1);
   await expect(page.locator(".inspector-panel .field-row").filter({ hasText: "整链开始 (ms)" }).locator("input"))
     .toHaveValue("501");
@@ -461,7 +461,7 @@ test("uses the high-BPM SkyArea connection tolerance in the Inspector", async ({
   await expect(pairMergeButton).toBeEnabled();
   await pairMergeButton.click();
   await expect(page.getByText("2 notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("分段链 · 共 2 段", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 / 2 段", { exact: true })).toBeVisible();
 });
 
 test("aligns SKY placement and gestures to the selected horizontal denominator", async ({ page }) => {
@@ -732,7 +732,7 @@ async function createSkyAreaChain(page: Page, title: string) {
   await viewport.click({ position: skyPoint(layout, 0.5, 0.1) });
   await page.getByTitle("从当前末端连续追加").click();
   await page.getByTitle("从当前末端连续追加").click();
-  await expect(page.getByText("分段链 · 共 3 段", { exact: true })).toBeVisible();
+  await expect(page.getByText("3 / 3 段", { exact: true })).toBeVisible();
   await tab(0).click();
   const chainStartMs = Number(await field("整链开始 (ms)").inputValue());
   const segmentMs = Number(await field("持续时间 (ms)").inputValue());
