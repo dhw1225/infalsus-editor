@@ -26,14 +26,14 @@
       <stop offset="1" stop-color="#d3bcff"/>
     </linearGradient>
     <radialGradient id="light">
-      <stop stop-color="#71ebff" stop-opacity=".54"/>
+      <stop stop-color="#71ebff" stop-opacity=".27"/>
       <stop offset="1" stop-color="#4c91ff" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect x="3" y="3" width="506" height="506" rx="112" fill="url(#night)" stroke="url(#rim)" stroke-width="6"/>
   <path d="M21 234V115a94 94 0 0 1 94-94h168" fill="none" stroke="#8bd6ff" stroke-opacity=".16" stroke-width="3"/>
   <path d="M396 491H203L491 218V396A95 95 0 0 1 396 491" fill="#8161f5" opacity=".05"/>
-  <circle cx="175" cy="125" r="125" fill="url(#light)"/>
+  <circle cx="177" cy="126" r="122" fill="url(#light)"/>
 
   <!-- The two uprights share the same incline. -->
   <path d="M53 406 125 206H204L132 406Z" fill="url(#ice)"/>
@@ -44,10 +44,14 @@
   <path d="M270 100H462L451 115H281Z" fill="#fff" opacity=".36"/>
   <path d="M279 300 304 230H328Z" fill="#6358d1" opacity=".36"/>
 
-  <!-- Faceted star and a single ground note. -->
-  <path d="M176 42 197 97 249 117 197 137 176 187 155 137 103 117 155 97Z" fill="#f1ffff"/>
-  <path d="M176 42V117H103L155 97Z" fill="#7df6ff"/>
-  <path d="M176 187V117H249L197 137Z" fill="#96baff"/>
+  <!-- A faceted hexagonal cell dots the i. -->
+  <path d="M148 76H206L235 126 206 176H148L119 126Z" fill="url(#pearl)"/>
+  <path d="M148 76H206L148 176 119 126Z" fill="#70efff"/>
+  <path d="M148 76H206L119 126Z" fill="#c8feff"/>
+  <path d="M206 176H148L235 126Z" fill="#999aff"/>
+  <path d="M164 103H190L203 126 190 149H164L151 126Z" fill="#142948"/>
+
+  <!-- Trapezoidal ground note. -->
   <path d="M285 406 305 351H367L419 406Z" fill="url(#ice)"/>
   <path d="M305 351H367L419 406H348Z" fill="#effdff" opacity=".4"/>
 </svg>
