@@ -3,6 +3,7 @@ import { createEmptyProject, serializePortableProject } from "../src/core";
 import {
   appPreferencesV1Schema,
   AUTOSAVE_STORAGE_KEY,
+  LAYOUT_STORAGE_KEY,
   createBrowserAppDataRepository,
   createDesktopAppDataRepository,
   migrateLegacyLocalStorage,
@@ -44,6 +45,21 @@ describe("browser AppDataRepository", () => {
 
     await repository.clearAutosave();
     await expect(repository.readAutosave()).resolves.toBeUndefined();
+  });
+
+  it("round-trips optional panel preferences separately from recovery and retains audio if layout is corrupt", async () => {
+    localStorage.clear();
+    const repository = createBrowserAppDataRepository(localStorage);
+    const layout = { inspectorWidth: 348, inspectorCollapsed: false, timelineHeight: 195, timelineCollapsed: true };
+    await repository.writePreferences({ ...preferences, layout });
+    expect(localStorage.getItem(AUTOSAVE_STORAGE_KEY)).toBeNull();
+    await expect(repository.readPreferences()).resolves.toEqual({ ...preferences, layout });
+    expect(appPreferencesV1Schema.safeParse({ ...preferences, layout: { timelineHeight: -10 } }).success).toBe(false);
+    expect(appPreferencesV1Schema.safeParse({ ...preferences, layout: { workspaceMode: "focus" } }).success).toBe(false);
+    localStorage.setItem(LAYOUT_STORAGE_KEY, "{bad");
+    await expect(repository.readPreferences()).resolves.toEqual(preferences);
+    await repository.writePreferences(preferences);
+    expect(localStorage.getItem(LAYOUT_STORAGE_KEY)).toBeNull();
   });
 
   it("ignores damaged values without replacing them", async () => {

@@ -5,10 +5,11 @@ import App from "./App";
 import { TooltipLayer } from "./ui/TooltipLayer";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import "./styles.css";
 import "./styles/primitives.css";
 import "./styles/shell.css";
-import "./styles/responsive.css";
+import "./styles/toolbar.css";
+import "./styles/inspector.css";
+import "./styles/timeline.css";
 import "./styles/start.css";
 
 createRoot(document.getElementById("root")!).render(

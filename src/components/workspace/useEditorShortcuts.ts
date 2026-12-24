@@ -1,0 +1,56 @@
+import { useEffect } from "react";
+import { useEditorStore } from "../../store/editorStore";
+import { editorShortcutsBlocked } from "../../ui/focus";
+import { TOOL_GROUPS } from "../ToolPalette";
+
+const tools = TOOL_GROUPS.flatMap((group) => group.items);
+
+// Both regular and immersive editing share this input boundary. A future
+// playtest surface can mount a different set of controls without this hook.
+export function useEditorShortcuts(onSave: () => void, togglePlayback: () => void, toggleMode: () => void) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (editorShortcutsBlocked(event)) return;
+      const target = event.target as HTMLElement | null;
+      const editingText = target?.matches("input, textarea, select, [contenteditable=true]");
+      const key = event.key.toLowerCase();
+      const store = useEditorStore.getState();
+      if (event.key === "F10") {
+        event.preventDefault();
+        if (!event.repeat) toggleMode();
+      } else if (event.ctrlKey && key === "s") {
+        event.preventDefault();
+        void onSave();
+      } else if (editingText) {
+        return;
+      } else if (event.ctrlKey && key === "c") {
+        event.preventDefault();
+        store.copySelected();
+      } else if (event.ctrlKey && key === "x") {
+        event.preventDefault();
+        store.cutSelected();
+      } else if (event.ctrlKey && key === "v") {
+        event.preventDefault();
+        store.pasteClipboard();
+      } else if (event.ctrlKey && key === "z") {
+        event.preventDefault();
+        event.shiftKey ? store.redo() : store.undo();
+      } else if (event.ctrlKey && key === "y") {
+        event.preventDefault();
+        store.redo();
+      } else if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        store.deleteSelected();
+      } else if (event.code === "Space") {
+        event.preventDefault();
+        if (!event.repeat && !document.querySelector(".timeline-surface:hover")) togglePlayback();
+      } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        const tool = tools.find((item) => item.shortcut.toLowerCase() === key);
+        if (tool) store.setTool(tool.tool);
+        if (key === "m") store.mirrorSelected();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onSave, togglePlayback, toggleMode]);
+}

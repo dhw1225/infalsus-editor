@@ -19,10 +19,22 @@ import { SerialTaskQueue } from "./serialTaskQueue";
 export const AUTOSAVE_STORAGE_KEY = "infalsus-editor.autosave.v2";
 export const PREFERENCES_SCHEMA_VERSION = 1 as const;
 
+export const LAYOUT_STORAGE_KEY = "infalsus-editor.layout.v1";
+
+const layoutSchema = z.object({
+  inspectorWidth: z.number().int().positive().optional(),
+  timelineHeight: z.number().int().positive().optional(),
+  inspectorCollapsed: z.boolean().optional(),
+  timelineCollapsed: z.boolean().optional(),
+}).strict();
+
+export type LayoutPreferences = z.infer<typeof layoutSchema>;
+
 export const appPreferencesV1Schema = z.object({
   schemaVersion: z.literal(PREFERENCES_SCHEMA_VERSION),
   hitSoundVolume: z.number().finite().min(0).max(1),
   metronomeVolume: z.number().finite().min(0).max(1),
+  layout: layoutSchema.optional(),
 }).strict();
 
 export type AppPreferencesV1 = z.infer<typeof appPreferencesV1Schema>;
@@ -123,7 +135,16 @@ export function createBrowserAppDataRepository(
       if (kind === "autosave") return storage.getItem(AUTOSAVE_STORAGE_KEY) ?? undefined;
       const hitSound = storage.getItem(HIT_SOUND_VOLUME_STORAGE_KEY);
       const metronome = storage.getItem(METRONOME_VOLUME_STORAGE_KEY);
-      if (hitSound === null && metronome === null) return undefined;
+      const savedLayout = storage.getItem(LAYOUT_STORAGE_KEY);
+      if (hitSound === null && metronome === null && savedLayout === null) return undefined;
+      let layout: LayoutPreferences | undefined;
+      if (savedLayout) {
+        try {
+          layout = layoutSchema.parse(JSON.parse(savedLayout));
+        } catch {
+          // An invalid browser layout should not discard valid audio settings.
+        }
+      }
       const parsedHitSound = hitSound === null ? DEFAULT_HIT_SOUND_VOLUME : Number(hitSound);
       const parsedMetronome = metronome === null ? DEFAULT_METRONOME_VOLUME : Number(metronome);
       if (!Number.isFinite(parsedHitSound) || !Number.isFinite(parsedMetronome)) {
@@ -133,6 +154,7 @@ export function createBrowserAppDataRepository(
         schemaVersion: PREFERENCES_SCHEMA_VERSION,
         hitSoundVolume: normalizeHitSoundVolume(parsedHitSound),
         metronomeVolume: normalizeMetronomeVolume(parsedMetronome),
+        layout,
       });
     },
     async write(kind, contents) {
@@ -144,6 +166,8 @@ export function createBrowserAppDataRepository(
       const preferences = parsePreferences(contents);
       storage.setItem(HIT_SOUND_VOLUME_STORAGE_KEY, String(preferences.hitSoundVolume));
       storage.setItem(METRONOME_VOLUME_STORAGE_KEY, String(preferences.metronomeVolume));
+      if (preferences.layout) storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(preferences.layout));
+      else storage.removeItem(LAYOUT_STORAGE_KEY);
     },
     async remove(kind) {
       if (!storage) return;
@@ -151,6 +175,7 @@ export function createBrowserAppDataRepository(
       else {
         storage.removeItem(HIT_SOUND_VOLUME_STORAGE_KEY);
         storage.removeItem(METRONOME_VOLUME_STORAGE_KEY);
+        storage.removeItem(LAYOUT_STORAGE_KEY);
       }
     },
   };

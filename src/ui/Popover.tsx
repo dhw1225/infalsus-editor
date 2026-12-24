@@ -56,6 +56,7 @@ export function Popover({ label, icon, trigger, children, align = "end", classNa
         aria-haspopup="dialog"
         aria-controls={open ? id : undefined}
         aria-label={label}
+        tip={trigger === null && !open ? label : undefined}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >

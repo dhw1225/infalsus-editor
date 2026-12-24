@@ -51,6 +51,8 @@ test("switches between editing and immersive layouts without changing editor sta
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
   await expect(page.locator(".note-chip.tap")).toHaveText("TAP");
 
+  await page.getByRole("button", { name: "定时工具" }).click();
+  await expect(page.locator(".timeline-tap-tempo-group")).toBeVisible();
   await page.getByRole("button", { name: "进入沉浸模式" }).click();
   await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "focus");
   await expect(page.locator(".workspace-tools-panel")).toBeHidden();
@@ -73,6 +75,8 @@ test("switches between editing and immersive layouts without changing editor sta
   await page.keyboard.press("F10");
   await expect(page.locator(".app-shell")).toHaveAttribute("data-workspace-mode", "edit");
   await expect(page.locator(".timeline-tap-tempo-group")).toBeVisible();
+  await page.getByRole("button", { name: "属性", exact: true }).click();
+  await expect(page.locator(".note-chip.tap")).toBeVisible();
   await expect(page.locator(".note-chip.tap")).toHaveText("TAP");
   await expect(viewport).toHaveAttribute("data-visible-note-heads", "1");
 });

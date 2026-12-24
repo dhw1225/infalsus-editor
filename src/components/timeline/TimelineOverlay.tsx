@@ -9,7 +9,6 @@ import { ProfileBoundary } from "../../performance/performanceProbe";
 import { formatTimelineClock } from "./timelineGeometry";
 
 interface TimelineOverlayProps {
-  waveformAvailable: boolean;
   surfaceWidth: number;
   playing: boolean;
   hovered?: TimelineObject;
@@ -36,7 +35,6 @@ function TimelinePlayhead({
 }
 
 export function TimelineOverlay({
-  waveformAvailable,
   surfaceWidth,
   playing,
   hovered,
@@ -44,9 +42,6 @@ export function TimelineOverlay({
 }: TimelineOverlayProps) {
   return (
     <>
-      {!waveformAvailable && (
-        <div className="timeline-no-audio">导入音频后显示波形；谱面时间轴仍可使用</div>
-      )}
       <ProfileBoundary id="timeline-playhead">
         <TimelinePlayhead surfaceWidth={surfaceWidth} playing={playing} view={view} />
       </ProfileBoundary>

@@ -15,23 +15,16 @@ import {
 import type { WaveformData } from "../../audio/waveform";
 import {
   drawTimelineMarkerPath,
-  EVENT_STRIP_HEIGHT,
+  type TimelineMetrics,
   formatTimelineClock,
-  GROUND_LANE_HEIGHT,
-  GROUND_TOP,
   isGroundTimelineObject,
   isSkyTimelineObject,
-  MARKER_HEIGHT,
-  MARKER_TOP,
-  RULER_HEIGHT,
   skyCoordinateY,
-  SURFACE_HEIGHT,
   TIMELINE_COLORS,
   timelineFlickColor,
   timelineFlickMarkerShape,
   timelineObjectBandBounds,
   timelineObjectColor,
-  WAVEFORM_HEIGHT,
 } from "./timelineGeometry";
 
 export interface TimelineCanvasModel {
@@ -40,6 +33,7 @@ export interface TimelineCanvasModel {
   timing: TimingMap;
   view: TimelineView;
   surfaceWidth: number;
+  metrics: TimelineMetrics;
   devicePixelRatio: number;
   visibleObjects: readonly TimelineObject[];
   selectedIds: readonly string[];
@@ -65,6 +59,7 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     selectedIds,
     snapSubdivision,
     surfaceWidth,
+    metrics,
     timing,
     view,
     visibleObjects,
@@ -73,32 +68,41 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     transientTimesUs,
   } = model;
   const ratio = Math.max(1, devicePixelRatio || 1);
-  canvas.width = Math.max(1, Math.round(surfaceWidth * ratio));
-  canvas.height = Math.round(SURFACE_HEIGHT * ratio);
-  canvas.style.width = `${surfaceWidth}px`;
-  canvas.style.height = `${SURFACE_HEIGHT}px`;
+  const width = Math.max(1, Math.round(surfaceWidth * ratio));
+  const height = Math.max(1, Math.round(metrics.surfaceHeight * ratio));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) return;
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, surfaceWidth, SURFACE_HEIGHT);
+  context.setTransform(width / surfaceWidth, 0, 0, height / metrics.surfaceHeight, 0, 0);
+  context.clearRect(0, 0, surfaceWidth, metrics.surfaceHeight);
   context.fillStyle = TIMELINE_COLORS.background;
-  context.fillRect(0, 0, surfaceWidth, SURFACE_HEIGHT);
+  context.fillRect(0, 0, surfaceWidth, metrics.surfaceHeight);
   context.fillStyle = TIMELINE_COLORS.ruler;
-  context.fillRect(0, 0, surfaceWidth, RULER_HEIGHT);
+  context.fillRect(0, 0, surfaceWidth, metrics.rulerHeight);
 
-  context.font = '9px "Segoe UI Variable", "Microsoft YaHei UI", sans-serif';
+  context.fillStyle = TIMELINE_COLORS.measureStrip;
+  context.fillRect(0, metrics.markerTop, surfaceWidth, metrics.eventHeight);
+
+  context.font = '500 11px "Inter Variable", "Microsoft YaHei UI", sans-serif';
+  let nextLabelX = 0;
   context.textBaseline = "top";
   for (const tick of timelineSecondTicks(view, surfaceWidth)) {
     const x = timelineXAtTime(tick.timeUs, view, surfaceWidth);
     context.strokeStyle = tick.major ? TIMELINE_COLORS.majorTick : TIMELINE_COLORS.minorTick;
     context.lineWidth = tick.major ? 1 : 0.7;
     context.beginPath();
-    context.moveTo(Math.round(x) + 0.5, tick.major ? 0 : RULER_HEIGHT - 5);
-    context.lineTo(Math.round(x) + 0.5, SURFACE_HEIGHT);
+    context.moveTo(Math.round(x) + 0.5, tick.major ? 0 : metrics.rulerHeight - 5);
+    context.lineTo(Math.round(x) + 0.5, metrics.rulerHeight);
     context.stroke();
-    if (tick.major) {
-      context.fillStyle = "#8191aa";
-      context.fillText(formatTimelineClock(tick.timeUs), x + 3, 2);
+    if (tick.major && x >= nextLabelX) {
+      const label = formatTimelineClock(tick.timeUs).replace(/\.000(s?)$/, "$1");
+      const end = x + 5 + context.measureText(label).width;
+      if (end <= surfaceWidth) {
+        context.fillStyle = TIMELINE_COLORS.rulerText;
+        context.fillText(label, Math.round(x) + 4, 4);
+        nextLabelX = end + 8;
+      }
     }
   }
 
@@ -106,36 +110,42 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
   const beatUs = Math.max(1, timing.timeAtBeat(timing.beatAt(midpointUs) + 1) - midpointUs);
   const beatPixels = beatUs / Math.max(1, view.endUs - view.startUs) * surfaceWidth;
   const gridSubdivision = beatPixels / Math.max(1, snapSubdivision) >= 9 ? snapSubdivision : 1;
+  let nextMeasureX = 0;
+  const beatZeroX = timelineXAtTime(chart.baseTiming.offsetUs, view, surfaceWidth);
   for (const gridLine of timing.gridLines(view.startUs, view.endUs, gridSubdivision)) {
     if (!gridLine.major && beatPixels < 12) continue;
     const x = timelineXAtTime(gridLine.timeUs, view, surfaceWidth);
     context.strokeStyle = gridLine.major ? TIMELINE_COLORS.measure : TIMELINE_COLORS.beat;
     context.lineWidth = gridLine.major ? 1.2 : 0.8;
     context.beginPath();
-    context.moveTo(Math.round(x) + 0.5, RULER_HEIGHT);
-    context.lineTo(Math.round(x) + 0.5, SURFACE_HEIGHT);
+    context.moveTo(Math.round(x) + 0.5, metrics.rulerHeight);
+    context.lineTo(Math.round(x) + 0.5, metrics.surfaceHeight);
     context.stroke();
-    if (gridLine.major && beatPixels >= 18) {
+    if (gridLine.major && beatPixels >= 18 && x >= nextMeasureX && Math.abs(beatZeroX - x) > 40) {
       const barBeats = rationalToNumber(timing.barBeatsAt(gridLine.timeUs));
       const measure = Math.floor(gridLine.beat / Math.max(0.000_001, barBeats)) + 1;
-      context.fillStyle = "#c4eaff";
-      context.fillText(`M${measure}`, x + 3, RULER_HEIGHT + 1);
+      const label = `M${measure}`;
+      const end = x + 5 + context.measureText(label).width;
+      if (end <= surfaceWidth && (x > beatZeroX + 56 || end < beatZeroX)) {
+        context.fillStyle = TIMELINE_COLORS.measureText;
+        context.fillText(label, Math.round(x) + 4, metrics.markerTop + 2);
+        nextMeasureX = end + 8;
+      }
     }
   }
-  const beatZeroX = timelineXAtTime(chart.baseTiming.offsetUs, view, surfaceWidth);
   if (beatZeroX >= 0 && beatZeroX <= surfaceWidth) {
     context.strokeStyle = TIMELINE_COLORS.beatZero;
     context.lineWidth = 1.5;
     context.beginPath();
     context.moveTo(beatZeroX + 0.5, 0);
-    context.lineTo(beatZeroX + 0.5, SURFACE_HEIGHT);
+    context.lineTo(beatZeroX + 0.5, metrics.surfaceHeight);
     context.stroke();
     context.fillStyle = TIMELINE_COLORS.beatZero;
-    context.fillText("第 1 拍", beatZeroX + 4, RULER_HEIGHT + 12);
+    context.fillText("第 1 拍", Math.min(beatZeroX + 4, surfaceWidth - 42), metrics.markerTop + 2);
   }
 
-  const waveformTop = RULER_HEIGHT;
-  const waveformCenter = waveformTop + WAVEFORM_HEIGHT / 2;
+  const waveformTop = metrics.rulerHeight;
+  const waveformCenter = waveformTop + metrics.waveformHeight / 2;
   const level = selectWaveformLevel(waveform.levels, waveform.sampleRate, view, surfaceWidth);
   if (level) {
     const firstIndex = Math.max(0, Math.floor(view.startUs / 1_000_000 * waveform.sampleRate / level.blockFrames));
@@ -144,21 +154,22 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
       Math.ceil(view.endUs / 1_000_000 * waveform.sampleRate / level.blockFrames),
     );
     context.beginPath();
-    context.moveTo(timelineXAtTime(view.startUs, view, surfaceWidth), waveformCenter);
+    const firstTimeUs = firstIndex * level.blockFrames / waveform.sampleRate * 1_000_000;
+    context.moveTo(timelineXAtTime(firstTimeUs, view, surfaceWidth), waveformCenter);
     for (let index = firstIndex; index <= lastIndex; index += 1) {
       const timeUs = index * level.blockFrames / waveform.sampleRate * 1_000_000;
       const x = timelineXAtTime(timeUs, view, surfaceWidth);
       const peak = Math.min(1, (level.peaks[index] ?? 0) * waveformGain);
-      context.lineTo(x, waveformCenter - peak * (WAVEFORM_HEIGHT / 2 - 2));
+      context.lineTo(x, waveformCenter - peak * (metrics.waveformHeight / 2 - 2));
     }
     for (let index = lastIndex; index >= firstIndex; index -= 1) {
       const timeUs = index * level.blockFrames / waveform.sampleRate * 1_000_000;
       const x = timelineXAtTime(timeUs, view, surfaceWidth);
       const peak = Math.min(1, (level.peaks[index] ?? 0) * waveformGain);
-      context.lineTo(x, waveformCenter + peak * (WAVEFORM_HEIGHT / 2 - 2));
+      context.lineTo(x, waveformCenter + peak * (metrics.waveformHeight / 2 - 2));
     }
     context.closePath();
-    const gradient = context.createLinearGradient(0, waveformTop, 0, waveformTop + WAVEFORM_HEIGHT);
+    const gradient = context.createLinearGradient(0, waveformTop, 0, waveformTop + metrics.waveformHeight);
     gradient.addColorStop(0, TIMELINE_COLORS.waveformPeak);
     gradient.addColorStop(0.5, TIMELINE_COLORS.waveform);
     gradient.addColorStop(1, TIMELINE_COLORS.waveformPeak);
@@ -176,7 +187,7 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     if (timeUs < view.startUs || timeUs > view.endUs || timeUs === activeTransientUs) continue;
     const x = Math.round(timelineXAtTime(timeUs, view, surfaceWidth)) + 0.5;
     context.moveTo(x, waveformTop + 1);
-    context.lineTo(x, waveformTop + WAVEFORM_HEIGHT - 1);
+    context.lineTo(x, waveformTop + metrics.waveformHeight - 1);
   }
   context.stroke();
   if (activeTransientUs !== undefined && activeTransientUs >= view.startUs && activeTransientUs <= view.endUs) {
@@ -185,53 +196,50 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     context.lineWidth = 1.6;
     context.beginPath();
     context.moveTo(x, waveformTop);
-    context.lineTo(x, waveformTop + WAVEFORM_HEIGHT);
+    context.lineTo(x, waveformTop + metrics.waveformHeight);
     context.stroke();
   }
 
-  context.fillStyle = "rgba(4, 7, 13, .42)";
-  context.fillRect(0, MARKER_TOP, surfaceWidth, MARKER_HEIGHT);
-  context.strokeStyle = "rgba(121, 143, 171, .22)";
-  context.lineWidth = 0.6;
+  context.strokeStyle = TIMELINE_COLORS.laneDivider;
+  context.lineWidth = 1;
   context.beginPath();
-  context.moveTo(0, MARKER_TOP + EVENT_STRIP_HEIGHT + 0.5);
-  context.lineTo(surfaceWidth, MARKER_TOP + EVENT_STRIP_HEIGHT + 0.5);
+  context.moveTo(0, metrics.markerTop + metrics.eventHeight + 0.5);
+  context.lineTo(surfaceWidth, metrics.markerTop + metrics.eventHeight + 0.5);
   for (let lane = 0; lane < 6; lane += 1) {
-    const laneTop = GROUND_TOP + lane * GROUND_LANE_HEIGHT;
+    const laneTop = metrics.groundTop + lane * metrics.laneHeight;
     if (lane % 2 === 0) {
-      context.fillStyle = "rgba(86, 199, 238, .035)";
-      context.fillRect(0, laneTop, surfaceWidth, GROUND_LANE_HEIGHT);
+      context.fillStyle = TIMELINE_COLORS.alternateLane;
+      context.fillRect(0, laneTop, surfaceWidth, metrics.laneHeight);
     }
-    context.moveTo(0, laneTop + GROUND_LANE_HEIGHT + 0.5);
-    context.lineTo(surfaceWidth, laneTop + GROUND_LANE_HEIGHT + 0.5);
+    context.moveTo(0, laneTop + metrics.laneHeight + 0.5);
+    context.lineTo(surfaceWidth, laneTop + metrics.laneHeight + 0.5);
   }
   context.stroke();
-  context.font = '6px "Segoe UI Variable", "Microsoft YaHei UI", sans-serif';
-  context.textBaseline = "middle";
-  context.fillStyle = "rgba(151, 174, 205, .48)";
-  context.fillText("E", 2, MARKER_TOP + EVENT_STRIP_HEIGHT / 2);
-  context.fillStyle = "rgba(86, 199, 238, .48)";
-  for (let lane = 0; lane < 6; lane += 1) {
-    context.fillText(String(lane), 2, GROUND_TOP + (lane + 0.5) * GROUND_LANE_HEIGHT);
+  if (metrics.laneHeight >= 10) {
+    context.font = '10px "Inter Variable", "Microsoft YaHei UI", sans-serif';
+    context.textBaseline = "middle";
+    context.fillStyle = TIMELINE_COLORS.measureText;
+    for (let lane = 0; lane < 6; lane += 1) {
+      context.fillText(String(lane), 3, metrics.groundTop + (lane + 0.5) * metrics.laneHeight);
+    }
+    context.textBaseline = "top";
   }
-  context.textBaseline = "top";
-  context.font = '9px "Segoe UI Variable", "Microsoft YaHei UI", sans-serif';
 
   const selected = new Set(selectedIds);
   if (!detailedMarkers) {
-    drawDensityMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus);
+    drawDensityMarkers(context, visibleObjects, selected, view, surfaceWidth, metrics, controlEventFocus);
   } else {
-    drawDetailedMarkers(context, visibleObjects, selected, view, surfaceWidth, controlEventFocus, timing);
+    drawDetailedMarkers(context, visibleObjects, selected, view, surfaceWidth, metrics, controlEventFocus, timing);
   }
 
   if (loopRange) {
     const startX = timelineXAtTime(loopRange.startUs, view, surfaceWidth);
     const endX = timelineXAtTime(loopRange.endUs, view, surfaceWidth);
     context.fillStyle = loopEnabled ? "rgba(178, 115, 255, .28)" : "rgba(126, 103, 164, .17)";
-    context.fillRect(startX, 0, endX - startX, RULER_HEIGHT);
+    context.fillRect(startX, 0, endX - startX, metrics.rulerHeight);
     context.strokeStyle = loopEnabled ? TIMELINE_COLORS.beatZero : "#75688c";
     context.lineWidth = 1.4;
-    context.strokeRect(startX + 0.5, 0.5, Math.max(1, endX - startX - 1), RULER_HEIGHT - 1);
+    context.strokeRect(startX + 0.5, 0.5, Math.max(1, endX - startX - 1), metrics.rulerHeight - 1);
   }
 }
 
@@ -241,6 +249,7 @@ function drawDensityMarkers(
   selected: ReadonlySet<string>,
   view: TimelineView,
   surfaceWidth: number,
+  metrics: TimelineMetrics,
   controlEventFocus: ControlEventFocus,
 ): void {
   const binCount = Math.max(1, Math.floor(surfaceWidth));
@@ -260,9 +269,9 @@ function drawDensityMarkers(
         : object.direction === "left"
           ? flickLeftBins
           : flickRightBins;
-      const vertical = timelineObjectBandBounds(object);
-      const laneStart = Math.max(0, Math.min(5, Math.floor((vertical.top - GROUND_TOP) / GROUND_LANE_HEIGHT)));
-      const laneEnd = Math.max(laneStart + 1, Math.min(6, Math.ceil((vertical.bottom - GROUND_TOP) / GROUND_LANE_HEIGHT)));
+      const vertical = timelineObjectBandBounds(object, metrics);
+      const laneStart = Math.max(0, Math.min(5, Math.floor((vertical.top - metrics.groundTop) / metrics.laneHeight)));
+      const laneEnd = Math.max(laneStart + 1, Math.min(6, Math.ceil((vertical.bottom - metrics.groundTop) / metrics.laneHeight)));
       for (let lane = laneStart; lane < laneEnd; lane += 1) targetBins[lane][x] += 1;
     }
     if (isGroundTimelineObject(object)) {
@@ -292,19 +301,19 @@ function drawDensityMarkers(
       if (bins[x] === 0) continue;
       context.fillStyle = timelineObjectColor(kind);
       context.globalAlpha = (controlEventFocus === kind ? 0.42 : 0.24) + bins[x] / maximum * 0.5;
-      context.fillRect(x, MARKER_TOP + 1, 1, EVENT_STRIP_HEIGHT - 2);
+      context.fillRect(x, metrics.markerTop + 1, 1, metrics.eventHeight - 2);
     }
     for (let lane = 0; lane < 6; lane += 1) {
       if (groundBins[lane][x] === 0) continue;
       context.fillStyle = TIMELINE_COLORS.ground;
       context.globalAlpha = 0.24 + groundBins[lane][x] / maximum * 0.58;
-      context.fillRect(x, GROUND_TOP + lane * GROUND_LANE_HEIGHT + 0.5, 1, Math.max(1, GROUND_LANE_HEIGHT - 1));
+      context.fillRect(x, metrics.groundTop + lane * metrics.laneHeight + 0.5, 1, Math.max(1, metrics.laneHeight - 1));
     }
     for (let lane = 0; lane < 6; lane += 1) {
       if (skyAreaBins[lane][x] === 0) continue;
       context.fillStyle = TIMELINE_COLORS.sky;
       context.globalAlpha = 0.1 + skyAreaBins[lane][x] / maximum * 0.28;
-      context.fillRect(x, GROUND_TOP + lane * GROUND_LANE_HEIGHT + 0.5, 1, Math.max(1, GROUND_LANE_HEIGHT - 1));
+      context.fillRect(x, metrics.groundTop + lane * metrics.laneHeight + 0.5, 1, Math.max(1, metrics.laneHeight - 1));
     }
     for (const [bins, color] of [
       [flickLeftBins, TIMELINE_COLORS.flickLeft],
@@ -314,7 +323,7 @@ function drawDensityMarkers(
         if (bins[lane][x] === 0) continue;
         context.fillStyle = color;
         context.globalAlpha = 0.24 + bins[lane][x] / maximum * 0.52;
-        context.fillRect(x, GROUND_TOP + lane * GROUND_LANE_HEIGHT + 0.5, 1, Math.max(1, GROUND_LANE_HEIGHT - 1));
+        context.fillRect(x, metrics.groundTop + lane * metrics.laneHeight + 0.5, 1, Math.max(1, metrics.laneHeight - 1));
       }
     }
   }
@@ -323,7 +332,7 @@ function drawDensityMarkers(
   for (const object of visibleObjects) {
     if (!selected.has(object.id)) continue;
     const x = timelineXAtTime(object.startUs, view, surfaceWidth);
-    const vertical = timelineObjectBandBounds(object);
+    const vertical = timelineObjectBandBounds(object, metrics);
     context.fillRect(Math.round(x) - 1, vertical.top, 2, Math.max(2, vertical.bottom - vertical.top));
   }
 }
@@ -334,6 +343,7 @@ function drawDetailedMarkers(
   selected: ReadonlySet<string>,
   view: TimelineView,
   surfaceWidth: number,
+  metrics: TimelineMetrics,
   controlEventFocus: ControlEventFocus,
   timing: TimingMap,
 ): void {
@@ -345,7 +355,7 @@ function drawDetailedMarkers(
   for (const object of drawingOrder) {
     const startX = timelineXAtTime(object.startUs, view, surfaceWidth);
     const endX = timelineXAtTime(object.endUs, view, surfaceWidth);
-    const vertical = timelineObjectBandBounds(object);
+    const vertical = timelineObjectBandBounds(object, metrics);
     const objectHeight = Math.max(2, vertical.bottom - vertical.top);
     const skyObject = isSkyTimelineObject(object);
     const focusedEvent = (object.kind === "tempo" || object.kind === "scroll-speed")
@@ -369,7 +379,7 @@ function drawDetailedMarkers(
         context.fillRect(startX, (vertical.top + vertical.bottom) / 2 - 0.4, length, 0.8);
       }
       context.globalAlpha = 1;
-      context.fillStyle = "#285563";
+      context.fillStyle = "#3e91a0";
       context.fillRect(startX - 1.5, vertical.top, 3, objectHeight);
       context.fillStyle = core;
       context.fillRect(startX - 1.5, vertical.top, 3, cap);
@@ -382,7 +392,7 @@ function drawDetailedMarkers(
         context.strokeRect(startX - 1.5, vertical.top, Math.max(3, endX - startX), objectHeight);
       }
     } else if (object.kind === "sky-area") {
-      drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, startX, endX, vertical, objectHeight, timing);
+      drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, metrics, startX, endX, vertical, objectHeight, timing);
     } else if (object.kind === "flick") {
       const radius = Math.max(4, Math.min(7, objectHeight / 2 + (selected.has(object.id) ? 1 : 0)));
       const color = timelineFlickColor(object.direction ?? "right");
@@ -427,6 +437,7 @@ function drawSkyArea(
   selected: boolean,
   view: TimelineView,
   surfaceWidth: number,
+  metrics: TimelineMetrics,
   startX: number,
   endX: number,
   vertical: { top: number; bottom: number },
@@ -452,8 +463,8 @@ function drawSkyArea(
       const timeUs = segment.startUs + (visualEndUs - segment.startUs) * progress;
       const bounds = timelineSkySegmentBoundsAt(segment, progress);
       const x = timelineXAtTime(timeUs, view, surfaceWidth);
-      leftPoints.push({ x, y: skyCoordinateY(bounds.left) + 0.5 });
-      rightPoints.push({ x, y: skyCoordinateY(bounds.right) - 0.5 });
+      leftPoints.push({ x, y: skyCoordinateY(bounds.left, metrics) + 0.5 });
+      rightPoints.push({ x, y: skyCoordinateY(bounds.right, metrics) - 0.5 });
     }
     context.beginPath();
     context.moveTo(leftPoints[0].x, leftPoints[0].y);

@@ -5,6 +5,7 @@ import {
   timelineFlickColor,
   timelineFlickMarkerShape,
   timelineMarkerAt,
+  timelineMetrics,
   timelineObjectBandBounds,
 } from "../src/components/timeline/timelineGeometry";
 import {
@@ -116,9 +117,11 @@ describe("timeline model", () => {
     );
     const objects = timelineObjects(chart);
     const view = { startUs: 0, endUs: 2_000_000 };
-    const groundBounds = timelineObjectBandBounds(objects[0]);
+    const metrics = timelineMetrics(114, true);
+    const groundBounds = timelineObjectBandBounds(objects[0], metrics);
     const x = timelineXAtTime(1_000_000, view, 1_000);
     expect(timelineMarkerAt({
+      metrics,
       x,
       y: (groundBounds.top + groundBounds.bottom) / 2,
       detailedMarkers: true,
@@ -127,6 +130,7 @@ describe("timeline model", () => {
       surfaceWidth: 1_000,
     })?.id).toBe("sky");
     expect(timelineMarkerAt({
+      metrics,
       x,
       y: (groundBounds.top + groundBounds.bottom) / 2,
       detailedMarkers: false,

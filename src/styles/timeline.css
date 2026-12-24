@@ -1,0 +1,108 @@
+.timeline-dock { container: timeline / inline-size; }
+.timeline-workspace {
+  height: 100%;
+  display: grid;
+  grid-template-rows: var(--timeline-controls-height) minmax(0, 1fr);
+  min-width: 0;
+  background: var(--surface-0);
+  font-variant-numeric: tabular-nums;
+}
+.timeline-controls, .timeline-tail, .timeline-clock { display: flex; align-items: center; gap: 3px; }
+.timeline-controls {
+  height: var(--timeline-controls-height);
+  padding: 0 9px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.timeline-controls .ui-icon { width: 16px; height: 16px; }
+.timeline-controls .timeline-collapse { color: var(--text-secondary); background: transparent; font-weight: var(--weight-strong); }
+.timeline-controls button:focus-visible { outline-offset: 0; }
+.timeline-controls .timeline-zoom-button { color: var(--text-secondary); min-width: 32px; }
+.timeline-zoom-button .ui-icon { width: 18px; height: 18px; }
+.timeline-clock {
+  min-width: 94px;
+  margin-inline: 5px;
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-medium);
+}
+.timeline-clock.playing { color: var(--cyan); }
+.timeline-tail { margin-left: auto; }
+.timeline-loop-toggle { --accent: var(--purple); --active-bg: var(--purple-soft); }
+.timeline-loop-clear { color: var(--danger); }
+.timeline-no-audio { color: var(--muted); margin-inline: auto 0; font-size: var(--type-label); white-space: nowrap; }
+.timeline-workspace.collapsed .timeline-controls button > span { display: none; }
+@container timeline (max-width: 860px) {
+  .timeline-no-audio { display: none; }
+  .timeline-controls { gap: 1px; padding-inline: 5px; }
+  .timeline-clock { min-width: 82px; }
+}
+@container timeline (max-width: 730px) {
+  .timeline-controls button:not(.timing-trigger) > span { display: none; }
+  .timeline-controls .ui-button { padding-inline: 5px; }
+}
+.timeline-surface {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  outline-offset: -2px;
+}
+.timeline-surface canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+.timeline-playhead {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  pointer-events: none;
+  background: var(--cyan-strong);
+  box-shadow: 0 0 6px var(--cyan);
+}
+.timeline-playhead::before {
+  content: ""; position: absolute; top: 0; left: -4px; width: 9px; height: 8px;
+  background: inherit; clip-path: polygon(0 0, 100% 0, 100% 46%, 50% 100%, 0 46%);
+}
+.timeline-playhead.playing { width: 2px; background: var(--text); }
+.timeline-tooltip {
+  position: absolute;
+  top: 20px;
+  padding: 4px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-panel);
+  font-size: var(--type-label);
+  pointer-events: none;
+}
+
+.timing-page { container: timing / size; }
+.timeline-timing-tools { padding-top: 12px; font-size: var(--type-label); font-variant-numeric: tabular-nums; }
+.timeline-timing-tools .ui-panel + .ui-panel { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.timeline-timing-tools .ui-panel h2 { font-size: var(--type-body); margin-bottom: 9px; }
+.timeline-timing-tools .ui-button { padding-inline: 6px; }
+.timing-row, .timing-bpm-input, .transient-nav, .timeline-timing-tools label, .metronome-group { display: flex; align-items: center; gap: 8px; }
+.timing-row { justify-content: space-between; }
+.timing-steps, .timing-pair { display: grid; gap: 4px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 7px; }
+.timing-pair { grid-template-columns: 1fr 1fr; }
+.timing-row output { font-size: var(--type-title); font-weight: var(--weight-strong); }
+.timeline-timing-tools .tap-tempo-button { width: 122px; background: var(--cyan-soft); border-color: transparent; color: var(--cyan); }
+.timing-bpm-input { flex: 1; min-width: 0; }
+.timing-bpm-input span { color: var(--muted); flex: none; }
+.timing-bpm-input input { width: 100%; font-size: var(--type-body); }
+.timeline-beat-zero { color: var(--purple); }
+.timing-value { color: var(--text-secondary); overflow-wrap: anywhere; }
+.transient-nav { gap: 5px; }
+.transient-nav span { min-width: 40px; text-align: center; }
+.transient-group label { color: var(--muted); }
+.metronome-group label { flex: 1; min-width: 0; }
+.metronome-group output { min-width: 40px; text-align: right; }
+.help-text { color: var(--muted); line-height: 1.65; font-size: var(--type-label); margin: 7px 0 0; }
+@container timing (max-height: 675px) {
+  .timeline-timing-tools { padding-block: 8px; }
+  .timeline-timing-tools .ui-panel + .ui-panel { margin-top: 7px; padding-top: 7px; }
+  .timeline-timing-tools .ui-panel h2 { margin-bottom: 4px; }
+  .timing-steps, .timing-pair, .timeline-timing-tools .help-text { margin-top: 4px; }
+}

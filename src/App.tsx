@@ -1,28 +1,22 @@
-import { editorShortcutsBlocked } from "./ui/focus";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   chartHitSoundEvents,
   createEmptyProject,
   createProjectFromNativeChart,
   DIFFICULTIES,
-  formatBeatPosition,
   parseNativeChart,
   projectBundleSchema,
   titleFromNativeFileName,
-  TimingMap,
   type ChartV1,
   type Difficulty,
 } from "./core";
 import { AudioLoadSupersededError, audioTransport } from "./audio/AudioTransport";
 import { EMPTY_WAVEFORM, type WaveformData } from "./audio/waveform";
-import { Inspector } from "./components/Inspector";
+import { EditorWorkspace } from "./components/workspace/EditorWorkspace";
+import { useWorkspaceController } from "./components/workspace/useWorkspace";
 import { AboutDialog } from "./components/AboutDialog";
-import { PerspectiveEditor } from "./components/PerspectiveEditor";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
-import { TimelineScrubber } from "./components/TimelineScrubber";
-import { Toolbar, type WorkspaceMode } from "./components/Toolbar";
-import { ToolPalette } from "./components/ToolPalette";
 import {
   createDesktopProject,
   desktopProjectAssetPath,
@@ -53,9 +47,7 @@ import { activeChart, useEditorStore } from "./store/editorStore";
 import {
   playbackPositionUs,
   setPlaybackPositionUs,
-  usePlaybackPositionStore,
 } from "./store/playbackPositionStore";
-import { ProfileBoundary } from "./performance/performanceProbe";
 
 interface AudioUiState {
   name?: string;
@@ -89,27 +81,14 @@ const emptyAudioState = (): AudioUiState => ({
   transientTimesUs: new Float64Array(),
 });
 
-function BeatStatus({ timing }: { timing: TimingMap }) {
-  const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
-  return <span>Beat {formatBeatPosition(timing, currentTimeUs)}</span>;
-}
-
-function StatusMessage() {
-  const statusMessage = useEditorStore((state) => state.statusMessage);
-  return <span className="status-message" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</span>;
-}
-
 export default function App() {
   const store = useEditorStore(useShallow((state) => ({
     activeDifficulty: state.activeDifficulty,
     addDifficulty: state.addDifficulty,
     alert: state.alert,
     bundle: state.bundle,
-    copySelected: state.copySelected,
     createImportedProject: state.createImportedProject,
     createProject: state.createProject,
-    cutSelected: state.cutSelected,
-    deleteSelected: state.deleteSelected,
     dirty: state.dirty,
     dismissAlert: state.dismissAlert,
     hitSoundVolume: state.hitSoundVolume,
@@ -119,23 +98,16 @@ export default function App() {
     loopEnabled: state.loopEnabled,
     loopRange: state.loopRange,
     markSaved: state.markSaved,
-    mirrorSelected: state.mirrorSelected,
     noteEditGesture: state.noteEditGesture,
-    pasteClipboard: state.pasteClipboard,
     playbackRate: state.playbackRate,
     playing: state.playing,
     projectPath: state.projectPath,
-    redo: state.redo,
     removeDifficulty: state.removeDifficulty,
     restoreAutosave: state.restoreAutosave,
     setLoopRange: state.setLoopRange,
     setPlaying: state.setPlaying,
     setStatusMessage: state.setStatusMessage,
-    setTool: state.setTool,
     showAlert: state.showAlert,
-    timelineCollapsed: state.timelineCollapsed,
-    timingToolsExpanded: state.timingToolsExpanded,
-    undo: state.undo,
   })));
   const chart = activeChart(store);
   const [audio, setAudio] = useState<AudioUiState>(emptyAudioState);
@@ -145,16 +117,11 @@ export default function App() {
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const [appDataReady, setAppDataReady] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("edit");
-  const [workspaceModeAnnouncement, setWorkspaceModeAnnouncement] = useState("");
-  const [activeWorkspaceDrawer, setActiveWorkspaceDrawer] = useState<"tools" | "inspector">();
+  const workspace = useWorkspaceController();
+  const { loadLayout, resetSession, preferences, timelineCollapsed } = workspace;
   const [previewSessionActive, setPreviewSessionActive] = useState(false);
   const [playbackPending, setPlaybackPending] = useState(false);
   const appDataInitializationRef = useRef(0);
-  const toolsDrawerRef = useRef<HTMLDivElement>(null);
-  const inspectorDrawerRef = useRef<HTMLDivElement>(null);
-  const toolsDrawerTriggerRef = useRef<HTMLButtonElement>(null);
-  const inspectorDrawerTriggerRef = useRef<HTMLButtonElement>(null);
   const audioRef = useRef(audio);
   const jacketRef = useRef(jacket);
   const assetLoadGenerationRef = useRef<Record<ProjectAssetKind, number>>({ audio: 0, jacket: 0 });
@@ -167,7 +134,6 @@ export default function App() {
   const playbackStartPendingRef = useRef(false);
   const previewSessionRef = useRef<PreviewSession | undefined>(undefined);
   const previewSessionTokenRef = useRef(0);
-  const timing = useMemo(() => chart ? new TimingMap(chart) : undefined, [chart]);
 
   const clearRecoveryData = useCallback(() => {
     void getAppDataRepository()
@@ -264,11 +230,9 @@ export default function App() {
     setPlaybackPositionUs(0);
     updateAudio(emptyAudioState());
     updateJacket({});
-    setWorkspaceMode("edit");
-    setWorkspaceModeAnnouncement("");
-    setActiveWorkspaceDrawer(undefined);
+    resetSession();
     return epoch;
-  }, [finishPreview, updateAudio, updateJacket]);
+  }, [finishPreview, resetSession, updateAudio, updateJacket]);
 
   const seekTo = useCallback((timeUs: number) => {
     finishPreview();
@@ -422,6 +386,8 @@ export default function App() {
       const result = await openDesktopProject();
       if (requestGeneration !== projectLoadGenerationRef.current) return;
       if (result) {
+        const state = useEditorStore.getState();
+        if (state.bundle && state.dirty && !window.confirm("当前工程有未保存修改，仍要打开其他工程吗？")) return;
         const epoch = beginProjectSession();
         store.loadProject(result.bundle, result.path);
         const projectIsCurrent = () => projectSessionEpochRef.current === epoch;
@@ -785,6 +751,7 @@ export default function App() {
           const state = useEditorStore.getState();
           state.setHitSoundVolume(preferences.hitSoundVolume);
           state.setMetronomeVolume(preferences.metronomeVolume);
+          if (preferences.layout) loadLayout(preferences.layout);
         }
         const autosave = await repository.readAutosave();
         if (!isCurrent()) return;
@@ -806,7 +773,7 @@ export default function App() {
         ++appDataInitializationRef.current;
       }
     };
-  }, [beginProjectSession]);
+  }, [beginProjectSession, loadLayout]);
 
   useEffect(() => {
     if (!appDataReady) return;
@@ -816,132 +783,12 @@ export default function App() {
           schemaVersion: PREFERENCES_SCHEMA_VERSION,
           hitSoundVolume: store.hitSoundVolume,
           metronomeVolume: store.metronomeVolume,
+          layout: { ...preferences, timelineCollapsed },
         }))
         .catch((error) => console.warn("Unable to save application preferences", error));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [appDataReady, store.hitSoundVolume, store.metronomeVolume]);
-
-  const toggleWorkspaceMode = useCallback(() => {
-    const nextMode: WorkspaceMode = workspaceMode === "edit" ? "focus" : "edit";
-    setActiveWorkspaceDrawer(undefined);
-    setWorkspaceMode(nextMode);
-    setWorkspaceModeAnnouncement(nextMode === "focus" ? "已进入沉浸模式" : "已返回编辑模式");
-  }, [workspaceMode]);
-
-  const closeWorkspaceDrawer = useCallback((restoreFocus = true) => {
-    const closingDrawer = activeWorkspaceDrawer;
-    setActiveWorkspaceDrawer(undefined);
-    if (!restoreFocus || !closingDrawer) return;
-    window.requestAnimationFrame(() => {
-      const trigger = closingDrawer === "tools"
-        ? toolsDrawerTriggerRef.current
-        : inspectorDrawerTriggerRef.current;
-      trigger?.focus({ preventScroll: true });
-    });
-  }, [activeWorkspaceDrawer]);
-
-  const toggleWorkspaceDrawer = useCallback((drawer: "tools" | "inspector") => {
-    setActiveWorkspaceDrawer((current) => current === drawer ? undefined : drawer);
-  }, []);
-
-  useEffect(() => {
-    if (!activeWorkspaceDrawer) return;
-    const focusTimer = window.setTimeout(() => {
-      const drawer = activeWorkspaceDrawer === "tools" ? toolsDrawerRef.current : inspectorDrawerRef.current;
-      drawer?.focus({ preventScroll: true });
-    }, 220);
-    return () => window.clearTimeout(focusTimer);
-  }, [activeWorkspaceDrawer]);
-
-  useEffect(() => {
-    if (!activeWorkspaceDrawer) return;
-    const drawer = activeWorkspaceDrawer === "tools"
-      ? toolsDrawerRef.current
-      : inspectorDrawerRef.current;
-    if (!drawer) return;
-    const onDrawerKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-      const focusable = Array.from(drawer.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
-      )).filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
-      if (focusable.length === 0) {
-        event.preventDefault();
-        drawer.focus({ preventScroll: true });
-        return;
-      }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === drawer)) {
-        event.preventDefault();
-        last.focus({ preventScroll: true });
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus({ preventScroll: true });
-      }
-    };
-    drawer.addEventListener("keydown", onDrawerKeyDown);
-    return () => drawer.removeEventListener("keydown", onDrawerKeyDown);
-  }, [activeWorkspaceDrawer]);
-
-  useEffect(() => {
-    const narrowWorkspace = window.matchMedia("(max-width: 980px)");
-    const clearDesktopDrawer = (event: MediaQueryListEvent) => {
-      if (!event.matches) setActiveWorkspaceDrawer(undefined);
-    };
-    narrowWorkspace.addEventListener("change", clearDesktopDrawer);
-    return () => narrowWorkspace.removeEventListener("change", clearDesktopDrawer);
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const editingText = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT";
-      const key = event.key.toLowerCase();
-      if (event.key === "Escape" && activeWorkspaceDrawer) {
-        event.preventDefault();
-        closeWorkspaceDrawer();
-      } else if (editorShortcutsBlocked(event)) {
-        return;
-      } else if (event.key === "F10" && store.bundle) {
-        event.preventDefault();
-        toggleWorkspaceMode();
-      } else if (!editingText && event.ctrlKey && key === "c") {
-        event.preventDefault();
-        store.copySelected();
-      } else if (!editingText && event.ctrlKey && key === "x") {
-        event.preventDefault();
-        store.cutSelected();
-      } else if (!editingText && event.ctrlKey && key === "v") {
-        event.preventDefault();
-        store.pasteClipboard();
-      } else if (event.ctrlKey && key === "s") {
-        event.preventDefault();
-        void doSave();
-      } else if (!editingText && event.ctrlKey && key === "z") {
-        event.preventDefault();
-        event.shiftKey ? store.redo() : store.undo();
-      } else if (!editingText && event.ctrlKey && key === "y") {
-        event.preventDefault();
-        store.redo();
-      } else if (!editingText && (event.key === "Delete" || event.key === "Backspace")) {
-        event.preventDefault();
-        store.deleteSelected();
-      } else if (!editingText && event.code === "Space") {
-        event.preventDefault();
-        if (!document.querySelector(".timeline-surface:hover")) togglePlayback();
-      } else if (!editingText && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        const shortcuts = ["tap", "hold", "flick-left", "flick-right", "sky-area", "tempo", "scroll", "lane"] as const;
-        const index = Number(event.key) - 1;
-        if (index >= 0 && index < shortcuts.length) store.setTool(shortcuts[index]);
-        if (key === "v") store.setTool("select");
-        if (key === "r") store.setTool("time-range");
-        if (key === "m") store.mirrorSelected();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeWorkspaceDrawer, closeWorkspaceDrawer, doSave, store, togglePlayback, toggleWorkspaceMode]);
+  }, [appDataReady, store.hitSoundVolume, store.metronomeVolume, preferences, timelineCollapsed]);
 
   const requestNewProject = useCallback(() => {
     if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
@@ -1026,174 +873,61 @@ export default function App() {
     ? DIFFICULTIES.filter((difficulty) => !store.bundle?.charts[difficulty])
     : DIFFICULTIES;
 
-  if (!store.bundle || !store.activeDifficulty || !chart || !timing) {
-    return (
-      <>
-        <WelcomeScreen
-          onAbout={() => setAboutOpen(true)}
-          desktopRuntime={isTauriRuntime()}
-          onNew={() => { setNativeImport(undefined); setRequireFolderName(false); setDifficultyDialog("create"); }}
-          onOpen={doOpen}
-          onPortableProject={loadPortable}
-          onNativeChartFile={importNativeFile}
-          onDesktopNativeChart={pickDesktopNativeChart}
-        />
-        {difficultyDialog && (
-          <DifficultyDialog
-            key={difficultyDialog}
-            mode={difficultyDialog}
-            difficulties={dialogDifficulties}
-            desktopRuntime={isTauriRuntime()}
-            initialProjectName={nativeImport?.title}
-            requireFolderName={requireFolderName}
-            onCancel={() => { setRequireFolderName(false); setDifficultyDialog(undefined); }}
-            onSubmit={submitDifficulty}
-          />
-        )}
-        {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
-        <AboutDialog desktopRuntime={isTauriRuntime()} open={aboutOpen} onClose={() => setAboutOpen(false)} />
-      </>
-    );
-  }
+  const desktopRuntime = isTauriRuntime();
+  const project = {
+    desktopRuntime,
+    onNew: requestNewProject,
+    onOpen: doOpen,
+    onPortableProject: loadPortable,
+    onNativeChartFile: importNativeFile,
+    onDesktopNativeChart: pickDesktopNativeChart,
+  };
+  const onAbout = () => setAboutOpen(true);
 
   return (
     <>
-      <div
-        className={`app-shell workspace-mode-${workspaceMode}`}
-        data-workspace-mode={workspaceMode}
-      >
-        <Toolbar
-          audioName={audio.name}
-          jacketName={jacket.name}
-          audioMissing={audio.missing}
-          jacketMissing={jacket.missing}
-          desktopRuntime={isTauriRuntime()}
-          onAudioFile={(file) => { void importProjectAsset("audio", file); }}
-          onJacketFile={(file) => { void importProjectAsset("jacket", file); }}
-          onDesktopAudio={pickDesktopAudio}
-          onDesktopJacket={pickDesktopJacket}
-          onPortableProject={loadPortable}
-          onNew={requestNewProject}
-          onAddDifficulty={() => setDifficultyDialog("add")}
-          onRemoveDifficulty={requestRemoveDifficulty}
-          onSave={doSave}
-          onTogglePlayback={togglePlayback}
-          previewSessionActive={previewSessionActive}
-          previewDisabled={store.playing || playbackPending || audioTransport.isPlaying()}
-          playbackPending={playbackPending}
-          onPreviewPressStart={beginPreviewPress}
-          onPreviewPressEnd={() => { finishPreview(); }}
-          onPreviewPressCancel={() => { finishPreview(); }}
-          onSeek={seekTo}
-          onAbout={() => setAboutOpen(true)}
-          workspaceMode={workspaceMode}
-          onToggleWorkspaceMode={toggleWorkspaceMode}
+      {chart && store.bundle && store.activeDifficulty ? (
+        <EditorWorkspace
+          workspace={workspace}
+          chart={chart}
+          audio={audio}
+          onScrubStart={pauseForEditorInteraction}
+          toolbar={{
+            project,
+            resources: {
+              audioName: audio.name,
+              jacketName: jacket.name,
+              audioMissing: audio.missing,
+              jacketMissing: jacket.missing,
+              desktopRuntime,
+              onAudioFile: (file) => { void importProjectAsset("audio", file); },
+              onJacketFile: (file) => { void importProjectAsset("jacket", file); },
+              onDesktopAudio: pickDesktopAudio,
+              onDesktopJacket: pickDesktopJacket,
+            },
+            onAddDifficulty: () => setDifficultyDialog("add"),
+            onRemoveDifficulty: requestRemoveDifficulty,
+            onSave: doSave,
+            onTogglePlayback: togglePlayback,
+            previewSessionActive,
+            previewDisabled: store.playing || playbackPending || audioTransport.isPlaying(),
+            playbackPending,
+            onPreviewPressStart: beginPreviewPress,
+            onPreviewPressEnd: () => { finishPreview(); },
+            onPreviewPressCancel: () => { finishPreview(); },
+            onSeek: seekTo,
+            onAbout,
+          }}
         />
-        <main
-          className={`workspace ${activeWorkspaceDrawer ? `drawer-${activeWorkspaceDrawer}-open` : ""}`}
-          aria-label="制谱工作区"
-          data-canvas-interaction={activeWorkspaceDrawer ? "blocked" : "active"}
-          data-timeline-collapsed={store.timelineCollapsed}
-          data-timing-tools-expanded={store.timingToolsExpanded}
-        >
-          <div
-            ref={toolsDrawerRef}
-            id="workspace-tools-panel"
-            className="workspace-panel workspace-tools-panel"
-            role={activeWorkspaceDrawer === "tools" ? "dialog" : "region"}
-            aria-modal={activeWorkspaceDrawer === "tools" ? true : undefined}
-            aria-label="制谱工具"
-            tabIndex={-1}
-          >
-            <ToolPalette />
-          </div>
-          <section
-            id="chart-editor-panel"
-            role="tabpanel"
-            aria-labelledby={`difficulty-tab-${store.activeDifficulty}`}
-            className={`editor-center with-timeline ${store.timelineCollapsed ? "timeline-collapsed" : "timeline-expanded"} ${store.timingToolsExpanded ? "timing-open" : "timing-closed"}`}
-            inert={activeWorkspaceDrawer ? true : undefined}
-          >
-            <TimelineScrubber
-              chart={chart}
-              waveform={audio.waveform}
-              transientTimesUs={audio.transientTimesUs}
-              durationUs={audio.durationUs}
-              onScrubStart={pauseForEditorInteraction}
-              onSeek={seekTo}
-            />
-            <ProfileBoundary id="perspective-editor">
-              <PerspectiveEditor
-                chart={chart}
-                onSelectionIntent={pauseForEditorInteraction}
-                onSeek={seekTo}
-              />
-            </ProfileBoundary>
-            <footer className="statusbar">
-              <span className="status-dot" />
-              <StatusMessage />
-              <span className="status-spacer" />
-              <ProfileBoundary id="time-readout">
-                <BeatStatus timing={timing} />
-              </ProfileBoundary>
-              <span>{chart.notes.length} notes</span>
-              <span>{chart.events.length} events</span>
-            </footer>
-          </section>
-          <div
-            ref={inspectorDrawerRef}
-            id="workspace-inspector-panel"
-            className="workspace-panel workspace-inspector-panel"
-            role={activeWorkspaceDrawer === "inspector" ? "dialog" : "region"}
-            aria-modal={activeWorkspaceDrawer === "inspector" ? true : undefined}
-            aria-label="属性检查器"
-            tabIndex={-1}
-          >
-            <ProfileBoundary id="inspector">
-              <Inspector />
-            </ProfileBoundary>
-          </div>
-          <div className="workspace-drawer-controls" aria-label="工作区面板">
-            <button
-              ref={toolsDrawerTriggerRef}
-              className="workspace-drawer-trigger tools-trigger"
-              type="button"
-              aria-controls="workspace-tools-panel"
-              aria-expanded={activeWorkspaceDrawer === "tools"}
-              onClick={() => toggleWorkspaceDrawer("tools")}
-            >
-              工具
-            </button>
-            <button
-              ref={inspectorDrawerTriggerRef}
-              className="workspace-drawer-trigger inspector-trigger"
-              type="button"
-              aria-controls="workspace-inspector-panel"
-              aria-expanded={activeWorkspaceDrawer === "inspector"}
-              onClick={() => toggleWorkspaceDrawer("inspector")}
-            >
-              检查器
-            </button>
-          </div>
-          {activeWorkspaceDrawer && (
-            <button
-              className="workspace-drawer-backdrop"
-              type="button"
-              aria-label="关闭工作区面板"
-              onClick={() => closeWorkspaceDrawer()}
-            />
-          )}
-        </main>
-        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {workspaceModeAnnouncement}
-        </span>
-      </div>
+      ) : (
+        <WelcomeScreen {...project} onAbout={onAbout} />
+      )}
       {difficultyDialog && (
         <DifficultyDialog
           key={difficultyDialog}
           mode={difficultyDialog}
           difficulties={dialogDifficulties}
-          desktopRuntime={isTauriRuntime()}
+          desktopRuntime={desktopRuntime}
           initialProjectName={nativeImport?.title}
           requireFolderName={requireFolderName}
           onCancel={() => { setRequireFolderName(false); setDifficultyDialog(undefined); }}
@@ -1201,7 +935,7 @@ export default function App() {
         />
       )}
       {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
-      <AboutDialog desktopRuntime={isTauriRuntime()} open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <AboutDialog desktopRuntime={desktopRuntime} open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
   );
 }

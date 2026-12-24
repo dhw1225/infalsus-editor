@@ -139,7 +139,8 @@ describe("timing workflow store commands", () => {
     state.setMetronomeVolume(0.23);
     state.setWaveformGain(8);
     state.setControlEventFocus("scroll-speed");
-    state.setTimingToolsExpanded(false);
+    state.setTimingToolsExpanded(true);
+    state.setTimelineCollapsed(true);
     expect(useEditorStore.getState()).toMatchObject({
       dirty: false,
       past: [],
@@ -147,7 +148,8 @@ describe("timing workflow store commands", () => {
       metronomeVolume: 0.23,
       waveformGain: 8,
       controlEventFocus: "scroll-speed",
-      timingToolsExpanded: false,
+      timingToolsExpanded: true,
+      timelineCollapsed: true,
     });
 
     expect(state.addDifficulty("ultimate", "")).toBe(true);
@@ -157,7 +159,8 @@ describe("timing workflow store commands", () => {
       metronomeVolume: 0.23,
       waveformGain: 8,
       controlEventFocus: "scroll-speed",
-      timingToolsExpanded: false,
+      timingToolsExpanded: true,
+      timelineCollapsed: true,
     });
 
     state.loadProject(createEmptyProject("minimal", "", "Fresh Session"));
@@ -166,7 +169,8 @@ describe("timing workflow store commands", () => {
       metronomeVolume: 0.23,
       waveformGain: 1,
       controlEventFocus: "all",
-      timingToolsExpanded: true,
+      timingToolsExpanded: false,
+      timelineCollapsed: true,
     });
   });
 });

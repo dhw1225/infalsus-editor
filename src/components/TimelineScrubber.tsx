@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { useWorkspace } from "./workspace/useWorkspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   normalizeLoopRange,
@@ -18,12 +20,13 @@ import { renderTimelineCanvas } from "./timeline/timelineCanvasRenderer";
 import { TimelineControls } from "./timeline/TimelineControls";
 import { TimelineTimingTools } from "./timeline/TimelineTimingTools";
 import { TimelineOverlay } from "./timeline/TimelineOverlay";
-import { TIMELINE_ZOOM_FACTOR } from "./timeline/timelineGeometry";
+import { TIMELINE_ZOOM_FACTOR, timelineMetrics } from "./timeline/timelineGeometry";
 import { useTimelineGestures } from "./timeline/useTimelineGestures";
 import { useTimelineViewport } from "./timeline/useTimelineViewport";
 import { measurePerformance } from "../performance/performanceProbe";
 
 interface TimelineScrubberProps {
+  timingHost: HTMLDivElement | null;
   chart: ChartV1;
   waveform: WaveformData;
   transientTimesUs: Float64Array;
@@ -53,6 +56,7 @@ export function clampTimelineTimeUs(currentTimeUs: number, durationUs: number): 
 }
 
 export function TimelineScrubber({
+  timingHost,
   chart,
   waveform,
   transientTimesUs,
@@ -66,17 +70,18 @@ export function TimelineScrubber({
   const snapEnabled = useEditorStore((state) => state.snapEnabled);
   const snapSubdivision = useEditorStore((state) => state.snapSubdivision);
   const timelineView = useEditorStore((state) => state.timelineView);
-  const timelineCollapsed = useEditorStore((state) => state.timelineCollapsed);
+  const workspace = useWorkspace();
+  const focus = workspace.mode === "focus";
+  const timelineCollapsed = focus || workspace.timelineCollapsed;
   const loopRange = useEditorStore((state) => state.loopRange);
   const loopEnabled = useEditorStore((state) => state.loopEnabled);
-  const timingToolsExpanded = useEditorStore((state) => state.timingToolsExpanded);
+  const timingToolsExpanded = workspace.showTiming && workspace.inspectorOpen;
   const waveformGain = useEditorStore((state) => state.waveformGain);
   const controlEventFocus = useEditorStore((state) => state.controlEventFocus);
   const setTimelineView = useEditorStore((state) => state.setTimelineView);
   const setTimelineCollapsed = useEditorStore((state) => state.setTimelineCollapsed);
   const setLoopRange = useEditorStore((state) => state.setLoopRange);
   const setLoopEnabled = useEditorStore((state) => state.setLoopEnabled);
-  const setTimingToolsExpanded = useEditorStore((state) => state.setTimingToolsExpanded);
   const navigateTimelineObject = useEditorStore((state) => state.navigateTimelineObject);
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
   const setCurrentBpm = useEditorStore((state) => state.setCurrentBpm);
@@ -97,6 +102,8 @@ export function TimelineScrubber({
     stopAutoFollow,
     surfaceRef,
     surfaceWidth,
+    surfaceHeight,
+    devicePixelRatio,
     updateAutoFollow,
     view,
     zoomAt,
@@ -108,6 +115,7 @@ export function TimelineScrubber({
     timelineView,
     setTimelineView,
   });
+  const metrics = useMemo(() => timelineMetrics(surfaceHeight, waveform.levels.length > 0), [surfaceHeight, waveform.levels.length]);
   const visibleObjects = useMemo(
     () => measurePerformance("timeline-window-query", () => (
       objects.filter((object) => {
@@ -124,7 +132,7 @@ export function TimelineScrubber({
     && (view.endUs - view.startUs) / Math.max(1, surfaceWidth) <= 100_000;
 
   useEffect(() => {
-    if (timelineCollapsed) return;
+    if (timelineCollapsed || metrics.surfaceHeight <= 1) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     measurePerformance("timeline-canvas", () => renderTimelineCanvas(canvas, {
@@ -133,7 +141,8 @@ export function TimelineScrubber({
       timing,
       view,
       surfaceWidth,
-      devicePixelRatio: window.devicePixelRatio,
+      metrics,
+      devicePixelRatio,
       visibleObjects,
       selectedIds,
       snapSubdivision,
@@ -155,6 +164,8 @@ export function TimelineScrubber({
     selectedIds,
     snapSubdivision,
     surfaceWidth,
+    metrics,
+    devicePixelRatio,
     timelineCollapsed,
     timing,
     view,
@@ -174,6 +185,7 @@ export function TimelineScrubber({
     snappedLoopTime,
   } = useTimelineGestures({
     view,
+    metrics,
     surfaceWidth,
     detailedMarkers,
     visibleObjects,
@@ -238,6 +250,7 @@ export function TimelineScrubber({
   return (
     <section
       className={`timeline-workspace ${timelineCollapsed ? "collapsed" : "expanded"} ${timingToolsExpanded ? "timing-open" : "timing-closed"}`}
+      id="timeline-workspace"
       data-testid="timeline-scrubber"
       data-collapsed={timelineCollapsed}
       data-view-start-us={view.startUs}
@@ -259,25 +272,26 @@ export function TimelineScrubber({
       <TimelineControls
         collapsed={timelineCollapsed}
         playing={playing}
-        tapEstimate={tapEstimate}
+        focus={focus}
+        waveformAvailable={waveform.levels.length > 0}
         loopEnabled={loopEnabled}
         hasLoopRange={loopRange !== undefined}
         timingToolsExpanded={timingToolsExpanded}
         onToggleCollapsed={() => setTimelineCollapsed(!timelineCollapsed)}
         onNavigate={navigate}
-        onTapTempo={tapTempo}
-        onApplyTapTempo={applyTapTempo}
-        onResetTapTempo={resetTapTempo}
         onCenter={() => centerOn(playbackPositionUs())}
         onFit={fitTimeline}
         onZoomIn={() => zoomAt(1 / TIMELINE_ZOOM_FACTOR)}
         onZoomOut={() => zoomAt(TIMELINE_ZOOM_FACTOR)}
-        onToggleTimingTools={() => setTimingToolsExpanded(!timingToolsExpanded)}
+        onToggleTimingTools={() => workspace.activatePanel(!timingToolsExpanded)}
         onToggleLoop={toggleLoop}
         onClearLoop={() => setLoopRange(undefined)}
       />
-      {!timelineCollapsed && timingToolsExpanded && (
+      {timingHost && timingToolsExpanded && createPortal(
         <TimelineTimingTools
+          onTapTempo={tapTempo}
+          onApplyTapTempo={applyTapTempo}
+          onResetTapTempo={resetTapTempo}
           chart={chart}
           tapEstimate={tapEstimate}
           transientTimesUs={transientTimesUs}
@@ -286,12 +300,15 @@ export function TimelineScrubber({
           onSeek={onSeek}
           onCenter={centerOn}
           onActiveTransient={setActiveTransientUs}
-        />
+        />,
+        timingHost,
       )}
       {!timelineCollapsed && (
         <div
           ref={surfaceRef}
           className="timeline-surface"
+          data-ground-top={metrics.groundTop}
+          data-lane-height={metrics.laneHeight}
           role="application"
           aria-label="音频波形与谱面时间轴"
           tabIndex={0}
@@ -304,7 +321,6 @@ export function TimelineScrubber({
         >
           <canvas ref={canvasRef} aria-hidden="true" />
           <TimelineOverlay
-            waveformAvailable={waveform.levels.length > 0}
             surfaceWidth={surfaceWidth}
             playing={playing}
             hovered={hovered}

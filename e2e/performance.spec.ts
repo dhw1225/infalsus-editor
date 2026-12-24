@@ -239,6 +239,7 @@ test("bounds scene resources across 1k and 30k charts, seeks, resize, and projec
   }
 
   page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "工程菜单", exact: true }).click();
   await page.getByRole("button", { name: "新建", exact: true }).click();
   const projectDialog = page.getByRole("dialog");
   await projectDialog.getByLabel("工程名").fill("Resource Switch Probe");

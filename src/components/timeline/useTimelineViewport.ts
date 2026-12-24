@@ -30,7 +30,7 @@ export function useTimelineViewport({
   const surfaceRef = useRef<HTMLDivElement>(null);
   const autoFollowingRef = useRef(false);
   const waveformIdentityRef = useRef(waveform);
-  const [surfaceWidth, setSurfaceWidth] = useState(1);
+  const [surface, setSurface] = useState({ width: 1, height: 1, dpr: 1 });
   const contentBounds = useMemo(
     () => timelineContentBounds(chart, durationUs),
     [chart, durationUs],
@@ -56,12 +56,23 @@ export function useTimelineViewport({
   }, [contentBounds, setTimelineView, waveform]);
 
   useEffect(() => {
-    const surface = surfaceRef.current;
-    if (!surface) return;
-    const observer = new ResizeObserver(() => setSurfaceWidth(Math.max(1, surface.clientWidth)));
-    observer.observe(surface);
-    setSurfaceWidth(Math.max(1, surface.clientWidth));
-    return () => observer.disconnect();
+    const element = surfaceRef.current;
+    if (!element) return;
+    const measure = () => {
+      const width = Math.max(1, element.clientWidth);
+      const height = Math.max(1, element.clientHeight);
+      const dpr = window.devicePixelRatio;
+      setSurface((last) => last.width === width && last.height === height && last.dpr === dpr
+        ? last : { width, height, dpr });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    window.addEventListener("resize", measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [timelineCollapsed]);
 
   const updateAutoFollow = useCallback((currentTimeUs: number, playing: boolean) => {
@@ -109,7 +120,9 @@ export function useTimelineViewport({
     navigationBounds,
     stopAutoFollow,
     surfaceRef,
-    surfaceWidth,
+    surfaceWidth: surface.width,
+    surfaceHeight: surface.height,
+    devicePixelRatio: surface.dpr,
     updateAutoFollow,
     view,
     zoomAt,

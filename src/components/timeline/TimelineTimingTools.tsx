@@ -1,3 +1,5 @@
+import { Button } from "../../ui/Button";
+import { Panel } from "../../ui/Panel";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -23,6 +25,9 @@ const EVENT_FOCUS_OPTIONS: Array<{ value: ControlEventFocus; label: string }> = 
 interface TimelineTimingToolsProps {
   chart: ChartV1;
   tapEstimate?: number;
+  onTapTempo: () => void;
+  onApplyTapTempo: () => void;
+  onResetTapTempo: () => void;
   transientTimesUs: ArrayLike<number>;
   waveformAvailable: boolean;
   onPause: () => void;
@@ -90,6 +95,7 @@ function CurrentBpmControl({ chart, onPause }: { chart: ChartV1; onPause: () => 
 export function TimelineTimingTools({
   chart,
   tapEstimate,
+  onTapTempo, onApplyTapTempo, onResetTapTempo,
   transientTimesUs,
   waveformAvailable,
   onPause,
@@ -135,48 +141,80 @@ export function TimelineTimingTools({
   };
 
   return (
-    <div className="timeline-timing-tools" role="toolbar" aria-label="定时工具">
-      <div className="timing-tool-group bpm-group">
-        <CurrentBpmControl chart={chart} onPause={onPause} />
-        {[-0.1, -0.01, 0.01, 0.1].map((delta) => (
-          <button key={delta} type="button" onClick={() => mutate(() => state.nudgeCurrentBpm(delta))}>
-            {delta > 0 ? "+" : ""}{delta}
-          </button>
-        ))}
-        <button type="button" onClick={() => mutate(() => state.insertTempoEventAtCurrentTime(tapEstimate))}>插入变化</button>
-      </div>
-
-      <div className="timing-tool-group beat-zero-group">
-        <span className="timing-value" title={`${chart.baseTiming.offsetUs} µs`}>Beat 0 {(chart.baseTiming.offsetUs / 1_000).toFixed(3)} ms</span>
-        <button type="button" onClick={() => mutate(() => state.nudgeBeatZeroSubdivision(-1))}>−分音</button>
-        <button type="button" onClick={() => mutate(() => state.nudgeBeatZero(-10_000))}>−10 ms</button>
-        <button type="button" onClick={() => mutate(() => state.nudgeBeatZero(-1_000))}>−1 ms</button>
-        <button type="button" onClick={() => mutate(() => state.nudgeBeatZero(1_000))}>+1 ms</button>
-        <button type="button" onClick={() => mutate(() => state.nudgeBeatZero(10_000))}>+10 ms</button>
-        <button type="button" onClick={() => mutate(() => state.nudgeBeatZeroSubdivision(1))}>+分音</button>
-        <button type="button" className="timeline-beat-zero" onClick={() => mutate(() => state.alignBeatZeroToCurrentTime())}>设为第 1 拍</button>
-      </div>
-
-      <div className="timing-tool-group transient-group">
-        <button type="button" aria-label="上一个音频瞬态" disabled={previousTransient === undefined} onClick={() => navigateTransient(previousTransient)}>瞬态 ‹</button>
-        <span>{transientTimesUs.length} 个</span>
-        <button type="button" aria-label="下一个音频瞬态" disabled={nextTransient === undefined} onClick={() => navigateTransient(nextTransient)}>› 瞬态</button>
-        <label>波形<select aria-label="波形显示增益" value={state.waveformGain} disabled={!waveformAvailable} onChange={(event) => state.setWaveformGain(Number(event.target.value))}>
-          {WAVEFORM_GAINS.map((gain) => <option key={gain} value={gain}>{gain}×</option>)}
-        </select></label>
-      </div>
-
-      <div className="timing-tool-group metronome-group">
-        <button type="button" className={state.metronomeEnabled ? "active" : ""} aria-pressed={state.metronomeEnabled} onClick={() => state.setMetronomeEnabled(!state.metronomeEnabled)}>节拍器</button>
-        <label>音量<input type="range" min={0} max={1} step={0.01} aria-label="节拍器音量" value={state.metronomeVolume} onChange={(event) => state.setMetronomeVolume(Number(event.target.value))} /><span>{Math.round(state.metronomeVolume * 100)}%</span></label>
-      </div>
-
-      <div className="timing-tool-group event-focus-group" role="group" aria-label="BPM 和流速事件聚焦">
-        <span>事件</span>
-        {EVENT_FOCUS_OPTIONS.map((option) => (
-          <button key={option.value} type="button" className={state.controlEventFocus === option.value ? "active" : ""} aria-pressed={state.controlEventFocus === option.value} onClick={() => state.setControlEventFocus(option.value)}>{option.label}</button>
-        ))}
-      </div>
+    <div className="timeline-timing-tools" role="toolbar" aria-orientation="vertical" aria-label="定时工具">
+      <Panel className="timeline-tap-tempo-group" title="测量节拍" role="group" aria-label="Tap Tempo 定时">
+        <div className="timing-row">
+          <Button className="tap-tempo-button" icon="tempo" onClick={onTapTempo}>Tap Tempo</Button>
+          <output aria-label="Tap Tempo 估算">{tapEstimate === undefined ? "— BPM" : `${tapEstimate.toFixed(2)} BPM`}</output>
+        </div>
+        <div className="timing-pair">
+          <Button compact disabled={tapEstimate === undefined} onClick={onApplyTapTempo}>应用</Button>
+          <Button compact variant="quiet" onClick={onResetTapTempo}>重置</Button>
+        </div>
+      </Panel>
+      <Panel title="BPM 变化" className="bpm-group">
+        <div className="timing-row">
+          <CurrentBpmControl chart={chart} onPause={onPause} />
+          <Button icon="new" compact onClick={() => mutate(() => state.insertTempoEventAtCurrentTime(tapEstimate))}>插入变化</Button>
+        </div>
+        <div className="timing-steps">
+          {[-0.1, -0.01, 0.01, 0.1].map((delta) => (
+            <Button compact key={delta} onClick={() => mutate(() => state.nudgeCurrentBpm(delta))}>
+              {delta > 0 ? "+" : ""}{delta}
+            </Button>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="起拍偏移" className="beat-zero-group">
+        <div className="timing-row">
+          <span className="timing-value" title={`${chart.baseTiming.offsetUs} µs`}>Beat 0 {(chart.baseTiming.offsetUs / 1_000).toFixed(3)} ms</span>
+          <Button compact className="timeline-beat-zero" onClick={() => mutate(() => state.alignBeatZeroToCurrentTime())}>设为第 1 拍</Button>
+        </div>
+        <div className="timing-steps">
+          {[-10, -1, 1, 10].map((delta) => (
+            <Button compact key={delta} onClick={() => mutate(() => state.nudgeBeatZero(delta * 1_000))}>
+              {delta > 0 ? "+" : "−"}{Math.abs(delta)} ms
+            </Button>
+          ))}
+        </div>
+        <div className="timing-pair">
+          <Button compact onClick={() => mutate(() => state.nudgeBeatZeroSubdivision(-1))}>−分音</Button>
+          <Button compact onClick={() => mutate(() => state.nudgeBeatZeroSubdivision(1))}>+分音</Button>
+        </div>
+      </Panel>
+      <Panel title="波形与瞬态" className="transient-group">
+        <div className="timing-row">
+          <div className="transient-nav">
+            <Button compact icon="left" tip="上一个音频瞬态" aria-label="上一个音频瞬态"
+              disabled={previousTransient === undefined} onClick={() => navigateTransient(previousTransient)} />
+            <span>{transientTimesUs.length} 个</span>
+            <Button compact icon="right" tip="下一个音频瞬态" aria-label="下一个音频瞬态"
+              disabled={nextTransient === undefined} onClick={() => navigateTransient(nextTransient)} />
+          </div>
+          <label>增益<select aria-label="波形显示增益" value={state.waveformGain} disabled={!waveformAvailable}
+            onChange={(event) => state.setWaveformGain(Number(event.target.value))}>
+            {WAVEFORM_GAINS.map((gain) => <option key={gain} value={gain}>{gain}×</option>)}
+          </select></label>
+        </div>
+        {!waveformAvailable && <p className="help-text">导入音频后可在相邻瞬态间跳转。</p>}
+      </Panel>
+      <Panel className="metronome-group">
+        <Button compact icon="tempo" aria-pressed={state.metronomeEnabled}
+          onClick={() => state.setMetronomeEnabled(!state.metronomeEnabled)}>节拍器</Button>
+        <label>
+          <input type="range" min={0} max={1} step={0.01} aria-label="节拍器音量" value={state.metronomeVolume}
+            onChange={(event) => state.setMetronomeVolume(Number(event.target.value))} />
+          <output>{Math.round(state.metronomeVolume * 100)}%</output>
+        </label>
+      </Panel>
+      <Panel className="event-focus-group" title="事件显示" role="group" aria-label="BPM 和流速事件聚焦">
+        <div className="timing-steps">
+          {EVENT_FOCUS_OPTIONS.map(({ label, value }) => (
+            <Button key={value} compact aria-label={label} aria-pressed={state.controlEventFocus === value}
+              onClick={() => state.setControlEventFocus(value)}>{label.replace("事件", "")}</Button>
+          ))}
+        </div>
+      </Panel>
     </div>
   );
 }

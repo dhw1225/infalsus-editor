@@ -21,8 +21,7 @@ import {
 } from "../../core";
 import {
   formatTimelineClock,
-  MARKER_TOP,
-  RULER_HEIGHT,
+  type TimelineMetrics,
   TIMELINE_ZOOM_FACTOR,
   timelineMarkerAt,
 } from "./timelineGeometry";
@@ -37,6 +36,7 @@ type PointerGesture =
 
 interface UseTimelineGesturesOptions {
   view: TimelineView;
+  metrics: TimelineMetrics;
   surfaceWidth: number;
   detailedMarkers: boolean;
   visibleObjects: readonly TimelineObject[];
@@ -59,6 +59,7 @@ interface UseTimelineGesturesOptions {
 
 export function useTimelineGestures({
   view,
+  metrics,
   surfaceWidth,
   detailedMarkers,
   visibleObjects,
@@ -108,8 +109,8 @@ export function useTimelineGestures({
   }, []);
 
   const markerAt = useCallback((x: number, y: number): TimelineObject | undefined => (
-    timelineMarkerAt({ x, y, detailedMarkers, visibleObjects, view, surfaceWidth })
-  ), [detailedMarkers, surfaceWidth, view, visibleObjects]);
+    timelineMarkerAt({ x, y, detailedMarkers, visibleObjects, view, surfaceWidth, metrics })
+  ), [detailedMarkers, metrics, surfaceWidth, view, visibleObjects]);
 
   const snappedLoopTime = useCallback((timeUs: number, bypassSnap: boolean) => (
     snapEnabled && !bypassSnap
@@ -132,7 +133,7 @@ export function useTimelineGestures({
     }
     if (event.button !== 0) return;
     const rawTimeUs = timelineTimeAtX(x, view, surfaceWidth);
-    if (y < RULER_HEIGHT) {
+    if (y < metrics.rulerHeight) {
       onScrubStart();
       const startX = loopRange ? timelineXAtTime(loopRange.startUs, view, surfaceWidth) : Number.NEGATIVE_INFINITY;
       const endX = loopRange ? timelineXAtTime(loopRange.endUs, view, surfaceWidth) : Number.POSITIVE_INFINITY;
@@ -153,7 +154,7 @@ export function useTimelineGestures({
       }
       return;
     }
-    const object = y >= MARKER_TOP ? markerAt(x, y) : undefined;
+    const object = y >= metrics.markerTop ? markerAt(x, y) : undefined;
     if (object) {
       onScrubStart();
       onSeek(object.startUs);
@@ -170,7 +171,7 @@ export function useTimelineGestures({
     const { x, y } = pointerCoordinates(event);
     const gesture = gestureRef.current;
     if (!gesture) {
-      setHovered(y >= MARKER_TOP ? markerAt(x, y) : undefined);
+      setHovered(y >= metrics.markerTop ? markerAt(x, y) : undefined);
       return;
     }
     const rawTimeUs = timelineTimeAtX(x, view, surfaceWidth);

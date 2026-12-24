@@ -577,6 +577,8 @@ test("aligns SKY placement and gestures to the selected horizontal denominator",
   await expect(horizontalSnap).not.toBeChecked();
   await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-visible", "false");
   await expect(viewport).toHaveAttribute("data-sky-horizontal-grid-lines", "0");
+  await page.getByRole("button", { name: "检查器", exact: true }).click();
+  await expect(skyAreaStartCenter).toBeVisible();
   await skyAreaStartCenter.fill("1/3");
   await skyAreaStartCenter.press("Enter");
   await expect(skyAreaStartCenter).toHaveValue("1/3");
@@ -1057,11 +1059,12 @@ test("aligns perspective wheel seeks to the active snap grid", async ({ page }) 
 
   const viewport = page.getByTestId("perspective-editor");
   const timeline = page.getByTestId("timeline-scrubber");
-  const timingTools = timeline.locator(".timeline-timing-tools");
+  const timingTools = page.locator(".timeline-timing-tools");
   const clock = page.locator(".time-field input");
   await expect(viewport.locator("canvas")).toBeVisible();
   await expect(page.getByLabel("吸附")).toBeChecked();
 
+  await timeline.getByRole("button", { name: "定时工具" }).click();
   await page.getByLabel("当前 BPM").fill("120");
   await page.getByLabel("当前 BPM").press("Enter");
   await clock.fill("0.500");
@@ -1140,7 +1143,9 @@ test("keeps the transport cursor synchronized across perspective navigation and 
   await rateInput.press("Enter");
   await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
     .toBeLessThan(2_000);
+  await timeline.getByRole("button", { name: "定时工具" }).click();
   await page.getByRole("button", { name: "+0.01", exact: true }).click();
+  await page.getByRole("button", { name: "属性", exact: true }).click();
   await expect.poll(async () => Math.abs(Number(await clock.inputValue()) * 1_000_000 - wheelTimeUs))
     .toBeLessThan(2_000);
   await page.locator('input[type="file"][accept*="image/png"]').setInputFiles({
@@ -1310,7 +1315,10 @@ test("moves notes, repeats Down, resizes SKY edges, and force-places with right 
   await page.getByRole("dialog").getByLabel("工程名").fill("Move Test");
   await page.getByRole("dialog").getByRole("button", { name: "创建工程" }).click();
   await page.getByText("基础 BPM", { exact: true }).locator("..").locator("input").fill("120");
-  await page.getByRole("button", { name: "定时工具" }).click();
+  const timingToggle = page.getByRole("button", { name: "定时工具" });
+  await timingToggle.click();
+  await expect(page.locator(".timeline-timing-tools")).toBeVisible();
+  await timingToggle.click();
   await expect(page.locator(".timeline-timing-tools")).toBeHidden();
 
   const viewport = page.getByTestId("perspective-editor");
@@ -1977,7 +1985,9 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   const markerViewEndUs = Number(await timeline.getAttribute("data-view-end-us"));
   const markerX = (selectedTimeUs - markerViewStartUs) / (markerViewEndUs - markerViewStartUs)
     * markerSurfaceBox!.width;
-  await timelineSurface.click({ position: { x: markerX, y: 74 } });
+  const markerY = Number(await timelineSurface.getAttribute("data-ground-top"))
+    + 2.5 * Number(await timelineSurface.getAttribute("data-lane-height"));
+  await timelineSurface.click({ position: { x: markerX, y: markerY } });
   await expect(timeline).toHaveAttribute("data-selected-ids", selectedBeforeMarkerClick ?? "");
   expect(Math.abs(Number(await clock.inputValue()) * 1_000_000 - selectedTimeUs)).toBeLessThan(1_000);
   await page.getByRole("button", { name: "声音" }).click();
@@ -2075,7 +2085,8 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
 
   const zoomButtons = timeline.locator(".timeline-zoom-button");
   await expect(zoomButtons).toHaveCount(2);
-  await expect(zoomButtons.first()).toHaveCSS("font-size", "18px");
+  await expect(zoomButtons.first().locator("svg")).toHaveCSS("width", "18px");
+  await expect(zoomButtons.first().locator("svg")).toHaveCSS("height", "18px");
   await expect(zoomButtons.first()).toHaveCSS("min-width", "32px");
 
   const initialSpan = Number(await timeline.getAttribute("data-view-end-us"))
@@ -2086,7 +2097,8 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
       - Number(await timeline.getAttribute("data-view-start-us"))
   )).toBeLessThan(initialSpan);
   await timeline.getByRole("button", { name: "当前时间居中" }).click();
-  await timeline.getByRole("button", { name: "设为第 1 拍", exact: true }).click();
+  await timeline.getByRole("button", { name: "定时工具" }).click();
+  await page.getByRole("button", { name: "设为第 1 拍", exact: true }).click();
   await expect.poll(async () => Math.abs(
     Number(await timeline.getAttribute("data-beat-zero-us")) - scrubbedTime * 1_000_000,
   )).toBeLessThan(1_000);
@@ -2106,7 +2118,8 @@ test("advances chart visuals with both silent-clock and synthetic-audio preview"
   await timeline.getByRole("button", { name: "展开时间轴" }).click();
   await page.screenshot({ path: "test-results/waveform-timeline-expanded-1440x900.png", fullPage: true });
   await page.setViewportSize({ width: 960, height: 640 });
-  await expect(timeline.locator(".timeline-controls button span").first()).toBeHidden();
+  await expect(timeline.locator(".timeline-controls button span").first()).toBeVisible();
+  expect(await timeline.locator(".timeline-controls").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.screenshot({ path: "test-results/waveform-timeline-compact-960x640.png", fullPage: true });
   await timeline.getByRole("button", { name: "折叠时间轴" }).click();
   await page.screenshot({ path: "test-results/waveform-timeline-collapsed-960x640.png", fullPage: true });
@@ -2224,14 +2237,17 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
 
   const timeline = page.getByTestId("timeline-scrubber");
   const timelineControls = timeline.locator(".timeline-controls");
-  const tapTempoGroup = timeline.locator(".timeline-tap-tempo-group");
-  const timingTools = timeline.locator(".timeline-timing-tools");
-  await expect(timelineControls).toHaveCSS("height", "32px");
+  const tapTempoGroup = page.locator(".timeline-tap-tempo-group");
+  const timingTools = page.locator(".timeline-timing-tools");
+  await expect(timelineControls).toHaveCSS("height", "38px");
+  await expect(timingTools).toBeHidden();
+  await timeline.getByRole("button", { name: "定时工具" }).click();
+  await expect(page.getByRole("dialog", { name: "属性检查器" })).toBeVisible();
   await expect(tapTempoGroup).toBeVisible();
-  await expect(timingTools.getByRole("button", { name: "Tap Tempo", exact: true })).toHaveCount(0);
+  await expect(timingTools.getByRole("button", { name: "Tap Tempo", exact: true })).toHaveCount(1);
   expect(await timelineControls.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(timingTools).toBeVisible();
-  expect(await timingTools.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await timingTools.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.setViewportSize({ width: 1_440, height: 900 });
   await expect(timingTools).toBeVisible();
   await page.locator('input[type="file"][accept*="audio"]').setInputFiles({
@@ -2318,8 +2334,10 @@ test("supports the complete manual audio-to-grid timing toolbar", async ({ page 
 
   await timeline.getByRole("button", { name: "定时工具" }).click();
   await expect(timingTools).toBeHidden();
-  await expect(tapTempoGroup).toBeVisible();
+  await expect(tapTempoGroup).toBeHidden();
   await expect(page.locator(".editor-center")).toHaveClass(/timing-closed/);
+  await page.getByRole("button", { name: "定时", exact: true }).click();
+  await expect(tapTempoGroup).toBeVisible();
 });
 
 test("imports a jacket filename without embedding image bytes in portable projects", async ({ page }) => {

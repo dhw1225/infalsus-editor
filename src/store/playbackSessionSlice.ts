@@ -36,7 +36,7 @@ export const createPlaybackSessionSlice: EditorSlice<PlaybackSessionSlice> = (se
   playbackRate: 1,
   trackSpeed: DEFAULT_TRACK_SPEED,
   hitSoundVolume: DEFAULT_HIT_SOUND_VOLUME,
-  timingToolsExpanded: true,
+  timingToolsExpanded: false,
   metronomeEnabled: false,
   metronomeVolume: DEFAULT_METRONOME_VOLUME,
   waveformGain: 1,

@@ -146,7 +146,10 @@ export function PerspectiveEditor({
     const app = appRef.current;
     const layers = layersRef.current;
     if (!app || !layers || !rendererReady || width <= 0 || height <= 0) return;
-    gradientsRef.current = renderStaticTrack(createPerspectiveLayout(width, height), layers, gradientsRef.current);
+    const layout = createPerspectiveLayout(width, height);
+    const { x, y } = layout.viewport;
+    hostRef.current?.style.setProperty("--playfield-inset", `${y}px ${x}px`);
+    gradientsRef.current = renderStaticTrack(layout, layers, gradientsRef.current);
   }, [rendererReady, width, height, sizeVersion]);
 
   useEffect(() => {
@@ -707,8 +710,6 @@ export function PerspectiveEditor({
     for (const [key, value] of Object.entries(layout.viewport)) {
       hostRef.current?.setAttribute(`data-playfield-${key}`, String(value));
     }
-    const texture = hostRef.current?.querySelector<HTMLElement>(".workspace-atmosphere-texture");
-    if (texture) texture.style.clipPath = `inset(${layout.viewport.y}px ${width - layout.viewport.x - layout.viewport.width}px ${height - layout.viewport.y - layout.viewport.height}px ${layout.viewport.x}px)`;
     const [sideOuter, sideInner] = groundLaneEdges(layout, 0, 0);
     hostRef.current?.setAttribute(
       "data-side-bank-angle",

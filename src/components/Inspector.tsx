@@ -15,7 +15,7 @@ import {
   selectionHorizontalMode,
   isSkyAreaNote,
   TimingMap,
-  validateChart,
+  type ValidationIssue,
   type ChartV1,
   type ControlEvent,
   type NoteV1,
@@ -932,7 +932,7 @@ function TimeRangeSelectionPanel() {
   );
 }
 
-export function Inspector() {
+export function Inspector({ issues }: { issues: ValidationIssue[] }) {
   const bundle = useEditorStore((state) => state.bundle);
   const difficulty = useEditorStore((state) => state.activeDifficulty);
   const selectedIds = useEditorStore((state) => state.selectedIds);
@@ -960,7 +960,6 @@ export function Inspector() {
   const canMerge = allSelectedSkyAreas && canMergeSkyAreas(selectedSkyAreas, timing);
   const canMirror = !playing && selectedNotes.length > 0 && selectedEvents.length === 0
     && selectedNotes.length === selectedIds.length;
-  const issues = validateChart(chart);
 
   return (
     <aside className="inspector-panel">
@@ -1001,7 +1000,7 @@ export function Inspector() {
           <NumberField label="音频偏移 (ms)" value={microsecondsToMilliseconds(chart.baseTiming.offsetUs)} step={1} onCommit={(value) => execute("修改音频偏移", (draft) => { const target = draft.charts[difficulty]; if (target) target.baseTiming.offsetUs = millisecondsToMicroseconds(value); })} />
         </>
       )}
-      <div className="subsection-heading validation-heading"><span>校验</span><span className={`issue-count ${issues.some((item) => item.severity === "error") ? "has-error" : ""}`}>{issues.length}</span></div>
+      <div className="subsection-heading validation-heading" tabIndex={-1}><span>校验</span><span className={`issue-count ${issues.some((item) => item.severity === "error") ? "has-error" : ""}`}>{issues.length}</span></div>
       <div className="validation-list">
         {issues.length === 0 ? <div className="empty-state">当前谱面没有发现问题。</div> : issues.slice(0, 20).map((issue, index) => (
           <button type="button" className={`validation-item ${issue.severity}`} key={`${issue.code}-${index}`} onClick={() => issue.objectId && setSelection([issue.objectId])}>
