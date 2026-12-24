@@ -1,4 +1,4 @@
-# Implementation status — 2026-09-28
+# Implementation status — 2026-12-24
 
 ## Delivered
 
@@ -21,9 +21,9 @@
 - restrained selected-layer tinting for GROUND/SKY note selections;
 - independent session-only GROUND/SKY subdivision-grid visibility controls, single-grid surface highlighting, and overlap-aware SkyArea join boundaries;
 - compact fraction display and exact fraction/decimal input for persistent Flick/SkyArea coordinates, an undoable active-segment SkyArea tail-time handle with suffix translation, and native `chart`/`bpm` output with at least two BPM decimal places;
-- an always-present collapsible waveform timeline with adaptive seconds/beats, multiresolution worker-generated peaks, a dedicated event row, transparent SkyArea overlays and yellow/green directional Flick markers above the six-lane GROUND preview in detailed and density modes, pointer-centred zoom, pan, follow, fit and centre controls;
+- a resizable, independently collapsible timeline below the perspective stage with height-aware rendering and hit tests, adaptive seconds and beat ticks, a multiresolution waveform, an event strip, six GROUND lanes, transparent SkyAreas and directional Flick markers. Detailed and density views support pointer-centred zoom, pan, follow, fit and centre.
 - stable previous/next object navigation, undoable first-beat alignment, session-only loop editing, native Web Audio looping and per-iteration hit-sound replay;
-- a first-row rolling-median Tap Tempo control with explicit apply/reset plus a collapsible manual-timing strip for current-segment BPM editing and insertion, undoable Beat 0/BPM nudges, deterministic transient navigation, fixed waveform gain levels, BPM/Track focus shared by timeline and perspective views, and a loop/rate-aware accented Web Audio metronome;
+- a Timing page alongside Properties with rolling-median Tap Tempo, explicit apply/reset, current-segment BPM editing and insertion, undoable Beat 0/BPM nudges, transient navigation, waveform gain, shared BPM/Track focus and a loop/rate-aware Web Audio metronome.
 - SkyArea-first domain APIs throughout core, store, tools, timeline and audio, with legacy `type: "field"` retained only at persistence/compatibility boundaries and fixtures;
 - `AudioTransport` retained as a stable façade over music-source, playback-clock, hit-sound scheduler, metronome scheduler and decode/analysis collaborators;
 - the editor store composed from document/difficulty, command-history, selection/editing and playback/timeline slices while keeping permanent document mutations behind one history gateway;
@@ -35,12 +35,13 @@
 - CSP-safe candidate-bundle validation before history or gesture commit, safe-integer overflow rejection for timing mutations/native rows, normalized seek results, and playback/gesture history guards;
 - Windows direct-child/case-insensitive project target validation, exact manifest/chart payload matching, canonical symlink containment and 16 MiB/64 MiB/1 GiB input limits across TypeScript and Rust;
 - native text-editing shortcuts, explicit current-time draft commit/cancel, async dialog duplicate-submit protection, and complete Perspective pointer-cancel cleanup;
-- async browser/desktop `AppDataRepository` as the sole autosave/preferences gateway, schema-versioned volume preferences, fixed-kind atomic Rust IPC, verified one-time localStorage migration and StrictMode-safe recovery initialization;
+- async browser/desktop `AppDataRepository` as the sole autosave/preferences gateway, schema-versioned volume and layout preferences, fixed-kind atomic Rust IPC, verified one-time localStorage migration and StrictMode-safe recovery initialization;
 - browser-global-free core ID generation with fixed-source uniqueness coverage, plus compiler-enforced unused-local and unused-parameter checks;
 - x64 current-user NSIS-only release checks, Cargo-sourced desktop versioning, SHA-256 generation and Info-level 2 MiB standard-directory logs without project content;
-- a tokenized built-in dark visual system with embedded Inter Variable, Lucide common actions, original chart-tool SVGs, reusable UI primitives, a two-row professional toolbar with first-row resource imports and direct second-row grid/focus controls, a Sound popover, About dialog and typed CSS-to-Pixi `CanvasPalette`;
-- a session-only editing/focus workspace pair with F10 switching, compact focus timeline, 68 px tool rail, 304 px inspector, and blocking narrow-window drawers with focus containment, Escape dismissal and trigger-focus restoration;
-- a keyboard-complete difficulty tablist with roving focus, a synchronized current-time draft that follows external seek unless actively edited, and resize readiness carrying the rendered layout version and exact Canvas dimensions;
+- [Editor UI 2.0](editor-ui-2.md) with original startup artwork, separate desktop and browser actions, a project menu with save state, central transport, independent chart speed and snapping, a 72 px tool rail, original tool icons, sound and settings controls, keyboard-accessible dialogs and a status bar that navigates to validation issues.
+- independent inspector width, timeline height and collapse preferences, responsive tool and inspector drawers, keyboard resizing and cancellation, layout reset and an F10 immersive editing mode. Device settings stay outside project data and history.
+- a grouped inspector for metadata, individual objects, multi-selection and ranges. SkyArea edits expose movement scope, segment navigation, paired endpoint values, left/right curve previews and chain operations. Saving with Ctrl+S submits valid single edits while batch actions remain explicit.
+- difficulty tabs with roving focus, independent time readouts, precise tempo and seek drafts, CSS-pixel hit tests at fractional display scales and render readiness tied to layout version and actual Canvas dimensions.
 - a transport-owned paused edit cursor: Perspective wheel navigation and judgement-line scrubbing seek through `AudioTransport`, while selection, timing tools, loop changes and resource-import pauses preserve the displayed position instead of restoring a stale transport anchor;
 - exact closed-interval Flick/SkyArea geometry: paired width handles preserve each Flick centre or SkyArea endpoint centre and change width symmetrically on one shared coordinate grid, pure-SKY selections use one jointly clamped integer delta, edge placement keeps default widths in bounds, and SkyArea interpolation rebuilds centre/width from quantized boundaries;
 - session-only horizontal SKY alignment with an independent `水平对齐` toggle, selectable `16/32/64/128` denominator (default enabled at `64`), fixed-denominator Flick/SkyArea placement, whole-object movement, keyboard movement and symmetric endpoint resizing, gesture-snapshot reconstruction, a restrained independent horizontal SKY helper grid, and exact Inspector/batch/mirror/copy exceptions;
@@ -51,7 +52,7 @@
 - public-frame median colour calibration, scene-private immutable `CanvasPalette`/material configuration, an original generated abstract atmosphere texture, and no copied game bitmap, mesh, shader, material or container data;
 - a parameterized WebGL Mesh path with explicit UVs, scene-owned shader uniforms, deterministic scan/noise phases and bounded glow resolution, plus a matching multi-layer Canvas `Graphics` fallback;
 - independent Tap/Hold/Flick/SkyArea materials, palette-aware pooled selection/feedback geometry, capped node/graphics reuse, immutable visible-time indexing, and separate scene-update/GPU-render performance probes for 1k/10k/30k charts;
-- press-and-hold `预览` playback: a hold of at least 250 ms starts ordinary transport playback from the current cursor; release, pointer cancellation, focus loss and hidden pages pause and restore the press origin, editor interactions end the preview first, and chart data, dirty state and history are never touched;
+- `长按预览` starts ordinary transport playback at the edit cursor after a 250 ms hold. Release, pointer cancellation, focus loss and hidden pages pause and restore the press origin. Editor interactions end preview first. Preview leaves data, dirty state and history intact.
 - left/right GROUND width handles on a selected middle-lane Tap/Hold head, with integer-lane snapping, a one-lane minimum, `1..5` bounds, snapshot preview and one undoable command;
 - per-segment SkyArea selection that directs the Inspector to the clicked segment, and an undoable split before the active segment that keeps segment data, retains the prefix's native group ID and gives the selected suffix a new one;
 - independently redrawn Tap/Hold/Flick silhouettes and materials with separate display and logical widths, research-informed Flick cap/backing proportions and head-anchored Hold ribs, as recorded in `note-appearance.md`;
@@ -67,14 +68,13 @@
 
 - Milestone 2 play simulation has not started: there is no input timestamping, judgement, scoring, offset calibration, practice mode or results UI. The judgement windows in `src/core/sampling.ts` and the SkyArea safety state machine in `src/core/skyArea.ts` are tested core helpers that the editor does not use yet.
 
-## Current verification — 2026-09-28
+## Current verification — 2026-12-24
 
-- `pnpm test`: 295 tests passed across 33 TypeScript files, including float `track` export, the 128 native SKY denominator limit, discrete aligned SKY movement, independent SkyArea endpoint width/centre edits, segment and whole SkyArea move scopes, join-side and centre hit areas and Hold tail dragging.
-- `pnpm build`: production frontend build and strict TypeScript checks passed.
-- `pnpm exec playwright test --workers=1`: all 58 Chromium tests passed in about 2.5 minutes against the existing screenshot baselines, including the two performance tests, the discrete aligned drag/arrow-key check, the portable-save precision check, the Hold tail handle, the independent SkyArea endpoint handles and the segment/whole SkyArea moves; no baseline was updated. The new drag check was also confirmed to fail against the previous continuous-zone implementation. The existing SKY move/resize test read the Flick centre field before the committed Inspector edit re-rendered and failed intermittently on the previous code as well; it now waits for the committed value.
-- `cargo test --manifest-path src-tauri/Cargo.toml`: 14 Rust library tests passed; no Rust implementation changes were needed.
-- `pnpm release:check`: passed for version 0.1.0, Windows x64, current-user NSIS. This work did not build a new installer.
+- `pnpm test` passed 315 tests across 34 files. Coverage includes the unchanged timing and native format rules, guide reuse, viewport hit boundaries, timeline geometry and application preferences.
+- `pnpm build` passed strict TypeScript checks and created the production frontend.
+- `pnpm test:e2e --workers=1` passed 70 Chromium tests in about 3.1 minutes, including the two performance scenarios. The 29 Windows visual baselines were reviewed before replacement. Pixel thresholds and performance requirements are unchanged.
+- `pnpm test:perf` separately passed both scenarios. A 123-frame follow run on the 10k-note fixture measured 4.30 ms scene-update P95, 7.60 ms render-call P95 and 1.10 ms timeline P95. The 30k project peaked at 166 scene nodes. See [testing](testing.md) for sample conditions and limits.
+- `cargo test --manifest-path src-tauri/Cargo.toml` passed all 14 Rust library tests. The desktop frontend round trip uses a simulated Tauri bridge. Physical mixed-DPI monitors, native file pickers and the installer remain desktop checks.
+- `pnpm release:check` passed for version 0.1.0, Windows x64, current-user NSIS. No installer was built. `git diff --check` passed.
 
-Earlier focused verification remains with its topic: the 2026-09-06 physical-camera and screenshot-measurement acceptance is recorded in `playfield-geometry.md` and `testing.md`, and the 2026-09-22 note-material baselines in `note-appearance.md`. No test depends on the external report path or game files.
-
-The native Camera resource, sensor/focal-length/Gate-Fit parameters, the report's missing physical projection step, and its Euler-vs-matrix discrepancy are documented in `playfield-geometry.md`. Original materials and the auxiliary SKY backdrop are explicitly distinguished from the report's measured geometry. No chart format or project migration is introduced.
+See [Editor UI 2.0](editor-ui-2.md) for the workflow map and viewport measurements, [playfield geometry](playfield-geometry.md) for physical-camera acceptance and [note appearance](note-appearance.md) for material baselines. Tests use synthetic inputs without dependencies on game files or external report paths.
