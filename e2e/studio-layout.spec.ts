@@ -100,6 +100,38 @@ test("resizes live panels, reprojects hits, and restores preferences without tou
   await expect(page.getByLabel("曲名", { exact: true })).toHaveCount(1);
 });
 
+test("preserves microseconds and micro-BPM when transport and timing inputs only receive focus", async ({ page }) => {
+  await openProject(page);
+  const base = page.getByLabel("基础 BPM", { exact: true });
+  const clock = page.getByRole("spinbutton", { name: "当前时间" });
+  const timeline = page.getByTestId("timeline-scrubber");
+  await base.fill("173.123456");
+  await base.press("Enter");
+  await clock.fill("1.234567");
+  await clock.press("Enter");
+  await expect(clock).toHaveValue("1.235");
+  await clock.focus();
+  await clock.press("Tab");
+
+  await button(page, "定时工具").click();
+  const bpm = page.getByLabel("当前 BPM", { exact: true });
+  await expect(bpm).toHaveValue("173.123456");
+  await bpm.focus();
+  await bpm.press("Tab");
+  await button(page, "设为第 1 拍").click();
+  await button(page, "属性").click();
+  expect({
+    bpm: await base.inputValue(),
+    offsetUs: await timeline.getAttribute("data-beat-zero-us"),
+  }).toEqual({ bpm: "173.123456", offsetUs: "1234567" });
+
+  await button(page, "撤销").click();
+  await expect(timeline).toHaveAttribute("data-beat-zero-us", "0");
+  await expect(base).toHaveValue("173.123456");
+  await button(page, "撤销").click();
+  await expect(button(page, "撤销")).toBeDisabled();
+});
+
 test("fits newly authored content, preserves manual navigation and clears marker hints", async ({ page }) => {
   const viewport = await openProject(page);
   const timeline = page.getByTestId("timeline-scrubber");

@@ -1,7 +1,5 @@
 import {
-  useEffect,
   useRef,
-  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -9,6 +7,7 @@ import { parsePlaybackRateInput } from "../../core";
 import { useEditorStore } from "../../store/editorStore";
 import { usePlaybackPositionStore } from "../../store/playbackPositionStore";
 import { ProfileBoundary } from "../../performance/performanceProbe";
+import { usePlaybackDraft } from "../usePlaybackDraft";
 import { Button } from "../../ui/Button";
 
 const COMMON_PLAYBACK_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2] as const;
@@ -28,57 +27,23 @@ function PlaybackRateControl() {
   const playbackRate = useEditorStore((state) => state.playbackRate);
   const setPlaybackRate = useEditorStore((state) => state.setPlaybackRate);
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
-  const [draft, setDraft] = useState(playbackRate.toFixed(2));
-  const [editing, setEditing] = useState(false);
-  const cancelled = useRef(false);
-
-  useEffect(() => {
-    if (!editing) setDraft(playbackRate.toFixed(2));
-  }, [editing, playbackRate]);
-
   const applyRate = (parsed: number) => {
-    setEditing(false);
     setPlaybackRate(parsed);
-    setDraft(parsed.toFixed(2));
     setStatusMessage(`播放倍率：${parsed.toFixed(2)}×`);
   };
-
-  const commit = () => {
-    if (cancelled.current) {
-      cancelled.current = false;
-      return;
-    }
-    const parsed = parsePlaybackRateInput(draft);
-    setEditing(false);
+  const input = usePlaybackDraft(playbackRate.toFixed(2), (value) => {
+    const parsed = parsePlaybackRateInput(value);
     if (parsed === undefined) {
-      setDraft(playbackRate.toFixed(2));
       setStatusMessage("播放倍率必须是 0.01–9.99 的普通十进制数字");
       return;
     }
     applyRate(parsed);
-  };
+  });
 
   return (
     <div className="playback-rate-field" data-tip="播放倍率" data-detail="调节音频播放速度，输入 0.01–9.99 或选择常用倍率">
       <span className="rate-caption" aria-hidden="true">倍率</span>
-      <input
-        aria-label="播放倍率"
-        inputMode="decimal"
-        value={draft}
-        onFocus={() => setEditing(true)}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            cancelled.current = true;
-            setEditing(false);
-            setDraft(playbackRate.toFixed(2));
-            event.currentTarget.blur();
-          }
-        }}
-      />
+      <input aria-label="播放倍率" inputMode="decimal" {...input} />
       <span>×</span>
       <select
         aria-label="常用播放倍率"
@@ -99,64 +64,19 @@ function PlaybackRateControl() {
 
 export function CurrentTimeField({ onSeek }: { onSeek: (timeUs: number) => void }) {
   const currentTimeUs = usePlaybackPositionStore((state) => state.currentTimeUs);
-  const synchronizedDraft = (currentTimeUs / 1_000_000).toFixed(3);
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
-  const [draft, setDraft] = useState(synchronizedDraft);
-  const [editing, setEditing] = useState(false);
-  const [draftDirty, setDraftDirty] = useState(false);
-  const cancelNextBlurRef = useRef(false);
-
-  useEffect(() => {
-    if (!editing || !draftDirty) setDraft(synchronizedDraft);
-  }, [draftDirty, editing, synchronizedDraft]);
-
-  const cancel = () => {
-    setDraft(synchronizedDraft);
-    setDraftDirty(false);
-    setEditing(false);
-  };
-
-  const commit = () => {
-    if (cancelNextBlurRef.current) {
-      cancelNextBlurRef.current = false;
-      return;
-    }
-    if (!editing) return;
-    const seconds = Number(draft);
-    const timeUs = Math.round(seconds * 1_000_000);
-    setEditing(false);
-    setDraftDirty(false);
-    if (!Number.isFinite(seconds) || !Number.isSafeInteger(timeUs)) {
-      setDraft(synchronizedDraft);
+  const input = usePlaybackDraft((currentTimeUs / 1_000_000).toFixed(3), (value) => {
+    const timeUs = Math.round(Number(value) * 1_000_000);
+    if (!Number.isSafeInteger(timeUs)) {
       setStatusMessage("当前时间必须是可表示的有限数值");
       return;
     }
     onSeek(timeUs);
-  };
+  });
 
   return (
     <label className="time-field" data-tip="当前时间（秒）" data-detail="输入时间并按 Enter 定位，Escape 取消">
-      <input
-        aria-label="当前时间"
-        type="number"
-        step="0.001"
-        value={editing && draftDirty ? draft : synchronizedDraft}
-        onFocus={() => setEditing(true)}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          setDraftDirty(true);
-        }}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            cancelNextBlurRef.current = true;
-            cancel();
-            event.currentTarget.blur();
-          }
-        }}
-      />
+      <input aria-label="当前时间" type="number" step="0.001" {...input} />
       <span>s</span>
     </label>
   );

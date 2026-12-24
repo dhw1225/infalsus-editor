@@ -1,6 +1,6 @@
 import { Button } from "../../ui/Button";
 import { Panel } from "../../ui/Panel";
-import { useEffect, useRef, useState } from "react";
+import { usePlaybackDraft } from "../usePlaybackDraft";
 import { useShallow } from "zustand/react/shallow";
 import {
   tempoSourceAt,
@@ -9,10 +9,7 @@ import {
 } from "../../core";
 import { adjacentTransientIndex } from "../../audio/waveform";
 import { useEditorStore } from "../../store/editorStore";
-import {
-  playbackPositionUs,
-  usePlaybackPositionStore,
-} from "../../store/playbackPositionStore";
+import { usePlaybackPositionStore } from "../../store/playbackPositionStore";
 
 const WAVEFORM_GAINS = [1, 2, 4, 8, 16] as const;
 const EVENT_FOCUS_OPTIONS: Array<{ value: ControlEventFocus; label: string }> = [
@@ -36,58 +33,29 @@ interface TimelineTimingToolsProps {
   onActiveTransient: (timeUs?: number) => void;
 }
 
+const bpmDisplay = new Intl.NumberFormat("en-US", {
+  useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 6,
+});
+
 function CurrentBpmControl({ chart, onPause }: { chart: ChartV1; onPause: () => void }) {
-  const tempoSourceKey = usePlaybackPositionStore((position) => (
-    tempoSourceAt(chart, position.currentTimeUs).event?.id ?? "base"
-  ));
-  const source = tempoSourceAt(chart, playbackPositionUs());
+  const event = usePlaybackPositionStore((position) => tempoSourceAt(chart, position.currentTimeUs).event);
+  const bpmMicro = event?.bpmMicro ?? chart.baseTiming.bpmMicro;
   const setCurrentBpm = useEditorStore((state) => state.setCurrentBpm);
   const setStatusMessage = useEditorStore((state) => state.setStatusMessage);
-  const [draft, setDraft] = useState((source.bpmMicro / 1_000_000).toFixed(2));
-  const [editing, setEditing] = useState(false);
-  const cancelBlurCommitRef = useRef(false);
-
-  useEffect(() => {
-    if (!editing) setDraft((tempoSourceAt(chart, playbackPositionUs()).bpmMicro / 1_000_000).toFixed(2));
-  }, [chart, editing, tempoSourceKey]);
-
-  const commit = () => {
-    setEditing(false);
-    if (cancelBlurCommitRef.current) {
-      cancelBlurCommitRef.current = false;
-      return;
-    }
-    const bpm = Number(draft);
-    if (!Number.isFinite(bpm) || bpm < 1) {
-      setDraft((tempoSourceAt(chart, playbackPositionUs()).bpmMicro / 1_000_000).toFixed(2));
+  const input = usePlaybackDraft(bpmDisplay.format(bpmMicro / 1_000_000), (value) => {
+    const bpm = Number(value);
+    if (bpm < 1 || !Number.isSafeInteger(Math.round(bpm * 1_000_000))) {
       setStatusMessage("BPM 必须是不小于 1 的数字");
       return;
     }
     onPause();
     setCurrentBpm(bpm);
-  };
+  });
 
   return (
-    <label className="timing-bpm-input" title={source.kind === "base" ? "基础 BPM" : `BPM 事件 ${source.event?.id.slice(0, 8)}`}>
-      <span>{source.kind === "base" ? "基础" : "当前段"}</span>
-      <input
-        aria-label="当前 BPM"
-        inputMode="decimal"
-        value={draft}
-        onFocus={() => setEditing(true)}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            cancelBlurCommitRef.current = true;
-            setEditing(false);
-            setDraft((tempoSourceAt(chart, playbackPositionUs()).bpmMicro / 1_000_000).toFixed(2));
-            event.currentTarget.blur();
-          }
-        }}
-      />
+    <label className="timing-bpm-input" title={event ? `BPM 事件 ${event.id.slice(0, 8)}` : "基础 BPM"}>
+      <span>{event ? "当前段" : "基础"}</span>
+      <input aria-label="当前 BPM" inputMode="decimal" {...input} />
     </label>
   );
 }
