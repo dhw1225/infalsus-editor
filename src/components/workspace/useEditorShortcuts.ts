@@ -5,9 +5,8 @@ import { TOOL_GROUPS } from "../ToolPalette";
 
 const tools = TOOL_GROUPS.flatMap((group) => group.items);
 
-// Both regular and immersive editing share this input boundary. A future
-// playtest surface can mount a different set of controls without this hook.
-export function useEditorShortcuts(onSave: () => void, togglePlayback: () => void, toggleMode: () => void) {
+// Only mounted while the regular or immersive editing workspace owns input.
+export function useEditorShortcuts(onSave: () => void, togglePlayback: () => void, toggleMode: () => void, playtest: () => void) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (editorShortcutsBlocked(event)) return;
@@ -15,7 +14,12 @@ export function useEditorShortcuts(onSave: () => void, togglePlayback: () => voi
       const editingText = target?.matches("input, textarea, select, [contenteditable=true]");
       const key = event.key.toLowerCase();
       const store = useEditorStore.getState();
-      if (event.key === "F10") {
+      if (event.key === "F9" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (editingText) target?.blur();
+        if (!useEditorStore.getState().alert) playtest();
+      } else if (event.key === "F10") {
         event.preventDefault();
         if (!event.repeat) toggleMode();
       } else if (event.ctrlKey && key === "s") {
@@ -59,5 +63,5 @@ export function useEditorShortcuts(onSave: () => void, togglePlayback: () => voi
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onSave, togglePlayback, toggleMode]);
+  }, [onSave, togglePlayback, toggleMode, playtest]);
 }

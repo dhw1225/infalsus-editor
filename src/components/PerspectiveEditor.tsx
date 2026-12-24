@@ -757,16 +757,16 @@ export function PerspectiveEditor({
       // frame. Merely waiting for two RAF callbacks can still expose a cleared
       // backing store under sustained SwiftShader/GPU pressure.
       app.ticker.start();
-      window.requestAnimationFrame(() => {
+      let pending = window.requestAnimationFrame(() => {
+        if (appRef.current !== app) return;
         app.ticker.stop();
         if (sceneReadyGenerationRef.current !== readyGeneration) return;
         const renderStartedAt = performance.now();
         app.render();
         recordPerformance("perspective-render", performance.now() - renderStartedAt);
-        window.requestAnimationFrame(() => {
-          publishReady();
-        });
+        pending = window.requestAnimationFrame(publishReady);
       });
+      return () => window.cancelAnimationFrame(pending);
     }
   }, [
     activeSkyAreaSegmentId,

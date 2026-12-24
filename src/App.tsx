@@ -14,6 +14,10 @@ import {
 import { AudioLoadSupersededError, audioTransport } from "./audio/AudioTransport";
 import { EMPTY_WAVEFORM, type WaveformData } from "./audio/waveform";
 import { EditorWorkspace } from "./components/workspace/EditorWorkspace";
+import { PlaytestWorkspace } from "./components/playtest/PlaytestWorkspace";
+import { selectedRange, type PracticeSource } from "./playtest/practice";
+import { DEFAULT_PLAYTEST, type PlaytestPreferences } from "./playtest/preferences";
+import type { Target } from "./core/playtest";
 import { useWorkspaceController } from "./components/workspace/useWorkspace";
 import { AboutDialog } from "./components/AboutDialog";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
@@ -60,6 +64,7 @@ interface AudioUiState {
 }
 
 interface JacketUiState {
+  file?: File;
   name?: string;
   sourcePath?: string;
   allowOverwrite?: boolean;
@@ -115,6 +120,9 @@ export default function App() {
   const [difficultyDialog, setDifficultyDialog] = useState<"create" | "add" | "native" | undefined>();
   const [nativeImport, setNativeImport] = useState<{ chart: ChartV1; title: string; warnings: string[] }>();
   const [appDataReady, setAppDataReady] = useState(false);
+  const [playtest, setPlaytest] = useState<PracticeSource>();
+  const [devices, setDevices] = useState<PlaytestPreferences>();
+  const panelScroll = useRef(new Map<string, number>());
   const [aboutOpen, setAboutOpen] = useState(false);
   const workspace = useWorkspaceController();
   const { loadLayout, resetSession, preferences, timelineCollapsed } = workspace;
@@ -128,7 +136,10 @@ export default function App() {
   const projectLoadGenerationRef = useRef(0);
   const nativeImportGenerationRef = useRef(0);
   const projectCreationPendingRef = useRef(false);
+  const sourceLoads = useRef(new Set<Promise<void>>());
+  const playRequest = useRef(0);
   const writeQueueRef = useRef(new SerialTaskQueue());
+  const pendingAutosave = useRef<(() => void) | undefined>(undefined);
   const playbackToggleGenerationRef = useRef(0);
   const playbackStartPendingRef = useRef(false);
   const previewSessionRef = useRef<PreviewSession | undefined>(undefined);
@@ -218,6 +229,7 @@ export default function App() {
   const beginProjectSession = useCallback(() => {
     finishPreview();
     const epoch = ++projectSessionEpochRef.current;
+    setPlaytest(undefined);
     ++assetLoadGenerationRef.current.audio;
     ++assetLoadGenerationRef.current.jacket;
     ++nativeImportGenerationRef.current;
@@ -250,6 +262,74 @@ export default function App() {
     setPlaybackPositionUs(pausedAt);
     useEditorStore.getState().setPlaying(false);
   }, [finishPreview]);
+
+  // A chart and its decoded buffer must be captured together. File parsing
+  // may still be in flight when the player clicks the toolbar or presses F9.
+  const trackSource = (load: Promise<void>) => {
+    sourceLoads.current.add(load);
+    const done = () => sourceLoads.current.delete(load);
+    void load.then(done, done);
+    return load;
+  };
+  const enterPlaytest = useCallback(async () => {
+    const request = ++playRequest.current;
+    if (sourceLoads.current.size) {
+      const before = useEditorStore.getState();
+      const epoch = projectSessionEpochRef.current;
+      before.setStatusMessage("准备试玩，正在等待工程资源载入…");
+      while (sourceLoads.current.size) await Promise.allSettled(sourceLoads.current);
+      if (request !== playRequest.current || epoch !== projectSessionEpochRef.current ||
+          useEditorStore.getState().activeDifficulty !== before.activeDifficulty || document.querySelector("dialog[open]")) return;
+    }
+    const state = useEditorStore.getState();
+    const current = activeChart(state);
+    if (!state.bundle || !current || state.alert || state.noteEditGesture) return;
+    const positionUs = previewSessionRef.current?.originUs ?? (audioTransport.isPlaying()
+      ? audioTransport.currentTimeUs() : playbackPositionUs());
+    pauseForEditorInteraction();
+    // Serialize the editor's pending recovery snapshot before starting a timed run.
+    // No extra autosave is scheduled on retry, completion or return to the editor.
+    pendingAutosave.current?.();
+    panelScroll.current.clear();
+    for (const name of [".tool-palette", ".inspector-panel", ".timeline-timing-tools"]) {
+      const element = document.querySelector(name);
+      if (element) panelScroll.current.set(name, element.scrollTop);
+    }
+    setPlaytest({
+      chart: structuredClone(current), positionUs, title: state.bundle.manifest.metadata.title,
+      artist: state.bundle.manifest.metadata.artist,
+      jacket: jacketRef.current.name === state.bundle.manifest.assets.jacket ? jacketRef.current.file : undefined,
+      durationUs: audioTransport.durationUs(), missingAudio: !!audioRef.current.missing,
+      chartSpeed: state.trackSpeed, rate: state.playbackRate,
+      selection: selectedRange(current, state.selectedIds, state.timeRangeStartUs, state.timeRangeEndUs,
+        state.skyAreaSegmentScopeId ? state.activeSkyAreaSegmentId : undefined),
+      loop: state.loopRange && { ...state.loopRange },
+    });
+  }, [pauseForEditorInteraction]);
+
+  const exitPlaytest = (target?: Target) => {
+    if (!playtest) return;
+    const state = useEditorStore.getState();
+    const timeUs = target?.timeUs ?? playtest.positionUs;
+    audioTransport.seek(timeUs);
+    // An imported chart can extend past its audio file.
+    setPlaybackPositionUs(timeUs);
+    if (target) {
+      state.setTool("select");
+      state.clearTimeRangeSelection();
+      if (target.family === "sky") state.selectSkyAreaSegment(target.noteId, target.span.segment.id);
+      else state.setSelection([target.noteId]);
+      state.setTimelineView({ startUs: timeUs - 2_000_000, endUs: timeUs + 4_000_000 });
+      state.setStatusMessage("已定位试玩记录，可按 F9 再次练习");
+    }
+    setPlaytest(undefined);
+    if (!target) requestAnimationFrame(() => {
+      for (const [name, top] of panelScroll.current) {
+        const element = document.querySelector(name);
+        if (element) element.scrollTop = top;
+      }
+    });
+  };
 
   const loadAudio = useCallback(async (
     file: File,
@@ -412,7 +492,7 @@ export default function App() {
             if (!asset) throw new Error("Missing jacket");
             await validateJacketFile(asset.file);
             if (!projectIsCurrent()) return;
-            updateJacket({ name: jacketPath, sourcePath: asset.sourcePath });
+            updateJacket({ name: jacketPath, file: asset.file, sourcePath: asset.sourcePath });
           } catch {
             if (!projectIsCurrent()) return;
             updateJacket({ name: jacketPath, missing: true });
@@ -510,7 +590,7 @@ export default function App() {
         updateAudio({ ...decodedAudio, sourcePath, allowOverwrite });
         setPlaybackPositionUs(0);
       } else {
-        updateJacket({ name: relativePath, sourcePath, allowOverwrite });
+        updateJacket({ name: relativePath, file, sourcePath, allowOverwrite });
       }
 
       const latest = useEditorStore.getState();
@@ -538,7 +618,7 @@ export default function App() {
         if (kind === "audio") {
           updateAudio((current) => ({ ...current, sourcePath: storedPath, allowOverwrite: false, missing: false }));
         } else {
-          updateJacket({ name: relativePath, sourcePath: storedPath, allowOverwrite: false, missing: false });
+          updateJacket({ name: relativePath, file, sourcePath: storedPath, allowOverwrite: false, missing: false });
         }
         const current = useEditorStore.getState();
         const savedSnapshotIsCurrent = current.bundle === bundleToArchive;
@@ -730,12 +810,21 @@ export default function App() {
   useEffect(() => {
     if (!appDataReady || !store.dirty || !store.bundle || store.noteEditGesture) return;
     const bundle = store.bundle;
-    const timer = window.setTimeout(() => {
+    const flush = () => {
+      if (pendingAutosave.current !== flush) return;
+      pendingAutosave.current = undefined;
+      window.clearTimeout(timer);
+      if (useEditorStore.getState().bundle !== bundle || !useEditorStore.getState().dirty) return;
       void getAppDataRepository()
         .then((repository) => repository.writeAutosave(bundle))
         .catch((error) => console.warn("Unable to write autosave", error));
-    }, 1_000);
-    return () => window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(flush, 1_000);
+    pendingAutosave.current = flush;
+    return () => {
+      if (pendingAutosave.current === flush) pendingAutosave.current = undefined;
+      window.clearTimeout(timer);
+    };
   }, [appDataReady, store.bundle, store.dirty, store.noteEditGesture]);
 
   useEffect(() => {
@@ -751,6 +840,7 @@ export default function App() {
           const state = useEditorStore.getState();
           state.setHitSoundVolume(preferences.hitSoundVolume);
           state.setMetronomeVolume(preferences.metronomeVolume);
+          setDevices(preferences.playtest);
           if (preferences.layout) loadLayout(preferences.layout);
         }
         const autosave = await repository.readAutosave();
@@ -784,11 +874,12 @@ export default function App() {
           hitSoundVolume: store.hitSoundVolume,
           metronomeVolume: store.metronomeVolume,
           layout: { ...preferences, timelineCollapsed },
+          playtest: devices,
         }))
         .catch((error) => console.warn("Unable to save application preferences", error));
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [appDataReady, store.hitSoundVolume, store.metronomeVolume, preferences, timelineCollapsed]);
+  }, [appDataReady, store.hitSoundVolume, store.metronomeVolume, preferences, timelineCollapsed, devices]);
 
   const requestNewProject = useCallback(() => {
     if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
@@ -874,8 +965,8 @@ export default function App() {
   const project = {
     desktopRuntime,
     onNew: requestNewProject,
-    onOpen: doOpen,
-    onPortableProject: loadPortable,
+    onOpen: () => trackSource(doOpen()),
+    onPortableProject: (file: File) => trackSource(loadPortable(file)),
     onNativeChartFile: importNativeFile,
     onDesktopNativeChart: pickDesktopNativeChart,
   };
@@ -883,7 +974,10 @@ export default function App() {
 
   return (
     <>
-      {chart && store.bundle && store.activeDifficulty ? (
+      {playtest ? (
+        <PlaytestWorkspace source={playtest} preferences={devices ?? DEFAULT_PLAYTEST} interrupted={!!store.alert}
+          onPreferences={setDevices} onExit={exitPlaytest} />
+      ) : chart && store.bundle && store.activeDifficulty ? (
         <EditorWorkspace
           workspace={workspace}
           chart={chart}
@@ -897,10 +991,10 @@ export default function App() {
               audioMissing: audio.missing,
               jacketMissing: jacket.missing,
               desktopRuntime,
-              onAudioFile: (file) => { void importProjectAsset("audio", file); },
-              onJacketFile: (file) => { void importProjectAsset("jacket", file); },
-              onDesktopAudio: pickDesktopAudio,
-              onDesktopJacket: pickDesktopJacket,
+              onAudioFile: (file) => trackSource(importProjectAsset("audio", file)),
+              onJacketFile: (file) => trackSource(importProjectAsset("jacket", file)),
+              onDesktopAudio: () => trackSource(pickDesktopAudio()),
+              onDesktopJacket: () => trackSource(pickDesktopJacket()),
             },
             onAddDifficulty: () => setDifficultyDialog("add"),
             onRemoveDifficulty: requestRemoveDifficulty,
@@ -913,6 +1007,7 @@ export default function App() {
             onPreviewPressEnd: () => { finishPreview(); },
             onPreviewPressCancel: () => { finishPreview(); },
             onSeek: seekTo,
+            onPlaytest: enterPlaytest,
             onAbout,
           }}
         />

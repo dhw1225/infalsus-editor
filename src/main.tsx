@@ -11,6 +11,10 @@ import "./styles/toolbar.css";
 import "./styles/inspector.css";
 import "./styles/timeline.css";
 import "./styles/start.css";
+import "./styles/playtest.css";
+import "./styles/playtest-hud.css";
+import "./styles/playtest-results.css";
+import "./styles/playtest-overview.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

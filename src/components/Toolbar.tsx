@@ -16,9 +16,10 @@ export interface ToolbarProps extends TransportProps, DifficultyActions {
   resources: ResourceProps;
   onSave: () => void;
   onAbout: () => void;
+  onPlaytest: () => void;
 }
 
-export function Toolbar({ project, resources, onSave, onAddDifficulty, onRemoveDifficulty, onAbout, ...transport }: ToolbarProps) {
+export function Toolbar({ project, resources, onSave, onAddDifficulty, onRemoveDifficulty, onAbout, onPlaytest, ...transport }: ToolbarProps) {
   const toolbarRef = useRef<HTMLElement>(null);
   const [settings, setSettings] = useState(false);
   const { mode, drawer, layout, openDrawer, toggleMode } = useWorkspace();
@@ -37,6 +38,8 @@ export function Toolbar({ project, resources, onSave, onAddDifficulty, onRemoveD
           <Transport {...transport} />
           <ProfileBoundary id="toolbar-static">
             <div className="studio-controls">
+              <Button icon="playtest" className="playtest-entry" onClick={onPlaytest}
+                tip="试玩当前难度" shortcut="F9" aria-label="试玩" aria-keyshortcuts="F9">试玩</Button>
               <ProjectResources {...resources} />
               <span className="tool-divider" />
               <Popover label="声音" icon="sound" trigger={null}>

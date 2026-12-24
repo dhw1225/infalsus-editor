@@ -30,7 +30,7 @@ export function EditorWorkspace({ workspace, toolbar, chart, audio, onScrubStart
   const issues = useMemo(() => validateChart(chart), [chart]);
   const collapsed = workspace.timelineCollapsed || mode === "focus";
   const toolsVisible = mode === "edit" && (!layout.toolsDrawer || drawer === "tools");
-  useEditorShortcuts(toolbar.onSave, toolbar.onTogglePlayback, workspace.toggleMode);
+  useEditorShortcuts(toolbar.onSave, toolbar.onTogglePlayback, workspace.toggleMode, toolbar.onPlaytest);
   useFocusTrap(tools, drawer === "tools");
   useFocusTrap(inspector, drawer === "inspector");
   useLayoutEffect(() => {

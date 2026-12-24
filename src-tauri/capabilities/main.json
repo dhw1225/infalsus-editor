@@ -6,6 +6,7 @@
   "platforms": ["windows"],
   "permissions": [
     "core:default",
+    "core:window:allow-set-fullscreen",
     "dialog:allow-open"
   ]
 }

@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 import {
   Activity, ArrowLeftRight, AudioLines, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
-  CircleAlert, CircleCheck, Copy, FileInput, FileMusic, FolderOpen, Grid3X3, Headphones, Image as ImageIcon,
+  CircleAlert, CircleCheck, Copy, FileInput, FileMusic, FolderOpen, Gamepad2, Grid3X3, Headphones, Image as ImageIcon,
   Info, Keyboard, LayoutGrid, ListFilter, Maximize, Minimize, Minus, Music2, PanelBottom, PanelRight,
   PanelRightClose, Pause, Play, Plus, Redo2, Repeat2, RotateCcw, Save, ScanLine, Scissors,
   Settings2, SkipBack, SkipForward, SlidersHorizontal, Split, Trash2, TriangleAlert, Undo2, Upload, X,
@@ -11,7 +11,7 @@ import type { Tool } from "../core";
 
 const commonIcons = {
   new: Plus, save: Save, import: Upload, open: FolderOpen, chart: FileMusic, portable: FileInput,
-  undo: Undo2, redo: Redo2, play: Play, pause: Pause, preview: Headphones,
+  undo: Undo2, redo: Redo2, play: Play, pause: Pause, preview: Headphones, playtest: Gamepad2,
   music: Music2, image: ImageIcon, view: Maximize, exit: Minimize, sound: AudioLines,
   info: Info, close: X, settings: Settings2, controls: SlidersHorizontal, keys: Keyboard,
   guide: BookOpen, reset: RotateCcw, inspector: PanelRight, collapse: PanelRightClose,
