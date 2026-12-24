@@ -9,6 +9,7 @@ import {
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { AudioOffset } from "./AudioOffset";
+import { InputCheck } from "./InputCheck";
 
 type Update = (change: Partial<PlaytestPreferences>) => void;
 interface SettingsProps {
@@ -164,7 +165,7 @@ function Calibration({ audio, update, volume }: { audio: PlayAudio; update: Upda
         else { setSamples([]); setMessage(""); setBeats(0); setActive(true); }
       }}>{active ? "停止" : "开始校准"}</Button>
     </div>
-    <p>听到提示时按空格，至少 5 次。按最近一拍配对，可测约 ±250 ms。剔除离群值后取中位数，应用一项会清零另一项。</p>
+    <p>跟拍按空格至少 5 次。按最近一拍（±250 ms）配对，剔除离群值后取中位数。应用时另一项归零。</p>
     <div className="pt-samples" aria-label="校准进度">
       {Array.from({ length: beatCount }, (_, i) => <i key={i} data-done={i < beats} />)}
     </div>
@@ -214,7 +215,7 @@ export function PlaytestSettings({ preferences, audio, onClose, save }: Settings
   const [reset, setReset] = useState(0);
   return <Dialog open title="试玩设置" eyebrow="PLAYTEST  /  PREFERENCES" className="pt-settings" onClose={onClose}>
     <div className="pt-choice" role="group" aria-label="设置页面">
-      {["键盘与鼠标", "偏移与校准", "画面与判定", "音量与节拍器"].map((name, i) =>
+      {["键盘与鼠标", "偏移与校准", "画面与判定", "音量与节拍器", "输入检查"].map((name, i) =>
         <button type="button" key={name} aria-pressed={tab === i} onClick={() => setTab(i)}>{name}</button>)}
     </div>
     <div className="pt-settings-content" key={reset}>
@@ -272,6 +273,7 @@ export function PlaytestSettings({ preferences, audio, onClose, save }: Settings
         <p>命中反馈控制四类音符及节拍器。各类音量在此基础上独立调整，Field 对应 SkyArea。</p>
         {hitSoundsMuted(prefs.audioOffsetUs) && <p className="pt-warning">当前音频偏移已触发音符反馈静音。</p>}
       </>}
+      {tab === 4 && <InputCheck prefs={prefs} />}
     </div>
     <footer className="pt-row">
       <Button icon="reset" variant="quiet" onClick={() => { setPrefs(DEFAULT_PLAYTEST); setReset(reset + 1); }}>恢复默认</Button>

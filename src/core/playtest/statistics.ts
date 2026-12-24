@@ -28,14 +28,45 @@ export function calibrate(errorsUs: readonly number[]) {
   };
 }
 
-/** Device-time intervals. Pauses and the idle gaps over 100 ms are counted separately. */
-export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
+function intervals() {
   const gaps: number[] = [];
   let idle = 0;
   let same = 0;
-  let last: Motion | undefined;
   let over = 0;
   let maxUs = 0;
+  return {
+    add(delta: number) {
+      if (delta === 0) same++;
+      if (delta > 100_000) idle++;
+      else {
+        gaps.push(delta);
+        if (delta > 8_000) over++;
+      }
+      maxUs = Math.max(maxUs, delta);
+    },
+    finish() {
+      gaps.sort((a, b) => a - b);
+      const at = (p: number) => gaps[Math.ceil(p * gaps.length) - 1];
+      return {
+        size: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), activeMaxUs: gaps.at(-1),
+        over8: gaps.length ? over / gaps.length : 0, same, idle, maxUs,
+      };
+    },
+  };
+}
+
+/** A single uninterrupted device check, without retaining a path or keyboard log. */
+export function deviceIntervals(timesUs: readonly number[]) {
+  const sorted = timesUs.slice().sort((a, b) => a - b);
+  const stats = intervals();
+  for (let i = 1; i < sorted.length; i++) stats.add(sorted[i] - sorted[i - 1]);
+  return stats.finish();
+}
+
+/** Device-time intervals. Pauses and the idle gaps over 100 ms are counted separately. */
+export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
+  const stats = intervals();
+  let last: Motion | undefined;
   for (const input of inputs) {
     if (input.kind === "reset" || input.kind === "prime") last = undefined;
     if (input.kind !== "move") continue;
@@ -45,22 +76,11 @@ export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
       const delta = input.deviceUs !== undefined && last.deviceUs !== undefined
         ? input.deviceUs - last.deviceUs : Math.round((input.timeUs - last.timeUs) / rate);
       if (delta < 0) continue;
-      if (delta === 0) same++;
-      if (delta > 100_000) idle++;
-      else {
-        gaps.push(delta);
-        if (delta > 8_000) over++;
-      }
-      maxUs = Math.max(maxUs, delta);
+      stats.add(delta);
     }
     last = input;
   }
-  gaps.sort((a, b) => a - b);
-  const at = (p: number) => gaps[Math.ceil(p * gaps.length) - 1];
-  return {
-    size: gaps.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), activeMaxUs: gaps.at(-1),
-    over8: gaps.length ? over / gaps.length : 0, same, idle, maxUs,
-  };
+  return stats.finish();
 }
 
 class Group {

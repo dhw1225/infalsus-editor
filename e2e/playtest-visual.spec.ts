@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { advance, button, controlledClock, imports, launch, mouseAt, openSetup, seedPreferences } from "./helpers/playtest";
+import { advance, button, controlledClock, imports, launch, mouseAt, openSetup, seedPreferences, stopInputPanel, testInputPanel } from "./helpers/playtest";
 
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 const options = { animations: "disabled", maxDiffPixels: 650, timeout: 15000 } as const;
@@ -24,6 +24,10 @@ test("captures setup, settings, practice, paused view, records and analysis", as
   await shot(page, "feedback-settings");
   await button(page, "音量与节拍器").click();
   await shot(page, "sound-settings");
+  await testInputPanel(page);
+  await expect(page).toHaveScreenshot("input-chord.png", options);
+  await stopInputPanel(page);
+  await shot(page, "input-report");
   await button(page, "取消").click();
   await button(page, "自定义").click();
   await page.getByLabel("循环练习").check();

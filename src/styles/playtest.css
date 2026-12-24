@@ -179,6 +179,51 @@ label.pt-slider { display: grid; grid-template-columns: 64px minmax(0, 1fr) 52px
 .pt-samples i { height: 5px; flex: 1; background: var(--surface-3); }
 .pt-samples [data-done="true"] { background: var(--cyan); }
 .pt-calibration span { color: var(--pt-sub); font-size: 12px; }
+.pt-input-check {
+  display: grid;
+  gap: 13px;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+.pt-input-check .pt-row span { color: var(--pt-sub); font-size: 12px; }
+.pt-input-check .pt-bind-grid { margin-bottom: 5px; }
+.pt-bind-grid .pt-check-key {
+  min-width: 0;
+  height: 54px;
+  align-content: center;
+  background: #0a1421;
+  border: 1px solid var(--line);
+  border-bottom: 3px solid #38475c;
+  border-radius: 5px;
+  color: #c9d9eb;
+}
+.pt-check-key > span:first-child { font-size: 14px; font-weight: 600; }
+.pt-check-key[data-seen="true"] { border-bottom-color: #6ce7f5; color: #b4faff; }
+.pt-check-key[data-held="true"] { color: #062237; background: #8ef6fc; box-shadow: 0 0 16px #53edff44; }
+.pt-check-rail {
+  position: relative;
+  height: 26px;
+  background:
+    linear-gradient(90deg, transparent 49.8%, #c1b5ed88 50%, transparent 50.2%),
+    repeating-linear-gradient(90deg, #6c70a750 0 1px, transparent 1px 5%),
+    linear-gradient(transparent 48%, #9e8afa 48% 55%, transparent 55%), #090f20;
+  border-inline: 1px solid #b19dfa;
+}
+.pt-check-rail i {
+  position: absolute;
+  top: 6px;
+  left: var(--cursor, 50%);
+  width: 14px;
+  aspect-ratio: 1;
+  transform: translateX(-50%) rotate(45deg);
+  background: linear-gradient(135deg, #fff2fb, #c28bfd);
+  box-shadow: 0 0 12px #c488ff9e;
+}
+.pt-check-stats { margin: 0; display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); background: var(--surface-0); }
+.pt-check-stats > div { display: grid; justify-items: center; gap: 5px; padding: 10px 0; }
+.pt-check-stats dt { color: var(--pt-sub); font-size: 12px; }
+.pt-check-stats dd { margin: 0; color: var(--cyan-strong); font-weight: 600; font-size: 15px; }
+.pt-input-check p { color: var(--pt-sub); }
 .pt-pause.ui-dialog { width: min(390px, 85vw); }
 .pt-pause .dialog-body { padding: 28px; gap: 13px; }
 .pt-pause .ui-button:not(.ui-button-quiet) { height: 41px; }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { advance, button, controlledClock, imports, launch, mouseAt, openSetup, playChart, seedPreferences } from "./helpers/playtest";
+import { advance, button, controlledClock, imports, launch, mouseAt, openSetup, playChart, seedPreferences, stopInputPanel, testInputPanel } from "./helpers/playtest";
 import { PLAYTEST_STORAGE_KEY } from "../src/playtest/preferences";
 import { portableProject, silentWav } from "./helpers/project-fixtures";
 
@@ -47,6 +47,78 @@ async function practiceLog(page: Page) {
   await expect(page.locator(".pt-rank")).toHaveCount(0);
   return page.getByRole("region", { name: "练习记录" });
 }
+
+test("checks device input without starting a chart and releases keys on blur, timeout and tab changes", async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 960, height: 640 });
+  await openSetup(page);
+  await button(page, "试玩设置").click();
+  await testInputPanel(page);
+  await stopInputPanel(page);
+  const panel = page.locator(".pt-input-check");
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await button(page, "重新检查").click();
+  await page.keyboard.down("Space");
+  await expect(panel.locator("[data-held=true]")).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.keyboard.up("Space");
+  await expect(panel).toHaveAttribute("data-running", "false");
+  await expect(panel.locator("[data-held=true]")).toHaveCount(0);
+  await button(page, "重新检查").click();
+  await advance(page, 30_001);
+  await expect(panel).toHaveAttribute("data-running", "false");
+  await expect(panel).toContainText("30 / 30 s");
+  await button(page, "重新检查").click();
+  await button(page, "键盘与鼠标").click();
+  const extra = button(page, "第 2 轨备用键");
+  await extra.click();
+  await page.keyboard.press("g");
+  await expect(extra).toHaveText("G");
+  await button(page, "输入检查").click();
+  await button(page, "开始检查").click();
+  await page.keyboard.down("a");
+  await page.keyboard.down("g");
+  await page.keyboard.up("a");
+  await expect(panel.locator("[data-held=true]")).toHaveCount(1);
+  await page.keyboard.up("g");
+  await button(page, "停止并统计").click();
+  await expect(panel).toContainText("最多同时 1 轨");
+  await button(page, "取消").click();
+  await expect(page.locator(".pt-shell")).toHaveAttribute("data-phase", "setup");
+  await page.keyboard.press("F9");
+  await expect(page.locator(".pt-shell")).toHaveAttribute("data-phase", "countdown");
+  await advance(page, 2575);
+  await page.keyboard.press("a");
+  await advance(page, 24);
+  await expect(page.locator(".pt-hud")).toHaveAttribute("data-combo", "1");
+});
+
+test("uses the actual pointer lock lifecycle for input checks, even with both sides assisted", async ({ page }) => {
+  await seedPreferences(page, { pointerMode: "relative", mode: "auto" });
+  await imports(page, undefined, undefined, canvas);
+  await openSetup(page);
+  await button(page, "试玩设置").click();
+  await button(page, "输入检查").click();
+  const panel = page.locator(".pt-input-check");
+  await button(page, "开始检查").click();
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement?.className)).toBe("pt-input-check");
+  await page.keyboard.press("f");
+  await page.mouse.move(940, 640);
+  await page.mouse.move(305, 620, { steps: 5 });
+  await expect(panel).toContainText("最多同时 1 轨");
+  await expect(panel).toContainText(/pointerrawupdate|pointermove/);
+  await page.evaluate(() => document.exitPointerLock());
+  await expect(panel).toHaveAttribute("data-running", "false");
+  await page.evaluate(() => {
+    HTMLElement.prototype.requestPointerLock = () => Promise.reject(new Error("user denied"));
+  });
+  await button(page, "重新检查").click();
+  await expect(panel).toContainText("已回退到绝对位置");
+  await button(page, "取消").click();
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
+  await expect(page.locator(".pt-shell")).toHaveAttribute("data-phase", "setup");
+  await expect(page.getByRole("button", { name: /^自动演示/ })).toHaveAttribute("aria-pressed", "true");
+});
 
 test("compares completed manual runs in this workspace only, excluding replays and auto", async ({ page }) => {
   await fixture(page, "chart(120,4)\ntap(550,1,1)");

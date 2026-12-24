@@ -4,10 +4,11 @@ import { advance, button, controlledClock, imports, launch, mouseAt, openSetup, 
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 const displays = [[960, 640], [1024, 768], [1280, 720], [1366, 768], [1440, 900],
   [1920, 1080], [2560, 1440], [2560, 1080]] as const;
-type Stage = "setup" | "settings" | "play" | "pause" | "overall" | "details";
+type Stage = "setup" | "settings" | "input" | "play" | "pause" | "overall" | "details";
 const boxes: Record<Stage, string> = {
   setup: ".pt-config, .pt-start, .pt-top, .pt-song, .pt-camera, .pt-guide",
   settings: "[role=dialog], [role=dialog] footer",
+  input: "[role=dialog], [role=dialog] footer, .pt-input-check, .pt-check-stats, .pt-check-rail",
   play: ".pt-hud, .pt-key-hints kbd, .pt-now, .pt-pace, .pt-total, .pt-run-badge, .pt-hud-actions",
   pause: "[role=dialog], .pt-pause .ui-button",
   overall: ".pt-result, .pt-overview, .pt-achievement, .pt-distribution, .pt-distribution button, .pt-jacket, .pt-result footer",
@@ -69,6 +70,8 @@ for (const backend of ["canvas", "webgl"]) for (const scale of [1, 1.25, 1.5, 2]
       await check(page, "setup", scale, backend);
       await button(page, "试玩设置").click();
       await check(page, "settings", scale, backend);
+      await button(page, "输入检查").click();
+      await check(page, "input", scale, backend);
       await button(page, "取消").click();
       await launch(page);
       await advance(page, 2800);

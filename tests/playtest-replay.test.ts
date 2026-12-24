@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NoteV1 } from "../src/core";
 import {
-  analyze, automatic, calibrate, compilePlayChart, DEMO_RULES, MODES, PACE_LIMIT, PLAYTEST_RULES,
+  analyze, automatic, calibrate, compilePlayChart, DEMO_RULES, deviceIntervals, MODES, PACE_LIMIT, PLAYTEST_RULES,
   PlaySession, pointerIntervals, rank, replay, Score, traceFor, type Family, type Grade, type PlayInput,
 } from "../src/core/playtest";
 import { chart, down, flick, hold, move, point, rng, segment, settings, sky, T, tap, up } from "./helpers/playtest";
@@ -531,6 +531,18 @@ describe("score, aggregate and trajectory analysis", () => {
     expect(a.groups.sky.assisted).toBe(4);
     expect(a.lanes[1].total).toBe(0);
     expect(a.lanes[2].stats!.median).toBe(-20_000);
+  });
+
+  it("uses the same interval limits in device checks and replay, with sorted timestamps and no fabricated data", () => {
+    expect(deviceIntervals([])).toMatchObject({ size: 0, p50: undefined, activeMaxUs: undefined });
+    const timestamps = [0, 0, 8000, 16_001, 116_001, 216_002];
+    const shuffled = Object.freeze([116_001, 0, 8000, 0, 216_002, 16_001]);
+    const summary = deviceIntervals(shuffled);
+    expect(summary).toEqual(pointerIntervals(timestamps.map((t) => move(t, 0)), 1));
+    expect(summary).toEqual({ size: 4, same: 1, idle: 1, maxUs: 100_001, activeMaxUs: 100_000,
+      p50: 8_000, p95: 100_000, p99: 100_000, over8: .5 });
+    const packets = Array.from({ length: 240_000 }, (_, i) => i * 125);
+    expect(deviceIntervals(packets)).toMatchObject({ size: 239_999, p99: 125, idle: 0, over8: 0 });
   });
 
   it("requires five calibration inliers, rejects an outlier, and measures pointer intervals in device time", () => {

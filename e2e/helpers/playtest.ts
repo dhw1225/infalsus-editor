@@ -78,6 +78,37 @@ export async function openSetup(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+// A deterministic interval display check. These packets say nothing about
+// the polling rate of the machine running the test.
+export async function testInputPanel(page: Page) {
+  await button(page, "输入检查").click();
+  await button(page, "开始检查").click();
+  for (const code of ["ShiftLeft", "KeyA", "KeyS", "KeyD", "KeyF", "Space"]) await page.keyboard.down(code);
+  await expect(page.locator(".pt-check-key[data-held=true]")).toHaveCount(6);
+  await page.evaluate(() => {
+    const origin = window.studioAudioMs;
+    const { x, width } = document.querySelector(".pt-check-rail")!.getBoundingClientRect();
+    for (const offset of [0, 0, 1, 6, 15, 28, 133]) {
+      window.studioAudioMs = origin + offset;
+      window.dispatchEvent(new PointerEvent("pointerrawupdate", {
+        pointerType: "mouse", clientX: x + width * (offset < 20 ? .2 : .75),
+      }));
+    }
+  });
+  await advance(page, 867);
+  await expect(page.locator(".pt-input-check")).toContainText("7 点");
+}
+
+export async function stopInputPanel(page: Page) {
+  for (const code of ["ShiftLeft", "KeyA", "KeyS", "KeyD", "KeyF", "Space"]) await page.keyboard.up(code);
+  await page.keyboard.press("Escape");
+  const panel = page.locator(".pt-input-check");
+  await expect(panel).toHaveAttribute("data-running", "false");
+  await expect(panel).toContainText("最多同时 6 轨");
+  await expect(panel.locator("dd")).toHaveText(["5.00", "13.00", "13.00", "13.00", "105.00", "40.00%"]);
+  await expect(panel).toContainText("含 1 次同戳");
+}
+
 export async function launch(page: Page) {
   await page.locator(".pt-start").click();
   await expect(page.locator(".pt-shell")).toHaveAttribute("data-phase", /countdown|playing/);
