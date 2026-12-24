@@ -16,10 +16,16 @@ export const GROUND_WINDOWS_US = {
   near: 100_000,
 } as const;
 
-export const FLICK_WINDOWS_US = {
+/** Both Field and Flick use the SKY timing domain. Motion history is
+ * independent of judgement windows and applies only to a sweep. */
+export const SKY_WINDOWS_US = {
   exactPlus: 50_000,
   exact: 100_000,
   near: 200_000,
+} as const;
+
+export const FLICK_WINDOWS_US = {
+  ...SKY_WINDOWS_US,
   movementHistory: 50_000,
 } as const;
 
@@ -41,9 +47,16 @@ export interface SustainSample {
   terminal: boolean;
 }
 
+interface SustainPlan {
+  /** Offset of the actual last sample in the original note, including one
+   * outside the requested practice interval. Zero for a head-only Hold. */
+  lastOffsetUs: number;
+  times: SustainSample[];
+}
+
 // Compare exact cumulative intervals with the raw tail before quantizing a timestamp.
 // For a small practice slice jump to its first tick, even in an unusually long Hold.
-export function sustainTimes(start: number, end: number, bpmMicro: number, range: { startUs: number; endUs: number }): SustainSample[] {
+export function sustainPlan(start: number, end: number, bpmMicro: number, range: { startUs: number; endUs: number }): SustainPlan {
   if (![start, end, bpmMicro, range.startUs, range.endUs].every(Number.isSafeInteger)) {
     throw new Error("采样时间及 BPM 必须为安全整数。");
   }
@@ -66,7 +79,11 @@ export function sustainTimes(start: number, end: number, bpmMicro: number, range
   if (needsTail && end >= range.startUs && end < range.endUs) {
     times.push({ timeUs: end, terminal: true });
   }
-  return times;
+  return { times, lastOffsetUs: Number(needsTail ? duration : (count * num + den / 2n) / den) };
+}
+
+export function sustainTimes(start: number, end: number, bpmMicro: number, range: { startUs: number; endUs: number }): SustainSample[] {
+  return sustainPlan(start, end, bpmMicro, range).times;
 }
 
 function intervalSamples(

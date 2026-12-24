@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { noteSamples, rational, sustainTimes } from "../src/core";
-import { compilePlayChart, fullRange, PlaySession } from "../src/core/playtest";
-import { chart, down, flick, hold, play, segment, sky, T, tap } from "./helpers/playtest";
+import { chartHitSoundEvents, noteSamples, parseNativeChart, rational, sustainTimes } from "../src/core";
+import { compilePlayChart, fullRange, playWarnings, PlaySession } from "../src/core/playtest";
+import { chart, down, flick, hold, move, play, segment, sky, T, tap } from "./helpers/playtest";
 
 describe("compilation and practice boundaries", () => {
   it.each([
@@ -56,6 +56,23 @@ describe("compilation and practice boundaries", () => {
     expect(new PlaySession(compiled).finish()).toHaveLength(6);
   });
 
+  it("distinguishes editor markers, preview attack loops and playable scoring targets", () => {
+    const field = sky(segment("a"), segment("b"));
+    const h = hold();
+    const c = chart(h, field);
+    const preview = chartHitSoundEvents(c);
+    const markers = noteSamples(field, c);
+    const events = new PlaySession(compilePlayChart(c)).finish();
+    const skyEvents = events.filter((e) => e.target.family === "sky");
+    expect(markers).toHaveLength(4);
+    expect(preview.filter((e) => e.kind === "tick" && e.noteId === field.id).map((e) => e.timeUs))
+      .toEqual(markers.map((m) => m.timeUs));
+    expect(preview.filter((e) => e.timeUs === T).map((e) => e.kind).sort()).toEqual(["floor", "hold", "sky", "sky-area"]);
+    expect(skyEvents).toHaveLength(8);
+    expect(skyEvents.every((e) => e.target.part !== "head")).toBe(true);
+    expect(events.filter((e) => e.target.noteId === h.id).map((e) => e.grade)).toEqual(Array(5).fill("break"));
+  });
+
   it("uses half-open ranges, full head windows and original non-clipped ticks", () => {
     const notes = [tap("before", 1, 1, T - 1), tap("start"), tap("end", 1, 1, 2 * T), flick("late", "left", 2 * T - 1)];
     const range = { startUs: T, endUs: 2 * T };
@@ -78,6 +95,8 @@ describe("compilation and practice boundaries", () => {
 
   it("refuses invalid durations, time, rate and lane input and retains unknown native rows", () => {
     expect(() => compilePlayChart(chart(tap("t", 6)))).toThrow(/六轨/);
+    expect(() => compilePlayChart(chart(tap("t", 0, 1.5)))).toThrow(/六轨/);
+    expect(() => compilePlayChart(chart(tap("t", 1.4, 1)))).toThrow(/六轨/);
     expect(() => compilePlayChart(chart(hold("h", 1, 1, 0)))).toThrow(/时长/);
     expect(() => compilePlayChart(chart(), { rate: 0 })).toThrow(/倍率/);
     expect(() => compilePlayChart(chart(), { range: { startUs: 0, endUs: 0 } })).toThrow(/起止/);
@@ -90,5 +109,82 @@ describe("compilation and practice boundaries", () => {
     expect(compiled.warnings).toHaveLength(1);
     new PlaySession(compiled).finish();
     expect(c).toEqual(saved);
+  });
+
+  it.each([0, 5])("selects only the physical side plane %i for malformed native widths", (side) => {
+    const { chart: c } = parseNativeChart([
+      "chart(120,4)", `tap(1000,4,${side})`, `hold(2000,${side},3,250)`, "futureNote(22)",
+    ].join("\n"));
+    const before = structuredClone(c);
+    const compiled = compilePlayChart(c);
+    expect(compiled.warnings).toEqual([expect.stringContaining("未知"), expect.stringContaining("2 个侧轨")]);
+    for (let lane = 0; lane < 6; lane++) {
+      const run = new PlaySession(compiled);
+      run.feed([down(T, lane), down(2 * T, lane, "alternate")]);
+      const events = run.finish();
+      expect(events.map((e) => e.grade)).toEqual(Array(3).fill(lane === side ? "exactPlus" : "break"));
+      expect(events.map((e) => e.target.noteId)).toEqual([c.notes[0].id, c.notes[1].id, c.notes[1].id]);
+    }
+    expect(c).toEqual(before);
+  });
+
+  it.each([0, 1])("preserves reflected central notes crossing into side lane at %i", (lane) => {
+    const reflected = chart(tap("wide", 0, 2), hold("long", 0, 2, 250_000, 2 * T));
+    const before = structuredClone(reflected);
+    const compiled = compilePlayChart(reflected, { mirror: true });
+    expect(compiled.warnings).toEqual([expect.stringContaining("2 个中央宽键延伸到左侧轨")]);
+    const run = new PlaySession(compiled);
+    run.feed([down(T, lane), down(2 * T, lane, "alternate")]);
+    expect(run.finish().map((e) => e.grade)).toEqual(["exactPlus", "exactPlus", "exactPlus"]);
+    expect(compiled.lanes[1].map((target) => target.noteId)).toEqual(["wide", "long"]);
+    expect(compiled.lanes[2]).toHaveLength(0);
+    expect(compilePlayChart(reflected).lanes[1]).toHaveLength(0);
+    expect(reflected).toEqual(before);
+  });
+
+  it("reports only affected playable rows in a practice slice, keeping unsupported native data intact", () => {
+    const { chart: c } = parseNativeChart([
+      "chart(120,4)", "hold(500,0,2,500)", "tap(1000,2,4)", "flick(1000,5,10,2,8)",
+      "flick(1500,5,10,2,2)", "flick(2000,5,10,2,4)", "flick(3000,5,10,2,16)", "futureRule(77)",
+    ].join("\n"));
+    const saved = structuredClone(c);
+    expect(playWarnings(c)).toEqual([expect.stringContaining("未知"), expect.stringContaining("1 个侧轨"),
+      expect.stringContaining("1 个中央"), expect.stringContaining("2 个 Flick")]);
+    const range = { startUs: T, endUs: T + 500_000 };
+    const expected = playWarnings(c, range);
+    expect(expected.at(-1)).toContain("1 个 Flick");
+    const compiled = compilePlayChart(c, { range });
+    expect(compiled.warnings).toEqual(expected);
+    const run = new PlaySession(compiled);
+    run.feed([down(T, 0), down(T, 5), move(T, 600_000)]);
+    expect(run.finish().map((e) => e.grade)).toEqual(Array(3).fill("exactPlus"));
+    expect(playWarnings(c, { startUs: 2 * T, endUs: 4 * T })).toEqual([expect.stringContaining("未知")]);
+    expect(c).toEqual(saved);
+    const revised = chart({ ...flick("fixed", "left"), nativeCode: 2 });
+    expect(playWarnings(revised)).toEqual([]);
+  });
+
+  it("does not reject a practice slice for a malformed span outside it", () => {
+    const c = chart(tap("outside", 3, 7, 0), tap("inside"));
+    expect(() => compilePlayChart(c)).toThrow(/六轨/);
+    const range = { startUs: T, endUs: 2 * T };
+    expect(compilePlayChart(c, { range }).targets.map((t) => t.noteId)).toEqual(["inside"]);
+  });
+
+  it("preserves native row and segment identity across mixed BPM, parallel samples and overlapping ground heads", () => {
+    const { chart: c, warnings } = parseNativeChart([
+      "chart(120,4)", "tap(1000,2,1)", "hold(1000,2,2,500)", "bpm(1250,240,3.5)",
+      "skyarea(1000,5,10,2,5,10,2,0,0,250,7)", "skyarea(1250,5,10,2,5,10,2,1,2,250,7)",
+    ].join("\n"));
+    expect(warnings).toEqual([]);
+    const [a, b, s] = c.notes;
+    if (s.type !== "field") throw new Error("Expected a grouped SKY field");
+    const run = new PlaySession(compilePlayChart(c));
+    run.feed([down(T, 2), down(T, 3)]);
+    const events = run.finish();
+    expect(events.map((e) => e.grade)).toEqual(Array(7).fill("exactPlus"));
+    expect(events.filter((e) => e.target.part === "head").map((e) => e.target.noteId)).toEqual([a.id, b.id]);
+    expect(events.flatMap(({ target: t }) => t.family === "sky" ? [[t.timeUs, t.noteId, t.span.segment.id]] : []))
+      .toEqual([[1_250_000, s.id, s.segments[0].id], [1_375_000, s.id, s.segments[1].id], [1_500_000, s.id, s.segments[1].id]]);
   });
 });

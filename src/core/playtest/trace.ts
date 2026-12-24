@@ -1,5 +1,6 @@
 import { skyAreaBoundsAt } from "../skyArea";
-import { SKY_SCALE, type PlayInput, type Target } from "./rules";
+import { FLICK_WINDOWS_US as F, SKY_WINDOWS_US } from "../sampling";
+import { automatic, intersectsSweep, SKY_SCALE, type PlayInput, type Target } from "./rules";
 import type { PlaySession } from "./simulation";
 import { SkyTrack } from "./sky";
 
@@ -27,10 +28,13 @@ function inputIndex(inputs: readonly PlayInput[], timeUs: number): number {
 
 /** Reconstruct a local trace from captured samples, keeping the safety inherited at the join. */
 export function traceFor(session: PlaySession, target: Target): TracePoint[] {
-  if (target.family !== "sky" && target.family !== "flick") return [];
+  if ((target.family !== "sky" && target.family !== "flick") || automatic(session.chart.mode, target.family)) return [];
   const sky = target.family === "sky" ? target.span : undefined;
-  const start = Math.max(sky?.startUs ?? -Infinity, target.timeUs - (sky ? 1_000_000 : 260_000));
-  const end = Math.min(sky?.endUs ?? Infinity, target.timeUs + (sky ? 150_000 : 210_000));
+  const leadUs = F.near + Math.round(F.movementHistory * Math.max(1, session.chart.rate)) + 10_000;
+  const start = Math.max(sky?.startUs ?? -Infinity, target.timeUs - (sky ? 1_000_000 : leadUs));
+  const end = sky
+    ? Math.min(sky.endUs, session.chart.range.endUs - 1, target.timeUs + SKY_WINDOWS_US.near + 1)
+    : target.timeUs + F.near + 10_000;
   const inputs = session.inputs;
   let index = inputIndex(inputs, sky?.startUs ?? start);
   const seed = sky && session.state.skySeeds.get(sky);
@@ -38,7 +42,7 @@ export function traceFor(session: PlaySession, target: Target): TracePoint[] {
   if (!seed) {
     for (let i = index - 1; i >= 0; i--) {
       const prev = inputs[i];
-      if (prev.kind === "move") { x = prev.x; break; }
+      if (prev.kind === "move" || prev.kind === "prime") { x = prev.x; break; }
     }
   }
   const track = sky && new SkyTrack(sky, x);
@@ -53,8 +57,13 @@ export function traceFor(session: PlaySession, target: Target): TracePoint[] {
         safeUs: safety.remainingSafeUs, forcedUs: safety.remainingForcedMissUs });
     } else if (target.family === "flick") {
       points.push({ timeUs, x: x / SKY_SCALE, left: target.left / SKY_SCALE, right: target.right / SKY_SCALE,
-        inside: x >= target.left && x <= target.right });
+        inside: intersectsSweep(target.left, target.right, x, x) });
     }
+  };
+  const advance = (timeUs: number) => {
+    if (!track) return;
+    if (track.state.timeUs < start) track.advance(Math.min(timeUs, start), x);
+    if (timeUs > start) track.traceUntil(timeUs, x, sample);
   };
   const step = Math.max(1, Math.ceil((end - start) / 200));
   // Include every captured horizontal change and the exact tick itself, even
@@ -62,14 +71,15 @@ export function traceFor(session: PlaySession, target: Target): TracePoint[] {
   for (let t = start; ; t = Math.min(end, t + step, t < target.timeUs ? target.timeUs : Infinity)) {
     while (index < inputs.length && inputs[index].timeUs <= t) {
       const input = inputs[index++];
-      if (input.kind !== "move") continue;
-      track?.advance(input.timeUs, x);
+      if (input.kind !== "move" && input.kind !== "prime") continue;
+      advance(input.timeUs);
       sample(input.timeUs);
-      track?.move(input.x, x);
+      if (input.kind === "prime") track?.position(input.x);
+      else track?.move(input.x, x);
       x = input.x;
       sample(input.timeUs);
     }
-    track?.advance(t, x);
+    advance(t);
     sample(t);
     if (t === end) break;
   }

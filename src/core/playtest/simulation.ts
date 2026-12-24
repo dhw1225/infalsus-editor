@@ -1,10 +1,10 @@
-import { FLICK_WINDOWS_US as F } from "../sampling";
+import { FLICK_WINDOWS_US as F, SKY_WINDOWS_US } from "../sampling";
 import { beforeInputs, type PlayChart, type Step } from "./compile";
 import { GroundState, type RecordHit } from "./ground";
 import { SwipeHistory, type Flick, type Sweep } from "./motion";
 import {
-  PLAYTEST_RULES, SKY_SCALE, Score, automatic, timingGrade,
-  type Grade, type InputRecording, type Judgement, type PlayInput, type ReplaySettings, type SkySpan,
+  DEMO_RULES, SKY_SCALE, Score, automatic, timingGrade,
+  type Grade, type InputRecording, type Judgement, type PlayInput, type PrimeInput, type ReplaySettings, type SkySpan, type Target,
 } from "./rules";
 import { SkyTrack, type SkyStatus } from "./sky";
 
@@ -15,11 +15,45 @@ interface FlickCandidate {
   reason: Exclude<Sweep, "hit">;
 }
 
+type FieldTarget = Extract<Target, { family: "sky" }>;
+
+// The Demo compares judgement classes, not the absolute time error. Perfect
+// Late can replace Perfect Early. The two NEAR directions have equal priority.
+function swipePriority(grade: Grade | undefined, elapsed: number): number {
+  if (grade === "exactPlus") return 4;
+  if (grade === "exact") return elapsed > 0 ? 3 : 2;
+  return grade === "near" ? 1 : 0;
+}
+
+// A checkpoint contains only live state. Completed targets, hidden heads and
+// trace seeds are rolled back by truncating the suffix of the decisions/steps.
+// Never clone the input recording, chart or full done[] on the hot path.
+interface Checkpoint {
+  step: number;
+  input: number;
+  at: number;
+  x: number;
+  rawX: number;
+  eventCount: number;
+  score: ReturnType<Score["snapshot"]>;
+  ground: ReturnType<GroundState["snapshot"]>;
+  motion: ReturnType<SwipeHistory["snapshot"]>;
+  sky: [SkySpan, SkyStatus][];
+  waiting: [SkySpan, FieldTarget[]][];
+  bridges: [SkySpan, SkyStatus][];
+  lastSky?: SkyTrack;
+  flicks: [Flick, FlickCandidate][];
+}
+
+const CHECKPOINT_COUNT = 21;
+const CHECKPOINT_INTERVAL_US = 50_000;
+
 class Evaluation {
   step = 0;
   input = 0;
   at = -Infinity;
   x = SKY_SCALE / 2;
+  rawX = SKY_SCALE / 2;
   readonly events: Judgement[] = [];
   readonly hiddenHeads = new Set<string>();
   readonly score: Score;
@@ -27,15 +61,92 @@ class Evaluation {
   readonly sky = new Map<SkySpan, SkyTrack>();
   readonly skySeeds = new Map<SkySpan, { status: SkyStatus; x: number }>();
   readonly motion: SwipeHistory;
+  private readonly bridges = new Map<SkySpan, SkyStatus>();
+  private readonly waiting = new Map<SkySpan, FieldTarget[]>();
   private readonly done: Uint8Array;
   private readonly flicks = new Map<Flick, FlickCandidate>();
   private lastSky?: SkyTrack;
+  private readonly checkpoints: Checkpoint[] = [];
+  private readonly intervalUs: number;
+  private saveAt = -Infinity;
 
   constructor(readonly chart: PlayChart) {
     this.done = new Uint8Array(chart.targets.length);
-    this.score = new Score(chart.targets.length);
+    this.score = new Score(chart.targets.length, chart.rules, chart.targetCounts);
     this.ground = new GroundState(chart, this.done, this.record);
     this.motion = new SwipeHistory(chart.rate);
+    this.intervalUs = Math.max(1, Math.round(CHECKPOINT_INTERVAL_US * chart.rate));
+  }
+
+  needsRollback(timeUs: number): boolean {
+    if (timeUs !== this.at) return timeUs < this.at;
+    // A second key in the same timestamp can append in capture order unless
+    // a post-input sample, probe, or tail has already observed that instant.
+    const last = this.chart.steps[this.step - 1];
+    if (last?.at === timeUs && !beforeInputs(last)) return true;
+    // A moving edge can resolve a delayed Field even with no compiled step.
+    const event = this.events.at(-1);
+    return event?.decidedUs === timeUs && event.target.family === "sky";
+  }
+
+  private checkpoint(): void {
+    if (this.checkpoints.length === CHECKPOINT_COUNT) this.checkpoints.shift();
+    this.checkpoints.push({
+      step: this.step, input: this.input, at: this.at, x: this.x, rawX: this.rawX,
+      eventCount: this.events.length, score: this.score.snapshot(),
+      ground: this.ground.snapshot(), motion: this.motion.snapshot(),
+      sky: Array.from(this.sky, ([span, track]) => [span, { ...track.state }]),
+      waiting: Array.from(this.waiting, ([span, queue]) => [span, queue.slice()]),
+      bridges: [...this.bridges],
+      // A removed track can no longer be mutated by the simulation.
+      lastSky: this.lastSky,
+      flicks: Array.from(this.flicks, ([target, candidate]) => [target, { ...candidate }]),
+    });
+    this.saveAt = this.at + this.intervalUs;
+  }
+
+  checkpointBefore(changedUs: number, until: number): Checkpoint | undefined {
+    while (this.checkpoints.length) {
+      const checkpoint = this.checkpoints.at(-1)!;
+      if (checkpoint.at < changedUs && checkpoint.at <= until) return checkpoint;
+      this.checkpoints.pop();
+    }
+    return undefined;
+  }
+
+  restore(snapshot: Checkpoint): void {
+    for (let i = snapshot.eventCount; i < this.events.length; i++) {
+      const { target } = this.events[i];
+      this.done[target.index] = 0;
+      if (target.part === "head") this.hiddenHeads.delete(target.noteId);
+    }
+    for (let i = snapshot.step; i < this.step; i++) {
+      const step = this.chart.steps[i];
+      if (step.kind === "skyStart") this.skySeeds.delete(step.span);
+    }
+    this.events.length = snapshot.eventCount;
+    this.step = snapshot.step;
+    this.input = snapshot.input;
+    this.at = snapshot.at;
+    this.x = snapshot.x;
+    this.rawX = snapshot.rawX;
+    this.score.restore(snapshot.score);
+    this.ground.restore(snapshot.ground);
+    this.motion.restore(snapshot.motion);
+    this.sky.clear();
+    for (const [span, status] of snapshot.sky) {
+      const track = new SkyTrack(span, this.x);
+      Object.assign(track.state, status);
+      this.sky.set(span, track);
+    }
+    this.lastSky = snapshot.lastSky;
+    this.waiting.clear();
+    for (const [span, queue] of snapshot.waiting) this.waiting.set(span, queue.slice());
+    this.bridges.clear();
+    for (const [span, status] of snapshot.bridges) this.bridges.set(span, status);
+    this.flicks.clear();
+    for (const [target, candidate] of snapshot.flicks) this.flicks.set(target, { ...candidate });
+    this.saveAt = this.at + this.intervalUs;
   }
 
   private record: RecordHit = (target, hit) => {
@@ -43,7 +154,7 @@ class Evaluation {
     this.done[target.index] = 1;
     if (target.part === "head") this.hiddenHeads.add(target.noteId);
     if (target.family === "flick") this.flicks.delete(target);
-    this.score.add(hit.grade);
+    this.score.add(hit.grade, target.family);
     this.events.push({
       target, decidedUs: this.at, auto: automatic(this.chart.mode, target.family),
       combo: this.score.combo, score: this.score.points, ...hit,
@@ -56,8 +167,11 @@ class Evaluation {
     const elapsed = this.at - target.timeUs;
     const result = this.motion.match(target, this.at, this.x);
     if (result === "hit" && Math.abs(elapsed) <= F.near) {
-      if (candidate.evidenceUs === undefined || Math.abs(elapsed) < Math.abs(candidate.evidenceUs - target.timeUs)) {
-        candidate.grade = timingGrade(elapsed, true);
+      const grade = timingGrade(elapsed, "flick");
+      const priority = swipePriority(grade, elapsed);
+      const current = swipePriority(candidate.grade, (candidate.evidenceUs ?? 0) - target.timeUs);
+      if (priority > current || (elapsed <= 0 && priority === current)) {
+        candidate.grade = grade;
         candidate.evidenceUs = this.at;
         candidate.physicalUs = this.motion.latestUs;
       }
@@ -65,9 +179,9 @@ class Evaluation {
       candidate.reason = result;
     }
     const { grade, physicalUs, evidenceUs } = candidate;
-    if (grade && physicalUs !== undefined) {
+    if (grade && physicalUs !== undefined && evidenceUs !== undefined) {
       // A swipe on the early side stays provisional through the target instant.
-      if (elapsed > 0 && (grade === "exactPlus" || elapsed > (grade === "exact" ? F.exactPlus : F.exact))) {
+      if (elapsed > 0 && (grade === "exactPlus" || evidenceUs > target.timeUs || elapsed > F.exact)) {
         this.record(target, { grade, evidenceUs, errorUs: physicalUs - target.timeUs });
       }
     } else if (elapsed > F.near) {
@@ -75,15 +189,62 @@ class Evaluation {
     }
   }
 
+  private fieldClose(target: FieldTarget): number {
+    // A real segment end is inclusive. A practice cut is exclusive.
+    return Math.min(target.span.endUs, this.chart.range.endUs - 1, target.timeUs + SKY_WINDOWS_US.near + 1);
+  }
+
+  private sampleField(target: FieldTarget): void {
+    const { linked, safety } = this.sky.get(target.span)!.state;
+    if (safety.broken) this.record(target, { grade: "break", reason: "penalty" });
+    else if (linked) this.record(target, { grade: "exactPlus" });
+    else if (this.chart.rules === DEMO_RULES || this.at >= this.fieldClose(target)) {
+      this.record(target, { grade: "break", reason: "unlinked" });
+    } else {
+      // Retail wiki specifies the SKY timing domain for Field but does not
+      // define how to timestamp a missing link. Studio accepts the first
+      // effective contact before lockout or the end of this same segment.
+      const waiting = this.waiting.get(target.span);
+      if (waiting) waiting.push(target);
+      else this.waiting.set(target.span, [target]);
+    }
+  }
+
+  private resolveFields(): void {
+    for (const [span, queue] of this.waiting) {
+      const { linked, safety } = this.sky.get(span)!.state;
+      let count = 0;
+      for (const target of queue) {
+        if (!linked && !safety.broken && this.at < this.fieldClose(target)) break;
+        const grade = linked && !safety.broken && timingGrade(this.at - target.timeUs, "sky");
+        // Geometry can move over a stationary cursor. Keep the timestamp of
+        // eligibility separate from physical input errors in the analysis.
+        if (grade) this.record(target, { grade, evidenceUs: this.at });
+        else this.record(target, { grade: "break", reason: "unlinked" });
+        count++;
+      }
+      if (count === queue.length) this.waiting.delete(span);
+      else if (count) queue.splice(0, count);
+    }
+  }
+
   private apply(input: PlayInput): void {
     if (input.kind === "reset") {
       this.motion.clear();
       this.ground.reset();
+    } else if (input.kind === "prime") {
+      this.motion.clear();
+      if (!automatic(this.chart.mode, "tap")) this.ground.prime(input);
+      if (!automatic(this.chart.mode, "sky")) {
+        this.rawX = this.x = input.x;
+        for (const track of this.sky.values()) track.position(input.x);
+      }
     } else if (input.kind === "move") {
       if (automatic(this.chart.mode, "sky")) return;
       this.motion.push(input);
       for (const track of this.sky.values()) track.move(input.x, this.x);
       this.x = input.x;
+      this.rawX = input.rawX ?? input.x;
       for (const flick of this.flicks.keys()) this.evaluateFlick(flick);
     } else if (!automatic(this.chart.mode, "tap")) {
       this.ground.key(input);
@@ -97,10 +258,10 @@ class Evaluation {
       case "holdEnd": this.ground.active.delete(step.note); break;
       case "skyStart": {
         const { span } = step;
-        const previous = span.previous && (this.sky.get(span.previous) ??
-          (this.lastSky?.span === span.previous ? this.lastSky : undefined));
-        const carry = previous ?? (this.sky.size === 0 && this.lastSky?.state.safety.broken ? this.lastSky : undefined);
-        const track = new SkyTrack(span, this.x, carry?.state);
+        const previous = span.previous && (this.sky.get(span.previous)?.state ?? this.bridges.get(span.previous));
+        if (span.previous?.bridgeGap) this.bridges.delete(span.previous);
+        const carry = previous ?? (this.sky.size === 0 && this.lastSky?.state.safety.broken ? this.lastSky.state : undefined);
+        const track = new SkyTrack(span, this.x, carry);
         if (!previous) track.move(this.x, this.motion.origin(this.at, this.x));
         this.skySeeds.set(span, { status: { ...track.state }, x: this.x });
         this.sky.set(span, track);
@@ -108,6 +269,7 @@ class Evaluation {
       }
       case "skyEnd":
         this.lastSky = this.sky.get(step.span);
+        if (step.span.bridgeGap && this.lastSky) this.bridges.set(step.span, this.lastSky.state);
         this.sky.delete(step.span);
         break;
       case "flickOpen":
@@ -129,11 +291,7 @@ class Evaluation {
         break;
       case "sample": {
         const { target } = step;
-        if (target.family !== "sky") break;
-        const { linked, safety } = this.sky.get(target.span)!.state;
-        if (safety.broken) this.record(target, { grade: "break", reason: "penalty" });
-        else if (!linked) this.record(target, { grade: "break", reason: "unlinked" });
-        else this.record(target, { grade: "exactPlus" });
+        if (target.family === "sky") this.sampleField(target);
         break;
       }
     }
@@ -142,7 +300,12 @@ class Evaluation {
   advance(until: number, inputs: readonly PlayInput[]): void {
     const { steps, mode } = this.chart;
     while (true) {
-      const next = Math.min(steps[this.step]?.at ?? Infinity, inputs[this.input]?.timeUs ?? Infinity);
+      let next = Math.min(steps[this.step]?.at ?? Infinity, inputs[this.input]?.timeUs ?? Infinity);
+      if (this.waiting.size) {
+        for (const [span, queue] of this.waiting) {
+          next = this.sky.get(span)!.nextEntryCheck(Math.min(next, this.fieldClose(queue[0])), this.x);
+        }
+      }
       if (next > until) return;
       this.at = next;
       if (!automatic(mode, "sky")) for (const track of this.sky.values()) track.advance(next, this.x);
@@ -150,16 +313,30 @@ class Evaluation {
       // grade samples with the new input state, and only then remove tails.
       while (steps[this.step]?.at === next && beforeInputs(steps[this.step])) this.run(steps[this.step++]);
       while (inputs[this.input]?.timeUs === next) this.apply(inputs[this.input++]);
+      if (this.waiting.size) this.resolveFields();
       while (steps[this.step]?.at === next) this.run(steps[this.step++]);
+      if (next >= this.saveAt && until - next <= CHECKPOINT_COUNT * this.intervalUs) this.checkpoint();
     }
   }
 }
 
 function validate(input: PlayInput): void {
   if (!Number.isSafeInteger(input.timeUs)) throw new Error("输入时间必须为整数微秒。");
-  if (input.kind === "move") {
-    if (!Number.isSafeInteger(input.x) || input.x < 0 || input.x > SKY_SCALE || !Number.isSafeInteger(input.dx)) {
+  if (input.kind === "move" || input.kind === "prime") {
+    if (!Number.isSafeInteger(input.x) || input.x < 0 || input.x > SKY_SCALE ||
+      (input.kind === "move" && (!Number.isSafeInteger(input.dx) ||
+        (input.deviceUs !== undefined && !Number.isSafeInteger(input.deviceUs)) ||
+        (input.rawX !== undefined && !Number.isSafeInteger(input.rawX))))) {
       throw new Error("无效的鼠标采样。");
+    }
+    if (input.kind === "prime") {
+      const codes = new Set<string>();
+      for (const key of input.keys) {
+        if (!Number.isInteger(key.lane) || key.lane < 0 || key.lane > 5 || !key.code || codes.has(key.code)) {
+          throw new Error("无效的恢复键位。");
+        }
+        codes.add(key.code);
+      }
     }
   } else if (input.kind !== "reset" && (!Number.isInteger(input.lane) || input.lane < 0 || input.lane > 5 || !input.code)) {
     throw new Error("无效的轨道输入。");
@@ -169,7 +346,7 @@ function validate(input: PlayInput): void {
 export class PlaySession {
   private evaluation: Evaluation;
   private readonly log: PlayInput[] = [];
-  private rewind = false;
+  private rewindUs = Infinity;
   private horizon = -Infinity;
   revisions = 0;
 
@@ -185,7 +362,7 @@ export class PlaySession {
   push(input: PlayInput): void {
     validate(input);
     if (input.timeUs > this.chart.finishUs) return;
-    if (input.timeUs <= this.evaluation.at) this.rewind = true;
+    if (this.evaluation.needsRollback(input.timeUs)) this.rewindUs = Math.min(this.rewindUs, input.timeUs);
     if (!this.log.length || this.log[this.log.length - 1].timeUs <= input.timeUs) {
       this.log.push(input);
     } else {
@@ -206,37 +383,70 @@ export class PlaySession {
     for (const input of inputs) this.push(input);
   }
 
-  /** The presentation horizon does not create judgement events. */
+  /** Correct a count-in sample delivered after the first live press. Replacing
+   * the original entry preserves capture order relative to same-time attacks. */
+  replacePrime(previous: PrimeInput, next: PrimeInput): void {
+    if (previous.timeUs > this.chart.finishUs) return;
+    const index = this.log.lastIndexOf(previous);
+    if (index < 0) return;
+    if (next.timeUs !== previous.timeUs) throw new Error("更正恢复状态时不能移动时间戳。");
+    validate(next);
+    this.log[index] = next;
+    if (index < this.evaluation.input) this.rewindUs = Math.min(this.rewindUs, previous.timeUs);
+  }
+
+  /**
+   * Returns new decisions and BREAKs corrected into hits, never duplicate
+   * feedback for a previously played target. On revision, state.events holds
+   * the complete corrected history, including combo, timing and score changes.
+   */
   advance(timeUs: number): readonly Judgement[] {
     if (!Number.isSafeInteger(timeUs)) throw new Error("试玩时间必须为整数微秒。");
-    if (this.rewind || timeUs < this.horizon) {
-      this.evaluation = new Evaluation(this.chart);
-      this.rewind = false;
+    let replaced: Map<number, Grade> | undefined;
+    if (this.rewindUs < Infinity || timeUs < this.horizon) {
+      const snapshot = this.evaluation.checkpointBefore(this.rewindUs, timeUs);
+      replaced = new Map();
+      for (let i = snapshot?.eventCount ?? 0; i < this.state.events.length; i++) {
+        const { target, grade } = this.state.events[i];
+        replaced.set(target.index, grade);
+      }
+      if (snapshot) this.evaluation.restore(snapshot);
+      else this.evaluation = new Evaluation(this.chart);
+      this.rewindUs = Infinity;
       this.revisions++;
     }
     const before = this.state.events.length;
     this.horizon = Math.min(timeUs, this.chart.finishUs);
     this.state.advance(this.horizon, this.log);
-    return this.state.events.slice(before);
+    if (this.horizon === this.chart.finishUs) this.state.score.finalize();
+    const decisions = this.state.events.slice(before);
+    return replaced ? decisions.filter(({ target, grade }) => {
+      const previous = replaced.get(target.index);
+      return !previous || (previous === "break" && grade !== "break");
+    }) : decisions;
   }
 
   finish(): readonly Judgement[] {
     this.advance(this.chart.finishUs);
-    return this.state.events;
+    return this.state.events.slice();
   }
 
   recording(settings: ReplaySettings): InputRecording {
+    const { mode, rate, mirror, rules, inputOffsetUs } = this.chart;
     return {
-      rules: PLAYTEST_RULES, chartId: this.chart.source.chartId, difficulty: this.chart.source.difficulty,
-      range: { ...this.chart.range }, settings: { ...structuredClone(settings), mode: this.chart.mode, rate: this.chart.rate },
+      rules, chartId: this.chart.source.chartId, difficulty: this.chart.source.difficulty,
+      range: { ...this.chart.range }, settings: { ...structuredClone(settings), mode, rate, mirror,
+        inputOffsetUs: mode === "ground" || mode === "sky" ? inputOffsetUs : settings.inputOffsetUs },
       inputs: this.log.slice(),
     };
   }
 }
 
 export function replay(chart: PlayChart, recording: InputRecording): PlaySession {
-  if (recording.rules !== PLAYTEST_RULES || recording.chartId !== chart.source.chartId ||
+  if (recording.rules !== chart.rules || recording.chartId !== chart.source.chartId ||
+    (recording.settings.mirror ?? false) !== chart.mirror ||
     chart.source.difficulty !== recording.difficulty || chart.mode !== recording.settings.mode ||
+    ((chart.mode === "ground" || chart.mode === "sky") && chart.inputOffsetUs !== recording.settings.inputOffsetUs) ||
     chart.rate !== recording.settings.rate || chart.range.startUs !== recording.range.startUs ||
     chart.range.endUs !== recording.range.endUs) throw new Error("回放与当前谱面、区间或规则不匹配。");
   const session = new PlaySession(chart);

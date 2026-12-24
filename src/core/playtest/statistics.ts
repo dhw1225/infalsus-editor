@@ -1,4 +1,4 @@
-import { emptyCounts, type Family, type Judgement, type PlayInput } from "./rules";
+import { emptyCounts, type Family, type Judgement, type Motion, type PlayInput } from "./rules";
 
 export function median(values: readonly number[]): number | undefined {
   if (!values.length) return undefined;
@@ -33,15 +33,17 @@ export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
   const gaps: number[] = [];
   let idle = 0;
   let same = 0;
-  let last: number | undefined;
+  let last: Motion | undefined;
   let over = 0;
   let maxUs = 0;
   for (const input of inputs) {
-    if (input.kind === "reset") last = undefined;
+    if (input.kind === "reset" || input.kind === "prime") last = undefined;
     if (input.kind !== "move") continue;
-    const at = input.deviceUs ?? input.timeUs / rate;
-    if (last !== undefined) {
-      const delta = Math.round(at - last);
+    if (last) {
+      // Device and chart timestamps have independent origins. An older
+      // recording may omit device time for one or both samples of a pair.
+      const delta = input.deviceUs !== undefined && last.deviceUs !== undefined
+        ? input.deviceUs - last.deviceUs : Math.round((input.timeUs - last.timeUs) / rate);
       if (delta < 0) continue;
       if (delta === 0) same++;
       if (delta > 100_000) idle++;
@@ -51,7 +53,7 @@ export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
       }
       maxUs = Math.max(maxUs, delta);
     }
-    last = at;
+    last = input;
   }
   gaps.sort((a, b) => a - b);
   const at = (p: number) => gaps[Math.ceil(p * gaps.length) - 1];

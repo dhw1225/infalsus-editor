@@ -1,8 +1,8 @@
 import {
-  initialSkyAreaSafetyState, skyAreaBoundsAt,
+  initialSkyAreaSafetyState, SKY_AREA_SAFE_DURATION_US, skyAreaBoundsAt,
   updateSkyAreaSafety, type SkyAreaSafetyState,
 } from "../skyArea";
-import { SKY_SCALE, type SkySpan } from "./rules";
+import { intersectsSweep, SKY_SCALE, type SkySpan } from "./rules";
 
 export interface SkyStatus {
   timeUs: number;
@@ -28,6 +28,14 @@ function firstChange(span: SkySpan, start: number, end: number, x: number, mask:
     else high = mid;
   }
   return high;
+}
+
+function nextBoundary(span: SkySpan, start: number, end: number, x: number): number {
+  const first = edges(span, start, x);
+  const changes = first ^ edges(span, end, x);
+  const left = changes & 1 ? firstChange(span, start, end, x, 1, first) : end;
+  const right = changes & 2 ? firstChange(span, start, end, x, 2, first) : end;
+  return Math.min(left, right);
 }
 
 function elapse(status: SkyStatus, to: number): void {
@@ -60,15 +68,19 @@ export class SkyTrack {
     touch(this.state, edges(span, startUs, x) === 3);
   }
 
+  position(x: number): void {
+    touch(this.state, edges(this.span, this.state.timeUs, x) === 3);
+  }
+
   move(x: number, fromX: number): void {
     const { state, span } = this;
     if (!span.previous && state.timeUs === span.segment.startUs && !state.safety.broken) {
       const { left, right } = skyAreaBoundsAt(span.segment, state.timeUs);
-      if (Math.min(x, fromX) <= right * SKY_SCALE && Math.max(x, fromX) >= left * SKY_SCALE) {
+      if (intersectsSweep(left * SKY_SCALE, right * SKY_SCALE, x, fromX)) {
         state.linked = true;
       }
     }
-    touch(state, edges(span, state.timeUs, x) === 3);
+    this.position(x);
   }
 
   /** Split a time jump at both edge crossings rather than sampling once per frame. */
@@ -98,5 +110,33 @@ export class SkyTrack {
 
   at(timeUs: number, x: number): SkyStatus {
     return this.advance(timeUs, x, { ...this.state });
+  }
+
+  /** While a Field sample is awaiting its first link, cap the next simulation
+   * step at the earliest possible moving-edge crossing or safety exhaustion.
+   * No rendering horizon enters this calculation. */
+  nextEntryCheck(limit: number, x: number): number {
+    const { timeUs, safety } = this.state;
+    const forcedAt = timeUs + Math.ceil(safety.remainingSafeUs / 2);
+    return nextBoundary(this.span, timeUs, Math.min(limit, this.span.endUs, forcedAt), x);
+  }
+
+  /** Trace only. Preserve the exact entry, departure and penalty boundaries
+   * between display samples, including the discontinuous refill at unlock. */
+  traceUntil(to: number, x: number, sample: (timeUs: number) => void): void {
+    to = Math.min(to, this.span.endUs);
+    while (this.state.timeUs < to) {
+      const { timeUs, inside, safety } = this.state;
+      const untilChange = safety.remainingForcedMissUs || (inside
+        ? SKY_AREA_SAFE_DURATION_US - safety.remainingSafeUs : Math.ceil(safety.remainingSafeUs / 2));
+      const limit = untilChange > 0 ? Math.min(to, timeUs + untilChange) : to;
+      const next = nextBoundary(this.span, timeUs, limit, x);
+      if (next - timeUs === safety.remainingForcedMissUs && next > timeUs + 1) {
+        this.advance(next - 1, x);
+        sample(next - 1);
+      }
+      this.advance(next, x);
+      if (next < to) sample(next);
+    }
   }
 }

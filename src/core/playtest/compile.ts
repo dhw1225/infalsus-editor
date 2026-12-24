@@ -1,8 +1,12 @@
-import { FLICK_WINDOWS_US as F, GROUND_WINDOWS_US as G, sustainTimes } from "../sampling";
+import { FLICK_WINDOWS_US as F, GROUND_WINDOWS_US as G, sustainPlan, sustainTimes } from "../sampling";
 import { TimingMap } from "../timing";
 import { rationalToNumber } from "../rational";
-import { isSkyAreaNote, type ChartV1, type HoldNote } from "../types";
-import { automatic, SKY_JOIN_US, SKY_SCALE, type PlayRange, type SkySpan, type Target, type RunOptions } from "./rules";
+import { nativeFlickDirectionCode } from "../spc";
+import { isSkyAreaNote, type ChartV1, type FlickNote, type HoldNote } from "../types";
+import {
+  automatic, DEMO_RULES, PLAYTEST_RULES, SKY_JOIN_US, SKY_SCALE, type FamilyCounts, type GroundNote,
+  type PlayRange, type RuleVersion, type RunOptions, type SkySpan, type Target,
+} from "./rules";
 
 type Task =
   | { kind: "holdStart" | "holdEnd"; note: HoldNote }
@@ -10,14 +14,65 @@ type Task =
   | { kind: "expiry" | "assist" | "sample" | "flickOpen" | "probe" | "holdOpen"; target: Target };
 
 export type Step = Task & { at: number };
+
+interface HoldWindow {
+  /** A cut-in may already be past the head, or have no nonterminal sample. */
+  headIndex?: number;
+  lastInterruptibleIndex?: number;
+  lastOffsetUs: number;
+}
+
 export interface PlayChart extends RunOptions {
+  readonly rules: RuleVersion;
+  readonly mirror: boolean;
   readonly source: ChartV1;
   readonly range: PlayRange;
   readonly finishUs: number;
+  readonly inputOffsetUs: number;
+  /** Add this to an automatic chart time to compare it to the manual input clock. */
+  readonly assistShiftUs: number;
   readonly targets: readonly Target[];
+  readonly targetCounts: Readonly<FamilyCounts>;
   readonly lanes: readonly (readonly Target[])[];
+  readonly holdWindows: ReadonlyMap<HoldNote, HoldWindow>;
   readonly steps: readonly Step[];
   readonly warnings: readonly string[];
+}
+
+/** Side key plane selection precedes span expansion in the Demo. Retain the
+ * source note and its validation warning, normalize only the practice copy. */
+export function groundForPlay<T extends GroundNote>(note: T): T {
+  return (note.laneStart === 0 || note.laneStart === 5) && Number.isSafeInteger(note.laneSpan) && note.laneSpan > 1
+    ? { ...note, laneSpan: 1 } : note;
+}
+
+function intersectsRange(note: GroundNote | FlickNote, range: PlayRange): boolean {
+  return note.timeUs < range.endUs && (note.timeUs >= range.startUs ||
+    (note.type === "hold" && note.timeUs + note.durationUs >= range.startUs));
+}
+
+/** Warnings specific to previewing decoded rows. The editor's full chart
+ * validation and the native parser remain responsible for authoring issues. */
+export function playWarnings(chart: ChartV1, range?: PlayRange, mirror = false): string[] {
+  const warnings: string[] = [];
+  let side = 0;
+  let crossing = 0;
+  let flicks = 0;
+  for (const note of chart.notes) {
+    if (isSkyAreaNote(note) || (range && !intersectsRange(note, range))) continue;
+    if (note.type === "flick") {
+      if (note.nativeCode !== undefined &&
+        nativeFlickDirectionCode(note.direction, note.nativeCode) !== nativeFlickDirectionCode(note.direction)) flicks++;
+    } else if (mirror) {
+      if (note.laneStart === 0 && note.laneSpan > 1) crossing++;
+    } else if (groundForPlay(note) !== note) side++;
+    else if (note.laneStart > 0 && note.laneStart < 5 && note.laneStart + note.laneSpan === 6) crossing++;
+  }
+  if (chart.native?.unknownLines.length) warnings.push("未知原生行已在工程中保留，试玩只处理支持的指令。");
+  if (side) warnings.push(`${side} 个侧轨音符的跨度无效，试玩仅使用对应侧键。`);
+  if (crossing) warnings.push(`${crossing} 个中央宽键延伸到${mirror ? "左" : "右"}侧轨，试玩按标注范围判定。`);
+  if (flicks) warnings.push(`${flicks} 个 Flick 的原生方向码未确认，试玩采用编辑器显示的方向。`);
+  return warnings;
 }
 
 function checked(value: number): number {
@@ -52,31 +107,70 @@ export function beforeInputs(step: Step): boolean {
   return order[step.kind] < 2;
 }
 
+/** Build the transient join index once, from fresh SkySpan wrappers with no
+ * previous or bridgeGap. Sort stably by segment.startUs (the original time,
+ * before clipping) in chart order. Only the wrappers are modified.
+ * Reserve each same-note join before considering adjacent rows from different
+ * editing objects, so simultaneous chains retain independent safety. */
+export function connectSpans(spans: readonly SkySpan[]): void {
+  const prior = new Map<string, SkySpan>();
+  const used = new Set<SkySpan>();
+  const connect = (span: SkySpan, previous: SkySpan | undefined) => {
+    if (!previous || used.has(previous)) return;
+    const a = previous.segment;
+    const b = span.segment;
+    if (a.startUs >= b.startUs || a.endUs >= b.endUs || Math.abs(b.startUs - a.endUs) > SKY_JOIN_US) return;
+    span.previous = previous;
+    if (span.startUs > previous.endUs) previous.bridgeGap = true;
+    used.add(previous);
+  };
+  for (const span of spans) {
+    connect(span, prior.get(span.noteId));
+    prior.set(span.noteId, span);
+  }
+  for (let i = 1; i < spans.length; i++) {
+    if (!spans[i].previous) connect(spans[i], spans[i - 1]);
+  }
+}
+
 export function compilePlayChart(
   chart: ChartV1,
-  options: Partial<RunOptions> & { range?: PlayRange; audioDurationUs?: number } = {},
+  options: Partial<RunOptions> & { range?: PlayRange; audioDurationUs?: number; rules?: RuleVersion } = {},
 ): PlayChart {
+  const rules = options.rules ?? PLAYTEST_RULES;
+  if (rules !== PLAYTEST_RULES && rules !== DEMO_RULES) throw new Error("不支持此试玩规则版本。");
+  const mirror = options.mirror ?? false;
   const mode = options.mode ?? "manual";
   const rate = options.rate ?? 1;
+  const inputOffsetUs = checked(options.inputOffsetUs ?? 0);
   const range = { ...(options.range ?? fullRange(chart, options.audioDurationUs)) };
   const { startUs, endUs } = range;
   if (checked(endUs) <= checked(startUs) || !Number.isFinite(rate) || rate <= 0) {
     throw new Error("请检查练习起止时间和播放倍率。");
   }
+  // In mixed play the session advances in corrected input time. An assisted
+  // event still belongs to the uncorrected song instant. Shift its queue entry
+  // only, preserving the target, segment and editing coordinates for analysis.
+  const assistShiftUs = (mode === "ground" || mode === "sky")
+    ? checked(-Math.round(rate * inputOffsetUs)) || 0 : 0;
+  const holdShift = automatic(mode, "hold") ? assistShiftUs : 0;
+  const skyShift = automatic(mode, "sky") ? assistShiftUs : 0;
   const timing = new TimingMap(chart);
   const targets: Target[] = [];
+  const targetCounts: FamilyCounts = { tap: 0, hold: 0, flick: 0, sky: 0 };
   const lanes = Array.from({ length: 6 }, () => [] as Target[]);
+  const holdWindows = new Map<HoldNote, HoldWindow>();
   const spans: SkySpan[] = [];
   const steps: Step[] = [];
-  const warnings: string[] = [];
-  if (chart.native?.unknownLines.length) warnings.push("未知原生行已在工程中保留，试玩只处理支持的指令。");
+  const warnings = playWarnings(chart, range, mirror);
   let finishUs = endUs;
   const add = (target: Target) => {
     if (targets.length >= MAX_TARGETS) throw new Error("计分点超过 50 万个，请缩短练习区间或检查 BPM。");
     targets.push(target);
+    targetCounts[target.family]++;
     const t = target.timeUs;
     if (automatic(mode, target.family)) {
-      steps.push({ at: t, kind: "assist", target });
+      steps.push({ at: checked(t + assistShiftUs), kind: "assist", target });
     } else if (target.family === "sky") {
       steps.push({ at: t, kind: "sample", target });
     } else {
@@ -121,45 +215,51 @@ export function compilePlayChart(
       continue;
     }
     const t = checked(note.timeUs);
-    if (t >= endUs) continue;
+    if (!intersectsRange(note, range)) continue;
     if (note.type === "flick") {
-      if (t < startUs) continue;
       const center = rationalToNumber(note.center);
       const half = rationalToNumber(note.width) / 2;
       add({ family: "flick", index: targets.length, part: "head", timeUs: t, noteId, note,
         left: (center - half) * SKY_SCALE, right: (center + half) * SKY_SCALE });
       continue;
     }
-    if (note.laneStart < 0 || note.laneSpan < 1 || note.laneStart + note.laneSpan > 6) {
+    // Mirrors are normalized before reflection. A crossing central note can
+    // now start at lane zero and must retain all of its covered lanes.
+    const ground = mirror ? note : groundForPlay(note);
+    if (!Number.isInteger(ground.laneStart) || !Number.isInteger(ground.laneSpan) ||
+      ground.laneStart < 0 || ground.laneSpan < 1 || ground.laneStart + ground.laneSpan > 6) {
       throw new Error("地面音符超出六轨，请先在校验面板修正轨道。");
     }
-    if (t >= startUs) add({ family: note.type, index: targets.length, part: "head", timeUs: t, noteId, note });
-    if (note.type === "hold") {
-      const end = checked(t + note.durationUs);
-      if (end < startUs) continue;
-      steps.push({ at: Math.max(startUs, t), kind: "holdStart", note },
-        { at: Math.min(endUs, end), kind: "holdEnd", note });
-      for (const { timeUs, terminal } of sustainTimes(t, end, timing.bpmMicroAt(t), range)) {
+    const headIndex = t >= startUs ? targets.length : undefined;
+    if (headIndex !== undefined) add({ family: ground.type, index: headIndex, part: "head", timeUs: t, noteId, note: ground });
+    if (ground.type === "hold") {
+      const end = checked(t + ground.durationUs);
+      steps.push({ at: checked(Math.max(startUs, t) + holdShift), kind: "holdStart", note: ground },
+        { at: checked(Math.min(endUs, end) + holdShift), kind: "holdEnd", note: ground });
+      const { times, lastOffsetUs } = sustainPlan(t, end, timing.bpmMicroAt(t), range);
+      const window: HoldWindow = { headIndex, lastOffsetUs };
+      for (const { timeUs, terminal } of times) {
+        if (!terminal) window.lastInterruptibleIndex = targets.length;
         add({ family: "hold", index: targets.length, terminal,
-          part: timeUs === end ? "tail" : "tick", timeUs, noteId, note });
+          part: timeUs === end ? "tail" : "tick", timeUs, noteId, note: ground });
       }
+      holdWindows.set(ground, window);
     }
   }
   spans.sort((a, b) => a.segment.startUs - b.segment.startUs);
-  let previous: SkySpan | undefined;
+  connectSpans(spans);
   for (const span of spans) {
     const { segment } = span;
-    if (previous && Math.abs(segment.startUs - previous.segment.endUs) <= SKY_JOIN_US) {
-      span.previous = previous;
-    }
-    steps.push({ at: span.startUs, kind: "skyStart", span }, { at: span.endUs, kind: "skyEnd", span });
+    steps.push({ at: checked(span.startUs + skyShift), kind: "skyStart", span },
+      { at: checked(span.endUs + skyShift), kind: "skyEnd", span });
     for (const { timeUs } of sustainTimes(segment.startUs, segment.endUs, timing.bpmMicroAt(segment.startUs), range)) {
       add({ family: "sky", index: targets.length,
         part: timeUs === segment.endUs ? "tail" : "tick", noteId: span.noteId, timeUs, span });
     }
-    previous = span;
   }
   for (const lane of lanes) lane.sort((a, b) => a.timeUs - b.timeUs || a.index - b.index);
   steps.sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind]);
-  return { source: chart, range, mode, rate, finishUs, targets, steps, lanes, warnings };
+  finishUs = Math.max(finishUs, steps.at(-1)?.at ?? endUs);
+  return { source: chart, range, mode, rules, mirror, rate, inputOffsetUs, assistShiftUs, finishUs,
+    targets, targetCounts, steps, lanes, holdWindows, warnings };
 }

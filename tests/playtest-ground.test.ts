@@ -1,6 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { compilePlayChart, PlaySession, timingGrade, type Grade, type PlayInput } from "../src/core/playtest";
-import { chart, down, hold, play, T, tap, up } from "./helpers/playtest";
+import { classifyTiming, compilePlayChart, PlaySession, timingGrade, type Grade, type PlayInput } from "../src/core/playtest";
+import { chart, down, hold, play, rng, T, tap, up } from "./helpers/playtest";
+
+describe("retail timing domains and internal directions", () => {
+  for (const family of ["tap", "hold", "flick", "sky"] as const) {
+    const ground = family === "tap" || family === "hold";
+    const center = ground ? 25_000 : 50_000;
+    const perfect = 2 * center;
+    const near = 4 * center;
+    it.each([-1, 0, 1])("distinguishes early, late, pending and bad for " + family + " at edge + %i µs", (d) => {
+      expect(classifyTiming(d, family)).toBe("shiny");
+      expect(classifyTiming(-(center + d), family)).toBe(d > 0 ? "perfectEarly" : "shiny");
+      expect(classifyTiming(center + d, family)).toBe(d > 0 ? "perfectLate" : "shiny");
+      expect(classifyTiming(-(perfect + d), family)).toBe(d > 0 ? "nearEarly" : "perfectEarly");
+      expect(classifyTiming(perfect + d, family)).toBe(d > 0 ? "nearLate" : "perfectLate");
+      expect(classifyTiming(-(near + d), family)).toBe(d > 0 ? (ground ? "bad" : "none") : "nearEarly");
+      expect(classifyTiming(near + d, family)).toBe(d > 0 ? "miss" : "nearLate");
+      expect(classifyTiming(-(150_000 + d), family)).toBe(ground ? (d > 0 ? "none" : "bad") : "nearEarly");
+      expect(classifyTiming(150_000 + d, family)).toBe(ground ? "miss" : "nearLate");
+      expect(classifyTiming(-500_000, family)).toBe("none");
+      expect(classifyTiming(500_000, family)).toBe("miss");
+    });
+  }
+});
 
 const levels = [
   [25_000, "exactPlus", "exact"],
@@ -25,6 +47,7 @@ for (const sign of [-1, 1]) {
           const tail = play([hold("h", 1, 1, 250_000)], inputs).at(-1)!;
           expect(tail.grade).toBe(expected);
           expect(tail.errorUs).toBeUndefined();
+          expect(tail.evidenceUs).toBe(expected === "near" || expected === "exact" ? a + error : undefined);
           expect(timingGrade(error * 2, true)).toBe(expected === "break" ? undefined : expected);
         });
       }
@@ -97,6 +120,30 @@ describe("consuming ground inputs", () => {
     run.push(down(T + 100_001));
     expect(run.finish().map((e) => [e.target.noteId, e.grade])).toEqual([["a", "break"], ["b", "exactPlus"]]);
   });
+
+  it("matches a linear reference allocator on shuffled dense chords and overlapping spans", () => {
+    const random = rng(0x91ab);
+    for (let trial = 0; trial < 50; trial++) {
+      const notes = Array.from({ length: 40 }, (_, i) => {
+        const [start, span] = ranges[Math.floor(random() * ranges.length)];
+        return tap(String(i), start, span, T + Math.floor(random() * 8) * 25_000);
+      });
+      const pending = [...notes].sort((a, b) => a.timeUs - b.timeUs);
+      const inputs: PlayInput[] = [];
+      const hits: string[] = [];
+      for (let i = 0; i < 42; i++) {
+        const time = T - 150_000 + Math.floor(i / 3) * 30_000;
+        const lane = Math.floor(random() * 6);
+        inputs.push(down(time, lane), up(time, lane));
+        const index = pending.findIndex((n) => n.laneStart <= lane && lane < n.laneStart + n.laneSpan
+          && n.timeUs - 150_000 <= time && time <= n.timeUs + 100_000);
+        if (index >= 0) hits.push(pending.splice(index, 1)[0].id);
+      }
+      const events = play(notes, inputs);
+      expect(events.filter((e) => e.code).map((e) => e.target.noteId)).toEqual(hits);
+      expect(new Set(events.map((e) => e.target.noteId)).size).toBe(notes.length);
+    }
+  });
 });
 
 describe("sustains and shared coverage", () => {
@@ -107,6 +154,8 @@ describe("sustains and shared coverage", () => {
     ["absent", [], [miss, miss, miss, miss, miss]],
     ["held", [down()], [plus, plus, plus, plus, plus]],
     ["held before window", [down(T - 300_000)], [miss, plus, plus, plus, plus]],
+    ["preheld while head unresolved", [down(T - 300_000), up(T + 10_000), down(T + 20_000)], [plus, plus, plus, plus, plus]],
+    ["preheld after missed head", [down(T - 300_000), up(T + 100_002), down(T + 100_003)], [miss, "near", plus, plus, plus]],
     ["bad then recover", [down(T - 130_000)], [miss, plus, plus, plus, plus]],
     ["late entry", [down(T + 150_000)], [miss, plus, plus, plus, plus]],
     ["early release", [down(), up(T + 120_000)], [plus, miss, miss, miss, miss]],
@@ -136,6 +185,19 @@ describe("sustains and shared coverage", () => {
     expect(events.filter((e) => e.grade === plus)).toHaveLength(9);
   });
 
+  it.each([100_001, 120_000, 149_999, 150_000, 150_001])(
+    "a release %i µs before the tail cannot consume the early Bad window", (early) => {
+      const tailUs = T + 250_000;
+      const notes = [hold("tail", 1, 2, 250_000)];
+      const earlier = [down(), up(tailUs - early)];
+      const [head, missed] = play(notes, earlier);
+      expect(head.grade).toBe(plus);
+      expect(missed).toMatchObject({ grade: "break", reason: "released", decidedUs: tailUs + 100_001 });
+      const regrip = play(notes, [...earlier, down(tailUs + 49_999, 2)]).at(-1)!;
+      expect(regrip).toMatchObject({ grade: "exact", evidenceUs: tailUs + 49_999 });
+      expect(regrip.errorUs).toBeUndefined();
+    });
+
   it("works with a new tap within a wide hold and at its exact tail", () => {
     const events = play([h, tap("middle", 2, 2, T + 500_000), tap("end", 1, 1, 2 * T)],
       [down(), down(T + 500_000, 2), up(T + 900_000), down(T * 2)]);
@@ -147,5 +209,41 @@ describe("sustains and shared coverage", () => {
     const events = play([h], [down(), up(T + 1), down(T + 2)], { range: { startUs: T, endUs: T + 500_000 } });
     expect(events[1]).toMatchObject({ grade: "near", reason: "interrupted" });
     expect(events).toHaveLength(2);
+  });
+
+  it("gates sustain feedback on a processed head, including BREAK or a practice cut", () => {
+    const run = new PlaySession(compilePlayChart(chart(h)));
+    run.push(down(T - 300_000));
+    run.advance(T + 100_000);
+    expect(run.state.ground.holding(h)).toBe(true);
+    expect(run.state.ground.sustaining(h)).toBe(false);
+    run.advance(T + 100_001);
+    expect(run.state.ground.sustaining(h)).toBe(true);
+    const slice = new PlaySession(compilePlayChart(chart(h), { range: { startUs: T + 25_000, endUs: 2 * T } }));
+    slice.push(down(T + 25_000, 2));
+    slice.advance(T + 25_000);
+    expect(slice.state.ground.sustaining(h)).toBe(true);
+  });
+
+  it.each([[999, plus], [1_000, plus], [1_001, "near"]] as const)(
+    "tests the strict 50 ms interruption comparison at release +%i µs", (elapsed, grade) => {
+      // One non-final sample at 30 ms, then an actual tail at 49 ms.
+      const c = chart(hold("short", 1, 1, 49_000));
+      c.baseTiming.bpmMicro = 2_000_000_000;
+      const run = new PlaySession(compilePlayChart(c));
+      run.feed([down(), up(T + elapsed), down(T + elapsed + 1)]);
+      expect(run.finish().map((e) => e.grade)).toEqual([plus, grade, plus]);
+    });
+
+  it("uses the actual final sample offset even when the tail is omitted and the practice end cuts it off", () => {
+    // The 1,999 µs residue never reaches the scoring path. 50 ms minus
+    // the remaining head time at release is exactly on the exclusive bound.
+    const c = chart(hold("short", 1, 1, 51_999));
+    c.baseTiming.bpmMicro = 2_400_000_000;
+    for (const endUs of [T + 30_000, T + 51_999, T + 52_000]) {
+      const run = new PlaySession(compilePlayChart(c, { range: { startUs: T, endUs } }));
+      run.feed([down(T - 1), up(T), down(T + 1)]);
+      expect(run.finish()[1]).toMatchObject({ grade: plus, target: { part: "tick", timeUs: T + 25_000 } });
+    }
   });
 });
