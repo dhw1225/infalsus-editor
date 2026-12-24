@@ -27,7 +27,7 @@ export function ProjectControls({ actions, onSave }: { actions: ProjectActions; 
             align="start"
             trigger={(
               <>
-                <BrandMark compact />
+                <BrandMark />
                 <span className="project-identity" data-tip={title || "未命名工程"}>
                   <strong className="project-title truncate">{title || "未命名工程"}</strong>
                   <small className={dirty ? "dirty" : "saved"}>{status}</small>

@@ -38,7 +38,8 @@
 - async browser/desktop `AppDataRepository` as the sole autosave/preferences gateway, schema-versioned volume and layout preferences, fixed-kind atomic Rust IPC, verified one-time localStorage migration and StrictMode-safe recovery initialization;
 - browser-global-free core ID generation with fixed-source uniqueness coverage, plus compiler-enforced unused-local and unused-parameter checks;
 - x64 current-user NSIS-only release checks, Cargo-sourced desktop versioning, SHA-256 generation and Info-level 2 MiB standard-directory logs without project content;
-- [Editor UI 2.0](editor-ui-2.md) with original startup artwork, separate desktop and browser actions, a project menu with save state, central transport, independent chart speed and snapping, a 72 px tool rail, original tool icons, sound and settings controls, keyboard-accessible dialogs and a status bar that navigates to validation issues.
+- [Editor UI 2.0](editor-ui-2.md) with separate desktop and browser actions, a project menu with save state, central transport, independent chart speed and snapping, a 72 px tool rail, original tool icons, sound and settings controls, keyboard-accessible dialogs and a status bar that navigates to validation issues.
+- a responsive [welcome screen](editor-ui-2.md#图标与欢迎页) with a static score projected by the editor camera. Tap and Hold follow the lane surfaces and beat lines. SkyArea starts at the SKY judgement bar. The app, favicon and desktop icons share one SVG source.
 - independent inspector width, timeline height and collapse preferences, responsive tool and inspector drawers, keyboard resizing and cancellation, layout reset and an F10 immersive editing mode. Device settings stay outside project data and history.
 - a grouped inspector for metadata, individual objects, multi-selection and ranges. SkyArea edits expose movement scope, segment navigation, paired endpoint values, left/right curve previews and chain operations. Saving with Ctrl+S submits valid single edits while batch actions remain explicit.
 - difficulty tabs with roving focus, independent time readouts, precise tempo and seek drafts, CSS-pixel hit tests at fractional display scales and render readiness tied to layout version and actual Canvas dimensions.
@@ -70,11 +71,12 @@
 
 ## Current verification — 2026-12-24
 
-- `pnpm test` passed 315 tests across 34 files. Coverage includes the unchanged timing and native format rules, guide reuse, viewport hit boundaries, timeline geometry and application preferences.
+- `pnpm test` passed 318 tests across 35 files. Coverage includes the welcome illustration geometry, timing and native format rules, guide reuse, viewport hit boundaries, timeline geometry and application preferences.
 - `pnpm build` passed strict TypeScript checks and created the production frontend.
-- `pnpm test:e2e --workers=1` passed 70 Chromium tests in about 3.1 minutes, including the two performance scenarios. The 29 Windows visual baselines were reviewed before replacement. Pixel thresholds and performance requirements are unchanged.
-- `pnpm test:perf` separately passed both scenarios. A 123-frame follow run on the 10k-note fixture measured 4.30 ms scene-update P95, 7.60 ms render-call P95 and 1.10 ms timeline P95. The 30k project peaked at 166 scene nodes. See [testing](testing.md) for sample conditions and limits.
+- `pnpm test:e2e --workers=1` passed 72 Chromium tests in about 3.1 minutes, including the two performance scenarios. The 30 Windows visual baselines include ten reviewed updates and a new desktop welcome screen at 960×640. Pixel thresholds and performance requirements are unchanged.
+- `pnpm test:perf` separately passed both scenarios. A 129-frame follow run on the 10k-note fixture measured 3.90 ms scene-update P95, 7.20 ms render-call P95 and 1.10 ms timeline P95. The 30k project peaked at 166 scene nodes. See [testing](testing.md) for sample conditions and limits.
 - `cargo test --manifest-path src-tauri/Cargo.toml` passed all 14 Rust library tests. The desktop frontend round trip uses a simulated Tauri bridge. Physical mixed-DPI monitors, native file pickers and the installer remain desktop checks.
+- `pnpm tauri build --no-bundle` built the Windows executable. Changing only the ICO timestamp triggered a resource rebuild. All six embedded icon sizes matched `src-tauri/icons/icon.ico` byte for byte.
 - `pnpm release:check` passed for version 0.1.0, Windows x64, current-user NSIS. No installer was built. `git diff --check` passed.
 
 See [Editor UI 2.0](editor-ui-2.md) for the workflow map and viewport measurements, [playfield geometry](playfield-geometry.md) for physical-camera acceptance and [note appearance](note-appearance.md) for material baselines. Tests use synthetic inputs without dependencies on game files or external report paths.

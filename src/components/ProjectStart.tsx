@@ -18,13 +18,16 @@ export function WelcomeScreen({ onAbout, ...actions }: ProjectActions & { onAbou
     <main className="welcome-screen">
       <div className="welcome-art"><StudioArtwork /></div>
       <header className="welcome-heading">
-        <BrandMark compact />
+        <BrandMark />
         <strong>社区制谱器</strong>
-        <span>{desktopRuntime ? "桌面版" : "浏览器版"} · v{__APP_VERSION__}</span>
+        <span className="welcome-edition">{desktopRuntime ? "桌面版" : "浏览器版"} · v{__APP_VERSION__}</span>
         <Button variant="quiet" icon="info" onClick={onAbout}>关于</Button>
       </header>
       <section className="welcome-content" aria-label="开始创作">
-        <h1>In Falsus <span>Chart Studio</span></h1>
+        <h1>
+          <span className="welcome-title">In Falsus</span>{" "}
+          <span className="welcome-subtitle">Chart Studio</span>
+        </h1>
         <ProjectFiles actions={actions}>
           {(pick) => (
             <div className="welcome-actions">
@@ -43,8 +46,8 @@ export function WelcomeScreen({ onAbout, ...actions }: ProjectActions & { onAbou
         </ProjectFiles>
         <p className="welcome-hint">
           {desktopRuntime
-            ? <>新建时选择父目录，打开时选择工程内的 <code>project.ifproj.json</code>。</>
-            : <>浏览器版保存时下载便携工程，音频和曲绘需单独保留。<br />要直接读写本地工程目录，请使用桌面版。</>}
+            ? <>新建时选择存放工程的父目录。<br />打开时选择工程内的 <code>project.ifproj.json</code>。</>
+            : <>保存时下载便携工程，音频和曲绘需单独保留。<br />要直接读写本地工程目录，请使用桌面版。</>}
         </p>
       </section>
       <footer className="welcome-footer">

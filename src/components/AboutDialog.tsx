@@ -1,5 +1,5 @@
 import { Dialog } from "../ui/Dialog";
-import { StudioArtwork } from "../ui/StudioArtwork";
+import { BrandMark } from "../ui/BrandMark";
 
 export function AboutDialog({ open, onClose, desktopRuntime }: {
   open: boolean;
@@ -7,8 +7,8 @@ export function AboutDialog({ open, onClose, desktopRuntime }: {
   desktopRuntime: boolean;
 }) {
   return (
-    <Dialog open={open} onClose={onClose} title="In Falsus Chart Studio" eyebrow="ABOUT" className="about-dialog">
-      <StudioArtwork />
+    <Dialog open={open} onClose={onClose} title="In Falsus Chart Studio" className="about-dialog">
+      <BrandMark />
       <p className="about-edition">{desktopRuntime ? "桌面版" : "浏览器版"} · v{__APP_VERSION__}</p>
       <p>这是一个非官方社区制谱工具，与 lowiro 或游戏开发团队无隶属、授权或背书关系。</p>
       <p>

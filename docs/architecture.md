@@ -57,7 +57,9 @@ The low-frequency editor Zustand store is composed from four slices behind the s
 
 ### Interface primitives
 
-`src/styles/tokens.css` defines the dark palette, type scale, spacing, 28/32/38 px controls, radii, focus ring, elevation and calibrated Canvas palette. Base rules, reusable components and feature layouts are imported once in `src/main.tsx`. Responsive rules live beside their components. The Latin face is bundled Inter Variable with tabular numbers. Chinese text uses Microsoft YaHei UI on Windows. Lucide provides general actions and the chart tools use original SVG paths. The welcome and About screens share original vector artwork.
+`src/styles/tokens.css` defines the dark palette, type scale, spacing, 28/32/38 px controls, radii, focus ring, elevation and calibrated Canvas palette. Base rules, reusable components and feature layouts are imported once in `src/main.tsx`. Responsive rules live beside their components. The Latin face is bundled Inter Variable with tabular numbers. Chinese text uses Microsoft YaHei UI on Windows. Lucide provides general actions and the chart tools use original SVG paths.
+
+`BrandMark` uses the same SVG as the favicon and the source for Tauri icons. The welcome screen alone renders `StudioArtwork`. Its static paths come from `src/ui/studioScore.ts`, which projects a synthetic pattern once using the core camera, lane surfaces, head profiles and SKY easing. The illustration scales as a single SVG and has no document, playback or input state. See the [welcome layout and icon workflow](editor-ui-2.md#图标与欢迎页).
 
 The UI primitives include `Button`, `Field`, `Panel`, `Dialog`, `Popover` and a shared `TooltipLayer`. A native modal dialog owns keyboard focus until dismissal. Popovers close on outside focus or click, and Escape returns focus to the opener. Tooltips use fixed viewport coordinates to avoid scroll clipping. Reduced motion disables decorative transitions without removing interaction feedback.
 

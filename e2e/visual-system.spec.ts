@@ -15,10 +15,79 @@ async function forceStableCanvas(page: Page) {
   });
 }
 
+async function waitForWelcome(page: Page) {
+  const mark = page.locator(".welcome-heading .brand-mark");
+  await expect(mark).toHaveAttribute("src", "/app-icon.svg");
+  await mark.evaluate((icon: HTMLImageElement) => icon.decode());
+  await expect(page.locator(".welcome-art .studio-art")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+test("keeps the desktop welcome actions in view and in tab order at minimum size", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.addInitScript(() => {
+    Object.assign(window, { __TAURI_INTERNALS__: { invoke: async () => null } });
+  });
+  await page.goto("/");
+  await waitForWelcome(page);
+  await expect(page.locator(".welcome-edition")).toContainText("桌面版");
+  await expect(page.getByText("project.ifproj.json")).toBeVisible();
+  await expect(page).toHaveScreenshot("welcome-desktop-960x640.png", SNAPSHOT_OPTIONS);
+
+  for (const name of ["关于", "新建工程", "打开工程 JSON", "导入原生谱面", "导入便携工程"]) {
+    const action = page.getByRole("button", { name, exact: true });
+    await expect(action).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(action).toBeFocused();
+  }
+
+  for (const [width, height] of [[960, 640], [1121, 640], [1440, 900], [1920, 920], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    const content = await page.locator(".welcome-content").boundingBox();
+    const art = await page.locator(".welcome-art").boundingBox();
+    expect(art!.x).toBeGreaterThanOrEqual(content!.x + content!.width);
+    expect(art!.width).toBeGreaterThan(0);
+  }
+});
+
+test("keeps the welcome screen usable in narrow and zoomed browser windows", async ({ page }) => {
+  await page.goto("/");
+  await waitForWelcome(page);
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/app-icon.svg");
+  const welcome = page.locator(".welcome-screen");
+  const actions = page.getByRole("region", { name: "开始创作" });
+  const windows = [
+    [901, 421], [820, 427], [640, 427], [620, 427], [480, 320],
+    [390, 844], [320, 480], [320, 568],
+  ];
+  for (const [width, height] of windows) {
+    await page.setViewportSize({ width, height });
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    expect(await welcome.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    if (width < 400) {
+      const art = await page.locator(".studio-art").boundingBox();
+      const content = await actions.boundingBox();
+      expect(art!.height).toBeGreaterThan(0);
+      expect(art!.y + art!.height).toBeLessThanOrEqual(content!.y);
+    }
+  }
+  const about = page.getByRole("button", { name: "关于" });
+  await about.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".brand-mark")).toHaveAttribute("src", "/app-icon.svg");
+  await expect(dialog.getByText("非官方社区制谱工具", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("Lucide Icons")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(about).toBeFocused();
+});
+
 test("captures the professional shell and game canvas states", async ({ page }) => {
   test.setTimeout(90_000);
   await forceStableCanvas(page);
   await page.goto("/");
+  await waitForWelcome(page);
+  await expect(page.locator(".welcome-edition")).toContainText("浏览器版");
+  await expect(page.getByRole("button", { name: "打开工程 JSON" })).toHaveCount(0);
   await expect(page).toHaveScreenshot("welcome-1440x900.png", SNAPSHOT_OPTIONS);
 
   await page.getByRole("button", { name: "新建工程" }).click();
@@ -34,6 +103,7 @@ test("captures the professional shell and game canvas states", async ({ page }) 
 
   const mainToolbar = page.locator(".topbar-main");
   const secondaryToolbar = page.locator(".topbar-secondary");
+  await expect(mainToolbar.locator(".brand-mark")).toHaveAttribute("src", "/app-icon.svg");
   await expect(mainToolbar.getByRole("button", { name: "导入音频", exact: true })).toBeVisible();
   await expect(mainToolbar.getByRole("button", { name: "导入曲绘", exact: true })).toBeVisible();
   await expect(secondaryToolbar.getByRole("button", { name: "GROUND 网格" })).toBeVisible();

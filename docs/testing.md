@@ -11,7 +11,13 @@ Tap/Hold/Flick 的独立轮廓、参考尺寸与合成视觉用例见 [音符外
 - `pnpm test:perf` 在 Vite 开发构建中启用 React Profiler、Canvas 与 Pixi 计时探针。普通播放的 400 ms 窗口内，Perspective、DOM 播放头和时间读数分别需要超过 5 次提交，Inspector、工具栏静态区、工程操作区及时间轴 Canvas 保持零提交。连续跟随要求时间轴 Canvas 重画 P95 小于 8 ms、每秒累计占用小于 250 ms。10k 混合谱的场景更新与渲染调用至少采集 120 个样本，场景更新 P95 须低于 8 ms，超过 20 ms 的比例低于 1%，两者最长耗时均须小于 50 ms。10k 测试的索引可见音符数上限为 512，场景节点上限为 768。1k/30k 跳转、调整窗口和工程切换另检查节点、Mesh、滤镜、纹理和 RenderTexture 数量。探针默认关闭，不进入生产运行路径。
 - Cargo 测试验证全新工程目录创建、按 manifest 加载、`.spc` 明文原子保存、音频/曲绘资源冲突与覆盖、路径遍历防护、Windows 保留名/大小写冲突、manifest/payload 集合一致、canonical 越界和文本大小限制。
 - AppData 测试覆盖版本化偏好 schema、浏览器/桌面 adapter、固定 IPC kind、写入失败后的 FIFO 恢复、一次性 localStorage 迁移、复读校验、损坏目标不覆盖、1/64 MiB 限制和并发原子写入；日志只允许固定事件描述，不包含谱面正文或资源内容。
-- Windows Chromium 保存 29 张视觉基线，覆盖欢迎页、工程对话框、空工程、完整编辑器、SkyArea、About、错误态、小窗口与沉浸模式，以及 Canvas/WebGL 下的音符、时间轴和裁剪。拍摄前必须等待 `data-scene-ready=true`，同时校验布局版本、`data-scene-width`、`data-scene-height` 和当前 Canvas 客户区。稳定基线保持原有 1000 个差异像素上限。改版时先在仓库外生成候选图并查看，再有选择地替换。保留原有差异阈值和功能断言。
+- Windows Chromium 保存 30 张视觉基线，覆盖浏览器和桌面欢迎页、工程对话框、空工程、完整编辑器、SkyArea、About、错误态、小窗口与沉浸模式，以及 Canvas/WebGL 下的音符、时间轴和裁剪。拍摄工作区前必须等待 `data-scene-ready=true`，同时校验布局版本、`data-scene-width`、`data-scene-height` 和当前 Canvas 客户区。欢迎页等待字体就绪和图标解码。稳定基线保持原有 1000 个差异像素上限。改版时先在仓库外生成候选图并查看，再有选择地替换。保留原有差异阈值和功能断言。
+
+## 图标与欢迎页
+
+- `tests/studio-score.test.ts` 将 SVG 键头反投影到轨道，检查侧键、拍线、近处双押和 Hold 尾端。SkyArea 检查起点与判定线、中心标记的关系，以及沿深度变化的投影宽度和固定的 SKY 宽度。
+- `e2e/visual-system.spec.ts` 对照 1440×900 浏览器版和 960×640 桌面版。桌面入口使用模拟 Tauri 环境，检查 Tab 顺序与插图边界。浏览器检查 901×421 至 320×480 等缩放窗口、竖屏插图位置、图标路径和「关于」关闭后的焦点。
+- [重新生成图标与构建](editor-ui-2.md#图标与欢迎页)后，检查 `dist/app-icon.svg` 与源文件一致。用 Windows 资源查看器核对 EXE 的 `RT_GROUP_ICON` 和 `RT_ICON`，确认 16、24、32、48、64、256 px 各层对应新 ICO。保留构建缓存，再单独更新 ICO，检查 `resource.lib` 是否随之更新。
 
 ## 工作区与设备
 
@@ -36,7 +42,15 @@ cargo test --manifest-path src-tauri/Cargo.toml
 git diff --check
 ```
 
-## Editor UI 2.0 验收记录 · 2026-12-24
+## 图标与欢迎页验收记录 · 2026-12-24
+
+35 个 Vitest 文件共 318 项测试、72 项 Chromium 用例和 14 项 Rust 测试全部通过。先在仓库外审阅候选图，更新 10 张，新增 960×640 桌面欢迎页，保留其余 19 张基线。独立运行的两项性能测试均通过。10k 谱面跟随采集 129 帧，场景更新、渲染调用和时间轴重绘的 P95 分别为 3.90、7.20 和 1.10 ms。
+
+生产前端另抽查了 431 种浏览器窗口尺寸，检查操作按钮是否完整可见、插图和操作区是否相交、页面是否溢出。在 Chromium 中模拟桌面入口和 1.25、1.5、2 倍设备像素比，检查「关于」、新建工程和文件夹名建议。以上检查不覆盖真实 WebView2 窗口跨显示器移动。
+
+用 `pnpm tauri build --no-bundle` 生成 Windows 可执行文件，再单独更新 ICO 的修改时间并增量构建。两次 EXE 中的六层图标均与 ICO 对应图像的字节一致，第二次构建重新生成了 `resource.lib`。未生成安装包。
+
+## Editor UI 2.0 首轮验收记录 · 2026-12-24
 
 34 个 Vitest 文件共 315 项测试通过。单 worker Chromium 全量运行 70 项全部通过，耗时约 3.1 分钟。独立运行两项性能测试也通过。Windows 的 29 张基线已逐组审阅并更新。生产构建、Windows x64 当前用户 NSIS 发布配置检查、14 项 Rust 测试和 `git diff --check` 均通过。本次未构建安装包。
 

@@ -1,111 +1,104 @@
-import { useId } from "react";
+import { memo, useId } from "react";
+import { heads, hold, skyArea, track } from "./studioScore";
 
-// A score receding into an orbital dial. All paths are native vectors, so
-// WebView2 can rasterize the same artwork for the welcome page and About.
-export function StudioArtwork() {
+export const StudioArtwork = memo(function StudioArtwork() {
   const id = useId();
   const ink = (name: string) => `url(#${id}-${name})`;
   return (
-    <svg className="studio-art" viewBox="0 0 880 800" aria-hidden="true" fill="none">
+    <svg className="studio-art" viewBox="-160 -60 1280 680" aria-hidden="true" fill="none">
       <defs>
-        <radialGradient id={`${id}-aura`}>
-          <stop stopColor="#66e3ff" stopOpacity=".23" />
-          <stop offset=".46" stopColor="#3f71ce" stopOpacity=".1" />
-          <stop offset="1" stopColor="#5639bd" stopOpacity="0" />
-        </radialGradient>
+        <linearGradient id={`${id}-floor`} x2="0" y2="1">
+          <stop stopColor="#79b9ee" />
+          <stop offset=".21" stopColor="#214575" />
+          <stop offset=".62" stopColor="#102747" />
+          <stop offset="1" stopColor="#0a152b" />
+        </linearGradient>
         <linearGradient id={`${id}-edge`} x2="0" y2="1">
-          <stop stopColor="#c6faff" />
-          <stop offset=".44" stopColor="#58d3ff" />
-          <stop offset="1" stopColor="#5650da" stopOpacity="0" />
+          <stop stopColor="#ecfcff" />
+          <stop offset=".28" stopColor="#6acffe" />
+          <stop offset="1" stopColor="#2469b9" stopOpacity=".2" />
         </linearGradient>
-        <linearGradient id={`${id}-floor`} x2=".35" y2="1">
-          <stop stopColor="#61efff" stopOpacity=".32" />
-          <stop offset=".44" stopColor="#217ca5" stopOpacity=".1" />
-          <stop offset="1" stopColor="#384599" stopOpacity="0" />
+        <linearGradient id={`${id}-tap`} x2="0" y2="1">
+          <stop stopColor="#c5fcff" />
+          <stop offset=".5" stopColor="#4198b1" />
+          <stop offset="1" stopColor="#89fbff" />
         </linearGradient>
-        <linearGradient id={`${id}-ribbon`} x1=".3" y1="0" x2=".75" y2="1">
-          <stop stopColor="#8ad4ff" stopOpacity=".6" />
-          <stop offset=".38" stopColor="#8883fa" stopOpacity=".27" />
-          <stop offset=".68" stopColor="#a987ff" stopOpacity=".45" />
-          <stop offset="1" stopColor="#8058f5" stopOpacity="0" />
+        <linearGradient id={`${id}-inset`} x2=".14" y2="1">
+          <stop stopColor="#133858" />
+          <stop offset=".55" stopColor="#20608a" />
+          <stop offset="1" stopColor="#469eb5" />
         </linearGradient>
-        <linearGradient id={`${id}-horizon`}>
-          <stop stopColor="#7beaff" stopOpacity="0" />
-          <stop offset=".43" stopColor="#9becff" stopOpacity=".6" />
-          <stop offset=".5" stopColor="#f5ffff" />
-          <stop offset=".57" stopColor="#9becff" stopOpacity=".6" />
-          <stop offset="1" stopColor="#7beaff" stopOpacity="0" />
+        <linearGradient id={`${id}-area`} x2="0" y2="1">
+          <stop stopColor="#aba8ff" stopOpacity=".2" />
+          <stop offset=".4" stopColor="#956bff" stopOpacity=".78" />
+          <stop offset=".85" stopColor="#6749e5" stopOpacity=".66" />
+          <stop offset="1" stopColor="#bc8aff" stopOpacity=".92" />
         </linearGradient>
-        <filter id={`${id}-bloom`} x="-50%" y="-100%" width="200%" height="300%">
+        <linearGradient id={`${id}-hold`} x2="0" y2="1">
+          <stop stopColor="#93ffff" stopOpacity=".72" />
+          <stop offset=".3" stopColor="#2bceff" stopOpacity=".35" />
+          <stop offset=".75" stopColor="#35dcff" stopOpacity=".6" />
+          <stop offset="1" stopColor="#bfffff" />
+        </linearGradient>
+        <linearGradient id={`${id}-bar`} gradientUnits="userSpaceOnUse" x1="-90" x2="1050">
+          <stop stopColor="#a492ff" stopOpacity="0" />
+          <stop offset=".22" stopColor="#b394ff" />
+          <stop offset=".5" stopColor="#f6daff" />
+          <stop offset=".78" stopColor="#b394ff" />
+          <stop offset="1" stopColor="#a492ff" stopOpacity="0" />
+        </linearGradient>
+        <filter id={`${id}-glow`} x="-10%" y="-10%" width="120%" height="120%">
           <feGaussianBlur stdDeviation="6" />
         </filter>
-        <path id={`${id}-arc`} d="M-110 0a110 110 0 1 1 220 0" />
-        <path id={`${id}-tail`} d="M430 324C248 421 760 395 543 526S482 732 942 802" />
-        <path id={`${id}-head`} d="M446 324C306 416 861 389 643 539S690 715 999 731" />
-        <path id={`${id}-star`} d="M-5 0H5M0-5V5" />
-        <path id={`${id}-gate`} d="M-17 0 0-25 17 0 0 25Z" />
       </defs>
-      <circle cx="440" cy="320" r="404" fill={ink("aura")} />
-      <g stroke="#8abfe3" strokeWidth="1">
-        <path d="M440 24V760M135 0l610 800M745 0 135 800" opacity=".085" />
-        <g transform="translate(440 320)">
-          <circle r="273" opacity=".15" />
-          <circle r="238" strokeDasharray="1 7.31" opacity=".38" />
-          <circle r="216" strokeDasharray="195 59 135 66 102 125" opacity=".26" />
-          <circle r="170" opacity=".16" />
-          <circle r="166" strokeDasharray="1 3.346" strokeWidth="6" opacity=".36" />
-          <ellipse rx="405" ry="98" transform="rotate(-22)" opacity=".38" />
-          <ellipse rx="448" ry="133" transform="rotate(-22)" strokeDasharray="3 10" opacity=".36" />
-          <path d="M-150-66a164 164 0 0 1 226-79" stroke="#a4edff" opacity=".8" strokeWidth="2" />
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
-            <path key={angle} transform={`rotate(${angle})`} d="M0-266v-15M0-211v-11M0-155v-18" opacity=".55" />
-          ))}
-          <use href={`#${id}-arc`} stroke="#79e1ff" opacity=".67" />
-          <use href={`#${id}-arc`} stroke="#69e8ff" strokeWidth="7" filter={ink("bloom")} opacity=".4" />
-          <use href={`#${id}-gate`} y="-60" stroke="#a4eeff" />
-          <use href={`#${id}-gate`} transform="translate(0 -60) scale(.45)" fill="#c1faff" />
+
+      <path d={track.floor} fill={ink("floor")} />
+      <path d={track.halves} stroke="#63b4ed" opacity=".18" />
+      <path d={track.beats} stroke="#90e8ff" opacity=".44" />
+      <path d={track.dividers} stroke={ink("edge")} strokeWidth="1.6" opacity=".66" />
+      <path d={track.frame} stroke={ink("edge")} strokeWidth="2.6" />
+      {[track.left, track.right].map((side, i) => (
+        <g key={side.edge} color={i === 0 ? "#927cff" : "#f67ec5"}>
+          <path d={side.surface} fill="currentColor" opacity=".14" />
+          <path d={side.edge} stroke="currentColor" strokeWidth="9" opacity=".5" filter={ink("glow")} />
+          <path d={side.edge} stroke="currentColor" strokeWidth="2" />
+          <path d={side.accent} stroke="currentColor" opacity=".65" />
+          <path d={side.judge} stroke="currentColor" strokeWidth="8" />
         </g>
-        {[[99, 231], [145, 411], [730, 110], [821, 484], [685, 231], [166, 627], [319, 116], [719, 579]].map(([x, y]) =>
-          <use key={x} href={`#${id}-star`} x={x} y={y} opacity=".6" />)}
+      ))}
+      <g fill="#9cfaff">
+        <path d={hold.body} fill={ink("hold")} />
+        <path d={hold.inset} fill="#103558" opacity=".48" />
+        <path d={hold.rails} opacity=".78" />
+        <path d={hold.light} opacity=".18" />
+        <path d={hold.core} fill="#d9ffff" />
+        <path d={hold.tail} />
       </g>
-      <g fill="#aff5ff">
-        {[[179, 492], [815, 168], [120, 380], [634, 128], [312, 165], [585, 265]].map(([x, y]) => (
-          <g key={x}>
-            <circle cx={x} cy={y} r="2.6" />
-            <circle cx={x} cy={y} r="7" filter={ink("bloom")} opacity=".7" />
-          </g>
-        ))}
+      <g stroke="#75ffff" filter={ink("glow")} opacity=".55">
+        <path d={hold.core} strokeWidth="9" />
+        <path d={track.judge} strokeWidth="12" />
+        <path d={heads.map((head) => head.rim).join("")} strokeWidth="7" />
       </g>
-      <path d="M418 322 27 802H853L462 322Z" fill={ink("floor")} />
-      <g stroke={ink("edge")}>
-        {[-3,-2,-1,0,1,2,3].map((i) =>
-          <path key={i} d={`M${440 + i * 7} 322L${440 + i * 138} 802`} opacity={Math.abs(i) === 3 ? .85 : .31} />)}
-        <path d="M416 322-74 790M464 322l505 478" opacity=".5" />
-        <path d="M414 322-206 687M466 322l620 365" opacity=".26" />
-        <path d="M418 322 27 802M462 322 853 802" strokeWidth="5" filter={ink("bloom")} opacity=".36" />
+      <path d={track.judge} stroke="#a8fbff" strokeWidth="8" />
+      {heads.map((head) => (
+        <g key={head.face}>
+          <path d={head.face} fill={ink("tap")} />
+          <path d={head.inset} fill={ink("inset")} />
+          <path d={head.facet} fill="#cafeff" opacity=".13" />
+          <path d={head.rim} fill="#c3ffff" />
+        </g>
+      ))}
+      <g stroke="#a676ff" filter={ink("glow")} strokeWidth="9" opacity=".66">
+        <path d={skyArea.edges} />
+        <path d={track.skyJudge} stroke={ink("bar")} />
       </g>
-      {Array.from({ length: 17 }, (_, i) => {
-        const y = 6 * i + 1.46 * i ** 2;
-        const half = 21 + y * .818;
-        return <path key={i} d={`M${440 - half} ${322 + y}h${half * 2}`} stroke="#7edbf9" opacity={.32 - i * .018} />;
-      })}
-      <path
-        d="M430 324C248 421 760 395 543 526S482 732 942 802L999 731C690 715 425 689 643 539S306 416 446 324Z"
-        fill={ink("ribbon")}
-      />
-      <g stroke={ink("ribbon")} strokeWidth="2.5">
-        <use href={`#${id}-tail`} />
-        <use href={`#${id}-head`} />
-      </g>
-      <path d="M437 324C278 418 812 392 593 533S586 722 979 764" stroke="#dfbeff" strokeDasharray="2 9" opacity=".6" />
-      <g stroke="#9ff3ff" fill="#80f4ff" fillOpacity=".18">
-        <path d="m295 474-7 10h99l4-10ZM463 391l2 6h47l-6-6Z" />
-        <path d="m373 561-3 11H243l9-11Z" />
-        <path d="M284 484H389M466 397h47M239 572H371" strokeWidth="2.5" />
-        <path d="M284 484H389M466 397h47M239 572H371" strokeWidth="7" filter={ink("bloom")} opacity=".6" />
-      </g>
-      <path d="M46 321h788" stroke={ink("horizon")} />
-      <path d="M235 321h410" stroke={ink("horizon")} strokeWidth="7" opacity=".66" filter={ink("bloom")} />
+      <path d={skyArea.surface} fill={ink("area")} />
+      <path d={skyArea.edges} stroke="#e2d2ff" strokeWidth="2.2" />
+      <path d={skyArea.center} stroke="#d6bfff" opacity=".52" />
+      <path d={track.skyJudge} stroke={ink("bar")} strokeWidth="2.5" />
+      <path d={skyArea.start} stroke="#f5e6ff" strokeWidth="6" />
+      <path transform={`translate(${skyArea.anchor.x} ${skyArea.anchor.y})`}
+        d="M0-10 9 0 0 10-9 0Z" fill="#fff" stroke="#ca95ff" strokeWidth="3" />
     </svg>
   );
-}
+});
