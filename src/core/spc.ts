@@ -40,7 +40,11 @@ interface NativeArgument {
 }
 
 function parseNumber(raw: string): number {
-  const value = Number(raw.trim());
+  const token = raw.trim();
+  // Number("") is zero. An omitted lane or timestamp must stay an unknown
+  // row, not silently become a valid side key or a note at time zero.
+  if (!token) throw new Error("empty numeric argument");
+  const value = Number(token);
   if (!Number.isFinite(value)) throw new Error(`invalid numeric argument: ${raw}`);
   return value;
 }
@@ -280,9 +284,12 @@ export function parseNativeChart(text: string, difficulty: Difficulty = "forbidd
           requireArity(name, args, 2);
           const bpmMicro = bpmNumberToMicro(arg(args, 0, name).value);
           if (bpmMicro <= 0) throw new Error("chart BPM is below micro-BPM precision");
+          const beats = parseNativeRational(arg(args, 1, name).raw);
+          if (beats.numerator <= 0) throw new Error("chart beats must be positive");
+          // A rejected header is retained verbatim. Its tempo and meter must
+          // not override the last valid header or alter sustain compilation.
           chart.baseTiming.bpmMicro = bpmMicro;
-          chart.baseTiming.beats = parseNativeRational(arg(args, 1, name).raw);
-          if (chart.baseTiming.beats.numerator <= 0) throw new Error("chart beats must be positive");
+          chart.baseTiming.beats = beats;
           if (headerSeen) warnings.push("Multiple chart headers found; the last header wins");
           headerSeen = true;
           break;

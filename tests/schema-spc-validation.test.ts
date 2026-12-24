@@ -323,6 +323,41 @@ describe("native chart text", () => {
     expect(exported.warnings).toContain("4 unknown or unsupported native lines were appended unchanged");
   });
 
+  it("keeps empty numeric arguments verbatim instead of treating them as time, lane or coordinate zero", () => {
+    const invalid = [
+      "  tap(1000,1,)  # missing side", "tap(,1,2)", "hold(1000,   ,2,250);",
+      "flick(1000,,10,2,4)", "flick(1000,5,10,2,)", "skyarea(1000,5,10,2,5,10,2,,0,250,7)",
+      "lane(1000,1,)", "track(,1.25)", "bpm(,140,4)",
+    ];
+    const source = ["chart(120,4)", ...invalid, "tap( 0, 1, 0 )", "lane(0,0,0)"].join("\r\n");
+    const parsed = parseNativeChart(source);
+    expect(parsed.warnings).toHaveLength(invalid.length);
+    expect(parsed.warnings.every((message) => message.includes("empty numeric argument"))).toBe(true);
+    expect(parsed.chart.native?.unknownLines).toEqual(invalid);
+    expect(parsed.chart.notes).toEqual([expect.objectContaining({ timeUs: 0, laneStart: 0, laneSpan: 1 })]);
+    expect(parsed.chart.events).toEqual([expect.objectContaining({ timeUs: 0, lane: 0, enabled: false })]);
+    const exported = exportNativeChart(parsed.chart);
+    expect(exported.text.endsWith(invalid.join("\n") + "\n")).toBe(true);
+    expect(parseNativeChart(exported.text).chart.native?.unknownLines).toEqual(invalid);
+  });
+
+  it.each(["chart(240,0)", "chart(240,-1)", "chart(240,4e1)", "chart(240, )"])(
+    "does not apply any part of a rejected header %s", (invalid) => {
+      const defaults = parseNativeChart("").chart.baseTiming;
+      const alone = parseNativeChart(invalid);
+      expect(alone.chart.baseTiming).toEqual(defaults);
+      expect(alone.chart.native?.unknownLines).toEqual([invalid]);
+      expect(alone.warnings).toContain("Native chart has no chart(bpm,beats) header; defaults were used");
+      const valid = "chart(120,3.5)";
+      const parsed = parseNativeChart([valid, invalid, "hold(1000,1,1,500)"].join("\n"));
+      expect(parsed.warnings).toHaveLength(1);
+      expect(parsed.chart.baseTiming).toEqual(parseNativeChart(valid).chart.baseTiming);
+      expect(parsed.chart.native?.unknownLines).toEqual([invalid]);
+      const reopened = parseNativeChart(exportNativeChart(parsed.chart).text);
+      expect(reopened.chart.baseTiming).toEqual(parsed.chart.baseTiming);
+      expect(reopened.chart.native?.unknownLines).toEqual([invalid]);
+    });
+
   it("keeps strict native time and SkyArea group boundaries", () => {
     const input = [
       "chart(170,4)",
