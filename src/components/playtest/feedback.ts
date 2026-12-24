@@ -132,13 +132,23 @@ export function renderFeedback(
     }
     if (!warm) for (let i = 0; i < 6; i++) if (ground.held[i]) held |= 1 << i;
     const fadeUs = (reduced ? 130_000 : 310_000) * runner.plan.rate;
+    let flashed = 0;
     for (let i = events.length - 1; i >= Math.max(0, events.length - 40); i--) {
       const event = events[i];
       const age = (now - event.decidedUs) / fadeUs;
       if (age >= 1) break;
       const { target } = event;
-      if (event.auto && age < 0.38 && (target.family === "hold" || target.family === "tap")) {
-        held |= 1 << target.note.laneStart;
+      if (target.family === "hold" || target.family === "tap") {
+        if (event.auto && age < 0.38) held |= 1 << target.note.laneStart;
+        // A burst of missed ticks must not stack into an opaque wall over the
+        // incoming notes. Keep the newest flash per lane, including wide heads.
+        if (event.grade === "break") {
+          const mask = ((1 << target.note.laneSpan) - 1) << target.note.laneStart;
+          if ((mask & flashed) === mask) continue;
+          strike(g, lights, layout, event, age, reduced, mask & ~flashed);
+          flashed |= mask;
+          continue;
+        }
       }
       strike(g, lights, layout, event, age, reduced);
     }

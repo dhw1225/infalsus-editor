@@ -125,6 +125,7 @@ export function beam(
 
 export function strike(
   g: PaintTarget, light: LightPool, layout: PerspectiveLayout, event: Judgement, age: number, reduced: boolean,
+  flashLanes = 0b111111,
 ) {
   const { target, grade } = event;
   const miss = grade === "break";
@@ -164,7 +165,23 @@ export function strike(
     return;
   }
   const { laneStart, laneSpan } = target.note;
-  if (!miss && (target.part === "head" || target.part === "tail")) {
+  if (miss) {
+    for (let lane = laneStart; lane < laneStart + laneSpan; lane++) {
+      if (!(flashLanes & (1 << lane))) continue;
+      const [a, b] = groundLaneEdges(layout, lane, 0);
+      contact(g, a, b, color, alpha, s * 1.4);
+      if (g instanceof PlayGeometry) {
+        g.append(groundRibbon(layout, lane, 1, 0, .012), color, .39 * alpha, 0);
+      } else {
+        for (let i = 0; i < 4; i++) {
+          g.poly(flatten(groundRibbon(layout, lane, 1, i * .003, (i + 1) * .003)))
+            .fill({ color, alpha: .39 * alpha * (3.5 - i) / 4 });
+        }
+      }
+    }
+    return;
+  }
+  if (target.part === "head" || target.part === "tail") {
     beam(g, light, layout, laneStart, laneSpan, color, age, false, reduced);
     return;
   }
@@ -172,9 +189,4 @@ export function strike(
   const a = groundLaneEdges(layout, laneStart, 0)[0];
   const b = groundLaneEdges(layout, laneStart + laneSpan - 1, 0)[1];
   contact(g, a, b, color, alpha, s * 1.4);
-  if (miss) {
-    const ribbon = groundRibbon(layout, laneStart, laneSpan, 0, .026);
-    if (g instanceof PlayGeometry) g.append(ribbon, color, .68 * alpha);
-    else g.poly(flatten(ribbon)).fill({ color, alpha: .68 * alpha });
-  }
 }

@@ -318,20 +318,32 @@ export function renderJudgementLines(
       { x: x - halfX, y: y - sign * halfY, z: PLAYFIELD.judgeZ + 0.026668549 },
     ), color);
   }
-  const skyLine = [skyJudgementPoint(layout, 0), skyJudgementPoint(layout, 1)];
   if (!labels) {
     const g = acquireGraphics(layers.overlay);
-    const [a, b] = skyLine;
+    const a = skyPoint(layout, 0, 0);
+    const b = skyPoint(layout, 1, 0);
     const s = layout.gameplayScale;
-    const w = b.x - a.x;
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x9253ff, width: s * 14, alpha: .19 * pulse });
-    g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0xae82fd, width: s * 7.5, alpha: .33 });
-    g.poly([a.x + w * .055, a.y - s * 4, b.x - w * .055, b.y - s * 4,
-      b.x - w * .06, b.y + s * 4, a.x + w * .06, a.y + s * 4]).fill({ color: 0xaf80ff, alpha: .87 });
-    g.moveTo(a.x + w * .062, a.y + 2 * s).lineTo(b.x - w * .062, b.y + 2 * s)
-      .stroke({ color: 0xf6d7ff, alpha: .85, width: s * 1.9 });
+    // The bright insert overhangs both ends of the cursor range. Taper its
+    // translucent shoulders before they cross the outer side rails.
+    const half = (b.x - a.x) / 2;
+    const x = (b.x + a.x) / 2, y = a.y;
+    const cap = 1.23 * half, edge = 1.04 * half;
+    g.moveTo(x - cap, y).lineTo(x + cap, y).stroke({ color: 0x9253ff, width: s * 17, alpha: .12 * pulse });
+    g.poly([x - cap, y - s * 4, x + cap, y - s * 4, x + cap - s * 9, y + s * 5, x - cap + s * 9, y + s * 5])
+      .fill({ color: 0x9963ef, alpha: .35 });
+    g.poly([x - edge, y - s * 4, x + edge, y - s * 4, x + edge - s * 5, y + s * 5, x - edge + s * 5, y + s * 5])
+      .fill({ color: 0xb17bfa, alpha: .88 });
+    g.moveTo(x - edge, y - 4 * s).lineTo(x + edge, y - 4 * s)
+      .stroke({ color: 0xeee1ff, alpha: .75, width: s * 1.3 });
+    g.moveTo(x - edge + 5 * s, y + 3 * s).lineTo(x + edge - 5 * s, y + 3 * s)
+      .stroke({ color: 0xf9daff, alpha: .87, width: s * 2 });
+    for (let i = 1; i <= 7; i++) {
+      const span = half * (1 - i / 8);
+      g.moveTo(x - span, y).lineTo(x + span, y).stroke({ color: 0xffbce2, alpha: .13, width: s * 8 });
+    }
     return;
   }
+  const skyLine = [skyJudgementPoint(layout, 0), skyJudgementPoint(layout, 1)];
   line(acquireGraphics(layers.overlay), skyLine).stroke({ color: theme.skyEdge, alpha: 0.15 * pulse, width: 12 * layout.gameplayScale });
   draw(horizontalQuad(PLAYFIELD.judgeX - 1.5, PLAYFIELD.judgeX + 1.5, PLAYFIELD.skyHeight + 0.006, PLAYFIELD.judgeZ - 0.006, PLAYFIELD.judgeZ + 0.006), theme.skyAreaEdge);
   // The projected strip gets thicker as the fitted viewport grows. Position

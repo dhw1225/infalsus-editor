@@ -77,6 +77,21 @@ test("captures setup, settings, practice, paused view, records and analysis", as
 });
 
 for (const renderer of ["canvas", "webgl"]) {
+  test("retains the approaching notes behind rapid missed chords in " + renderer, async ({ page }) => {
+    await controlledClock(page);
+    await seedPreferences(page);
+    const notes = ["chart(200,4)", ...Array.from({ length: 54 }, (_, i) =>
+      "tap(" + (600 + 33 * Math.floor(i / 6)) + ",1," + (i % 6) + ")"),
+      "tap(940,2,2)", "tap(1020,1,0)", "tap(1020,1,5)", "hold(1100,3,1,550)"];
+    await imports(page, notes.join("\n"), "Density Study", "/?visual-test=1&renderer=" + renderer);
+    await openSetup(page);
+    await launch(page);
+    await advance(page, 2850);
+    await expect(page.locator(".pt-hud")).toHaveAttribute("data-breaks", "24");
+    await expect(page.locator(".pt-verdict:visible")).toHaveCount(6);
+    await expect(page).toHaveScreenshot(renderer + "-dense-break.png", options);
+  });
+
   test("keeps six separate chord judgements legible on top of a dense approach in " + renderer, async ({ page }) => {
     await controlledClock(page);
     await seedPreferences(page);
