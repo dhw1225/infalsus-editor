@@ -46,6 +46,10 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const fullscreen = usePlaytestFullscreen(settingsOpen || interrupted);
   const [reviewing, setReviewing] = useState(false);
+  // Only scalar scores survive a retry. The snapshot and this map share a
+  // lifetime, so switching difficulty, editing or leaving clears comparisons.
+  const bests = useRef(new Map<string, number>());
+  const [priorBest, setPriorBest] = useState<number>();
   const [error, setError] = useState("");
   const [, notify] = useReducer((x: number) => x + 1, 0);
   const current = useRef<PlayRunner | undefined>(undefined);
@@ -61,6 +65,16 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
   const difficulty = (DIFFICULTY_LABELS[chart.difficulty] + " " + chart.level).trim();
   const title = source.title || "未命名谱面";
   const ready = field.rendererReady && !!field.sceneSize.width;
+  useLayoutEffect(() => {
+    if (phase !== "results" || !result || result.replaying || result.plan.prefs.mode !== "manual") return;
+    const { score } = result.session.state;
+    if (!score.total) return;
+    // The actual gesture mode may differ if pointer lock was unavailable.
+    const key = JSON.stringify(result.recording.settings);
+    const previous = bests.current.get(key);
+    setPriorBest(previous);
+    bests.current.set(key, Math.max(previous ?? 0, score.resultPoints));
+  }, [phase, result]);
   useLayoutEffect(() => {
     if (interrupted) current.current?.pause("工程提示，试玩已暂停");
   }, [interrupted]);
@@ -95,6 +109,7 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
     const host = field.hostRef.current;
     if (!ready || !host) return;
     setReviewing(false);
+    setPriorBest(undefined);
     const fail = (message: string) => {
       current.current?.dispose();
       current.current = undefined;
@@ -221,7 +236,7 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
 
     {result && phase === "practice" && !reviewing && <PracticeRest result={result} title={title}
       reset={reset} exit={exit} again={again} review={() => setReviewing(true)} />}
-    {result && (phase === "results" || reviewing) && <Results result={result} title={title} difficulty={difficulty}
+    {result && (phase === "results" || reviewing) && <Results result={result} title={title} difficulty={difficulty} priorBest={priorBest}
       source={source} closeReview={reviewing ? () => setReviewing(false) : undefined}
       exit={exit} reset={reset} practice={practice} again={again} whole={whole}
       replay={() => launch(result.plan, result.recording)} />}

@@ -11,6 +11,9 @@
 .pt-result[data-overview="true"] > .pt-tabs small { display: none; }
 .pt-result[data-overview="true"] > .pt-tab-content { grid-area: body; }
 .pt-result[data-overview="true"] > footer { grid-area: foot; }
+.pt-comparison { margin-left: 1.4em; white-space: nowrap; color: #bfd4f1; }
+.pt-comparison strong { color: #9bf9fa; }
+.pt-comparison[data-loss="true"] strong { color: #ff98b3; }
 .pt-overview {
   display: grid;
   grid-template-columns: minmax(0, 1.66fr) minmax(0, 1fr);
@@ -77,6 +80,22 @@
   border-block: 1px solid #86def36b;
   clip-path: polygon(0 0, 100% 0, 82% 100%, 0 100%);
 }
+.pt-achievement .pt-rank[data-level^="EX"] {
+  color: #fcecff;
+  border-color: #d0adffa8;
+  background:
+    linear-gradient(116deg, #a28eff14 0 38%, #dfbaff3b 38.3%, transparent 72%),
+    linear-gradient(150deg, #422e69, #604d947d 70%, #92feff6e);
+  text-shadow: 0 .03em .08em #56356c, 0 0 .4em #dc9efe9e;
+}
+.pt-achievement .pt-rank::after {
+  position: absolute;
+  content: "";
+  inset: 7% 12% 7% 4%;
+  border-block: 1px solid currentColor;
+  opacity: .43;
+  clip-path: polygon(0 0, 38% 0, 38% 50%, 100% 50%, 100% 100%, 62% 100%, 62% 50%, 0 50%);
+}
 .pt-result[data-failed="true"] .pt-achievement .pt-rank {
   background: linear-gradient(115deg, #d27b8b1a 0 43%, #ff768e2b 43%, #ff546209);
   border-color: #fd7b956b;
@@ -85,7 +104,12 @@
 .pt-achievement .pt-metric b { line-height: 1.03; font-size: 3.95cqw; }
 .pt-achievement .pt-metric span { font-size: clamp(12px, 1.75cqw, 16px); }
 .pt-achievement .pt-final-score { align-items: start; margin-right: auto; }
-.pt-achievement .pt-final-score b { letter-spacing: -.045em; font-size: 6.35cqw; }
+.pt-achievement .pt-final-score b {
+  letter-spacing: -.045em;
+  font-size: 6.35cqw;
+  color: #dcfcff;
+  text-shadow: 0 0 1.75cqw #7eedff42;
+}
 .pt-achievement .pt-final-score span {
   color: var(--cyan-strong);
   text-transform: uppercase;
@@ -139,9 +163,15 @@
   color: #d4e0f1;
   font-size: clamp(13px, 2.4cqw, 20px);
   font-weight: 480;
+  background:
+    linear-gradient(114deg, color-mix(in srgb, var(--pt-grade) 9%, transparent) 0 17%,
+      color-mix(in srgb, var(--pt-grade) 4%, transparent) 17.2% 19%, transparent 19.2%),
+    linear-gradient(90deg, color-mix(in srgb, var(--pt-grade) 6%, transparent), transparent 72%);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--pt-grade) 55%, transparent);
 }
 .pt-distribution button > span:first-child {
   display: grid;
+  padding-left: .9cqw;
   gap: 2px;
   justify-items: start;
   color: var(--pt-grade);

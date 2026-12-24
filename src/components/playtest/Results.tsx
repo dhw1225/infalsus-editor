@@ -11,6 +11,7 @@ import { gradeNames } from "./judgementLabels";
 import { Outcome, Overview } from "./Overview";
 
 interface ResultProps {
+  priorBest?: number;
   result: RoundResult;
   source: PracticeSource;
   closeReview?: () => void;
@@ -210,6 +211,7 @@ export function Results(props: ResultProps) {
   const [tab, setTab] = useState(props.closeReview ? 0 : -1);
   const [filter, setFilter] = useState(score.counts.break || score.counts.near ? "errors" : "all");
   const practiceLog = !!props.closeReview;
+  const delta = props.priorBest === undefined ? undefined : score.resultPoints - props.priorBest;
   const show = (key: string) => { setFilter(key); setTab(0); };
   return <section className="pt-result" aria-label={practiceLog ? "练习记录" : "试玩结算"} data-practice={practiceLog}
     data-failed={score.completion === "Dive Failed"}
@@ -222,6 +224,10 @@ export function Results(props: ResultProps) {
           <b>{modeNames[plan.prefs.mode]}</b> · {plan.label} · {plan.rate}× · 流速 {plan.chartSpeed.toFixed(1)}
           {plan.prefs.mirror && " · 镜像"}
           {plan.repeat && " · 第 " + rounds.length + " 轮"}
+          {tab === -1 && delta !== undefined && <span className="pt-comparison" data-loss={delta < 0}
+            title="仅比较本次打开试玩后，相同输入、偏移、倍率、流速和镜像设置下的手动全谱成绩">
+            此前最佳 {props.priorBest?.toLocaleString("en-US")}　<strong>{delta > 0 ? "+" : ""}{delta.toLocaleString("en-US")}</strong>
+          </span>}
         </div>
       </div>
       {practiceLog ? <Button icon="left" onClick={props.closeReview}>返回练习</Button> :

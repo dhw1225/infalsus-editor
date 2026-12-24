@@ -62,8 +62,9 @@ function Jacket({ source, result }: Pick<OverviewProps, "source" | "result">) {
 
 export function Outcome({ result }: Pick<OverviewProps, "result">) {
   const { score } = result.session.state;
+  const level = score.total ? rank(score.resultPoints) : "—";
   return <>
-    <div className="pt-rank" aria-label="评级">{score.total ? rank(score.resultPoints) : "—"}</div>
+    <div className="pt-rank" aria-label="评级" data-level={level}>{level}</div>
     <div className="pt-metric pt-final-score">
       <b>{score.resultPoints.toLocaleString("en-US")}</b>
       <span>{score.total ? score.completion : "区间内无计分点"}</span>

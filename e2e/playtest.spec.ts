@@ -48,6 +48,45 @@ async function practiceLog(page: Page) {
   return page.getByRole("region", { name: "练习记录" });
 }
 
+test("compares completed manual runs in this workspace only, excluding replays and auto", async ({ page }) => {
+  await fixture(page, "chart(120,4)\ntap(550,1,1)");
+  await page.setViewportSize({ width: 960, height: 640 });
+  await openSetup(page);
+  await launch(page);
+  await advance(page, 4400);
+  const report = await results(page);
+  const comparison = report.locator(".pt-comparison");
+  await expect(comparison).toHaveCount(0);
+  await button(page, "重新试玩").click();
+  await advance(page, 2575);
+  await page.keyboard.press("a");
+  await advance(page, 1800);
+  await results(page);
+  await expect(comparison).toHaveText("此前最佳 0 +100,000,001");
+  await button(page, "回放本轮").click();
+  await advance(page, 4400);
+  await results(page);
+  await expect(comparison).toHaveCount(0);
+  await button(page, "重新试玩").click();
+  await advance(page, 4400);
+  await results(page);
+  await expect(comparison).toHaveText("此前最佳 100,000,001 -100,000,001");
+  await expect(comparison).toBeInViewport({ ratio: 1 });
+  await button(page, "重新准备").click();
+  await page.getByRole("button", { name: /^自动演示/ }).click();
+  await launch(page);
+  await advance(page, 4400);
+  await results(page);
+  await expect(comparison).toHaveCount(0);
+  await button(page, "返回编辑器").click();
+  await openSetup(page);
+  await page.getByRole("button", { name: /^全手动/ }).click();
+  await launch(page);
+  await advance(page, 4400);
+  await results(page);
+  await expect(comparison).toHaveCount(0);
+});
+
 test("uses all six DOM keys, a hand-off and two-way mouse swipes while tracking SKY, then replays the recording", async ({ page }) => {
   await fixture(page);
   const before = await editorState(page);
