@@ -28,9 +28,7 @@ function TimelinePlayhead({
       className={`timeline-playhead ${playing ? "playing" : "paused"}`}
       style={{ left: playheadX }}
       aria-hidden="true"
-    >
-      <span />
-    </div>
+    />
   );
 }
 
@@ -40,6 +38,7 @@ export function TimelineOverlay({
   hovered,
   view,
 }: TimelineOverlayProps) {
+  const markerX = hovered ? timelineXAtTime(hovered.startUs, view, surfaceWidth) : 0;
   return (
     <>
       <ProfileBoundary id="timeline-playhead">
@@ -48,12 +47,9 @@ export function TimelineOverlay({
       {hovered && (
         <div
           className="timeline-tooltip"
-          style={{
-            left: Math.max(
-              6,
-              Math.min(surfaceWidth - 130, timelineXAtTime(hovered.startUs, view, surfaceWidth) + 7),
-            ),
-          }}
+          style={markerX > surfaceWidth / 2
+            ? { right: surfaceWidth - markerX + 7 }
+            : { left: Math.max(6, markerX + 7) }}
         >
           {timelineObjectLabel(hovered.kind)} · {formatTimelineClock(hovered.startUs)}
         </div>

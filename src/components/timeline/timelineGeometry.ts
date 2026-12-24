@@ -95,7 +95,12 @@ export function timelineObjectBandBounds(object: TimelineObject, metrics: Timeli
     return { top: metrics.markerTop + 1, bottom: metrics.markerTop + metrics.eventHeight - 1 };
   }
   if (isSkyTimelineObject(object)) {
-    return skyBandBounds(object.skyCenter ?? 0.5, object.skyWidth ?? 0.1, metrics);
+    const band = skyBandBounds(object.skyCenter ?? 0.5, object.skyWidth ?? 0.1, metrics);
+    if (object.kind !== "flick" || band.bottom - band.top >= 10) return band;
+    // The minimum-size terminal must stay inside the lanes even for very
+    // narrow Flicks at SKY 0 or 1. Use this same band for hit testing.
+    const center = Math.max(metrics.groundTop + 5, Math.min(metrics.surfaceHeight - 5, (band.top + band.bottom) / 2));
+    return { top: center - 4, bottom: center + 4 };
   }
   const laneStart = Math.max(0, Math.min(5, Math.round(object.laneStart ?? 0)));
   const laneEnd = Math.max(laneStart + 1, Math.min(6, laneStart + Math.round(object.laneSpan ?? 1)));

@@ -67,7 +67,8 @@
 .timeline-playhead.playing { width: 2px; background: var(--text); }
 .timeline-tooltip {
   position: absolute;
-  top: 20px;
+  top: 2px;
+  white-space: nowrap;
   padding: 4px 7px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);

@@ -84,7 +84,7 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
   context.fillStyle = TIMELINE_COLORS.measureStrip;
   context.fillRect(0, metrics.markerTop, surfaceWidth, metrics.eventHeight);
 
-  context.font = '500 11px "Inter Variable", "Microsoft YaHei UI", sans-serif';
+  context.font = '500 12px "Inter Variable", "Microsoft YaHei UI", sans-serif';
   let nextLabelX = 0;
   context.textBaseline = "top";
   for (const tick of timelineSecondTicks(view, surfaceWidth)) {
@@ -96,7 +96,7 @@ export function renderTimelineCanvas(canvas: HTMLCanvasElement, model: TimelineC
     context.lineTo(Math.round(x) + 0.5, metrics.rulerHeight);
     context.stroke();
     if (tick.major && x >= nextLabelX) {
-      const label = formatTimelineClock(tick.timeUs).replace(/\.000(s?)$/, "$1");
+      const label = formatTimelineClock(tick.timeUs).replace(/\.?0+(s?)$/, "$1");
       const end = x + 5 + context.measureText(label).width;
       if (end <= surfaceWidth) {
         context.fillStyle = TIMELINE_COLORS.rulerText;
@@ -394,13 +394,15 @@ function drawDetailedMarkers(
     } else if (object.kind === "sky-area") {
       drawSkyArea(context, object, selected.has(object.id), view, surfaceWidth, metrics, startX, endX, vertical, objectHeight, timing);
     } else if (object.kind === "flick") {
-      const radius = Math.max(4, Math.min(7, objectHeight / 2 + (selected.has(object.id) ? 1 : 0)));
+      const centerY = (vertical.top + vertical.bottom) / 2;
+      const radius = Math.min(7, centerY - metrics.groundTop - 1, metrics.surfaceHeight - centerY - 1,
+        Math.max(4, objectHeight / 2 + (selected.has(object.id) ? 1 : 0)));
       const color = timelineFlickColor(object.direction ?? "right");
       context.fillStyle = color;
       context.strokeStyle = selected.has(object.id) ? TIMELINE_COLORS.selected : color;
       const shape = timelineFlickMarkerShape(
         startX,
-        (vertical.top + vertical.bottom) / 2,
+        centerY,
         radius,
         object.direction ?? "right",
       );

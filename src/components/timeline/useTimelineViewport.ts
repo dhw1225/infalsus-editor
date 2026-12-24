@@ -9,6 +9,7 @@ import {
 } from "../../core";
 import type { WaveformData } from "../../audio/waveform";
 import { playbackPositionUs } from "../../store/playbackPositionStore";
+import { observePixelRatio } from "../../ui/observePixelRatio";
 
 interface UseTimelineViewportOptions {
   chart: ChartV1;
@@ -39,21 +40,19 @@ export function useTimelineViewport({
     startUs: TIMELINE_MIN_TIME_US,
     endUs: contentBounds.endUs,
   }), [contentBounds.endUs]);
+  // An absent view means Fit. Keep fitting as content changes, until a pan,
+  // zoom, seek-to-object or playback follow explicitly establishes a window.
   const view = useMemo(
     () => normalizeTimelineView(timelineView ?? contentBounds, navigationBounds),
     [contentBounds, navigationBounds, timelineView],
   );
 
   useEffect(() => {
-    if (!timelineView) setTimelineView(contentBounds);
-  }, [contentBounds, setTimelineView, timelineView]);
-
-  useEffect(() => {
     if (waveformIdentityRef.current === waveform) return;
     waveformIdentityRef.current = waveform;
     autoFollowingRef.current = false;
-    setTimelineView(contentBounds);
-  }, [contentBounds, setTimelineView, waveform]);
+    setTimelineView(undefined);
+  }, [setTimelineView, waveform]);
 
   useEffect(() => {
     const element = surfaceRef.current;
@@ -67,11 +66,16 @@ export function useTimelineViewport({
     };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    window.addEventListener("resize", measure);
+    // React's wheel listener is passive. Keep Ctrl+wheel on the timeline
+    // from zooming the webview while the React handler changes the time span.
+    const preventPageZoom = (event: WheelEvent) => event.preventDefault();
+    element.addEventListener("wheel", preventPageZoom, { passive: false });
+    const stopObservingRatio = observePixelRatio(measure);
     measure();
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", measure);
+      element.removeEventListener("wheel", preventPageZoom);
+      stopObservingRatio();
     };
   }, [timelineCollapsed]);
 
@@ -110,8 +114,8 @@ export function useTimelineViewport({
 
   const fitTimeline = useCallback(() => {
     stopAutoFollow();
-    setTimelineView(contentBounds);
-  }, [contentBounds, setTimelineView, stopAutoFollow]);
+    setTimelineView(undefined);
+  }, [setTimelineView, stopAutoFollow]);
 
   return {
     centerOn,

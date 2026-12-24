@@ -140,6 +140,43 @@ describe("timeline model", () => {
     })).toBeUndefined();
   });
 
+  it.each([86, 96, 114, 220, 474])("keeps edge markers hittable in a %i px timeline with or without a waveform", (height) => {
+    const view = { startUs: 0, endUs: 2_000_000 };
+    const chart = createEmptyChart("minimal", 120);
+    for (const laneStart of [0, 5]) {
+      chart.notes.push({ id: `lane-${laneStart}`, type: "tap", timeUs: 500_000, laneStart, laneSpan: 1 });
+      chart.notes.push({
+        id: `edge-${laneStart}`,
+        type: "flick",
+        timeUs: 1_000_000,
+        center: { numerator: laneStart ? 127 : 1, denominator: 128 },
+        width: { numerator: 1, denominator: 64 },
+        direction: laneStart ? "right" : "left",
+      });
+    }
+    const visibleObjects = timelineObjects(chart);
+    for (const waveform of [false, true]) {
+      const metrics = timelineMetrics(height, waveform);
+      expect(metrics.groundTop + metrics.laneHeight * 6).toBeCloseTo(height);
+      expect(metrics.waveformHeight > 0).toBe(waveform);
+      for (const object of visibleObjects) {
+        const band = timelineObjectBandBounds(object, metrics);
+        expect(band.top).toBeGreaterThanOrEqual(metrics.groundTop);
+        expect(band.bottom).toBeLessThanOrEqual(height);
+        if (object.kind === "flick") expect(band.bottom - band.top).toBeGreaterThanOrEqual(8);
+        expect(timelineMarkerAt({
+          metrics,
+          x: timelineXAtTime(object.startUs, view, 1_000),
+          y: (band.top + band.bottom) / 2,
+          detailedMarkers: true,
+          visibleObjects,
+          view,
+          surfaceWidth: 1_000,
+        })?.id).toBe(object.id);
+      }
+    }
+  });
+
   it("maps left/right Flicks to mirrored up/down sweeps within the marker hit radius", () => {
     const left = timelineFlickMarkerShape(100, 50, 7, "left");
     const right = timelineFlickMarkerShape(100, 50, 7, "right");

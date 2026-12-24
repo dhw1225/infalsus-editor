@@ -177,6 +177,7 @@ export function TimelineScrubber({
 
   const {
     finishPointer,
+    clearHover,
     handlePointerDown,
     handlePointerMove,
     handleWheel,
@@ -315,7 +316,9 @@ export function TimelineScrubber({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishPointer}
+          onPointerLeave={clearHover}
           onPointerCancel={finishPointer}
+          onLostPointerCapture={finishPointer}
           onWheel={handleWheel}
           onContextMenu={(event) => event.preventDefault()}
         >

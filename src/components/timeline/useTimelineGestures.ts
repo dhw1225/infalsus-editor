@@ -82,6 +82,7 @@ export function useTimelineGestures({
   const gestureRef = useRef<PointerGesture | undefined>(undefined);
   const spacePressedRef = useRef(false);
   const [hovered, setHovered] = useState<TimelineObject>();
+  const clearHover = () => setHovered(undefined);
   const loopBounds = useMemo(() => durationUs > 0
     ? { startUs: 0, endUs: durationUs }
     : navigationBounds, [durationUs, navigationBounds]);
@@ -125,6 +126,7 @@ export function useTimelineGestures({
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const { x, y } = pointerCoordinates(event);
+    clearHover();
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button === 1 || spacePressedRef.current) {
       gestureRef.current = { kind: "pan", startX: x, view };
@@ -216,7 +218,7 @@ export function useTimelineGestures({
   };
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    event.preventDefault();
+    clearHover();
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - bounds.left;
     const direction = event.deltaY !== 0 ? event.deltaY : event.deltaX;
@@ -233,10 +235,11 @@ export function useTimelineGestures({
 
   return {
     finishPointer,
+    clearHover,
     handlePointerDown,
     handlePointerMove,
     handleWheel,
-    hovered,
+    hovered: hovered && visibleObjects.includes(hovered) ? hovered : undefined,
     loopBounds,
     snappedLoopTime,
   };

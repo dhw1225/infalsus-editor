@@ -21,6 +21,7 @@ import {
   resolveCanvasPalette,
   type CanvasPalette,
 } from "./perspectiveTheme";
+import { observePixelRatio } from "../../ui/observePixelRatio";
 import { currentPerspectiveVisualTestConfig } from "./visualTestConfig";
 
 export function glowCompositionResolution(width: number, height: number, resolution: number): number {
@@ -95,7 +96,6 @@ export function usePerspectivePixi() {
     let disposed = false;
     let activeApp: Application | null = null;
     let activeLayers: EditorLayers | null = null;
-    let densityQuery: MediaQueryList | undefined;
     const resize = () => {
       if (!activeApp || disposed) return;
       const width = Math.max(1, host.clientWidth);
@@ -108,15 +108,9 @@ export function usePerspectivePixi() {
       if (activeLayers) updateLayerFilterResolution(activeLayers, width, height, resolution);
       setSceneSize((previous) => ({ width, height, version: previous.version + 1 }));
     };
-    const monitorDensity = () => {
-      if (visualTestConfig || disposed) return;
-      densityQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-      densityQuery.addEventListener("change", monitorDensity, { once: true });
-      resize();
-    };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
-    monitorDensity();
+    const stopObservingRatio = visualTestConfig ? undefined : observePixelRatio(resize);
     const destroyApp = (app: Application, layers?: EditorLayers | null) => {
       try {
         if (layers) destroyManagedFilters(layers);
@@ -192,7 +186,7 @@ export function usePerspectivePixi() {
     return () => {
       disposed = true;
       observer.disconnect();
-      densityQuery?.removeEventListener("change", monitorDensity);
+      stopObservingRatio?.();
       visualsRef.current.clear();
       gradientsRef.current.forEach((gradient) => gradient.destroy());
       gradientsRef.current = [];
