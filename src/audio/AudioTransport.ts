@@ -83,6 +83,11 @@ export class AudioTransport {
     return this.musicSource.hasAudio();
   }
 
+  /** Borrow only the context and decoded music. No preview source, clock or schedule is started. */
+  playtestResources(): { context: AudioContext; music?: AudioBuffer } {
+    return { context: this.musicSource.getContext(), music: this.musicSource.decodedBuffer() };
+  }
+
   unload(): void {
     ++this.loadGeneration;
     this.stopPlayback();

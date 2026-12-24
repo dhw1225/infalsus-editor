@@ -39,8 +39,10 @@ export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
   for (const input of inputs) {
     if (input.kind === "reset") last = undefined;
     if (input.kind !== "move") continue;
+    const at = input.deviceUs ?? input.timeUs / rate;
     if (last !== undefined) {
-      const delta = Math.round((input.timeUs - last) / rate);
+      const delta = Math.round(at - last);
+      if (delta < 0) continue;
       if (delta === 0) same++;
       if (delta > 100_000) idle++;
       else {
@@ -49,7 +51,7 @@ export function pointerIntervals(inputs: readonly PlayInput[], rate: number) {
       }
       maxUs = Math.max(maxUs, delta);
     }
-    last = input.timeUs;
+    last = at;
   }
   gaps.sort((a, b) => a - b);
   const at = (p: number) => gaps[Math.ceil(p * gaps.length) - 1];

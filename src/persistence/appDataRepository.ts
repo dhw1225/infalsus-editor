@@ -15,6 +15,7 @@ import {
   type ProjectBundleV1,
 } from "../core";
 import { SerialTaskQueue } from "./serialTaskQueue";
+import { PLAYTEST_STORAGE_KEY, playtestPreferencesSchema } from "../playtest/preferences";
 
 export const AUTOSAVE_STORAGE_KEY = "infalsus-editor.autosave.v2";
 export const PREFERENCES_SCHEMA_VERSION = 1 as const;
@@ -35,6 +36,7 @@ export const appPreferencesV1Schema = z.object({
   hitSoundVolume: z.number().finite().min(0).max(1),
   metronomeVolume: z.number().finite().min(0).max(1),
   layout: layoutSchema.optional(),
+  playtest: playtestPreferencesSchema.optional(),
 }).strict();
 
 export type AppPreferencesV1 = z.infer<typeof appPreferencesV1Schema>;
@@ -74,7 +76,14 @@ function safeBrowserStorage(): Storage | undefined {
 }
 
 function parsePreferences(raw: string): AppPreferencesV1 {
-  return appPreferencesV1Schema.parse(JSON.parse(raw));
+  const parsed = JSON.parse(raw);
+  // Older files omit this independent versioned block. Isolate damaged
+  // device bindings from otherwise valid layout and audio preferences.
+  if (parsed?.playtest !== undefined && !playtestPreferencesSchema.safeParse(parsed.playtest).success) {
+    console.warn("Ignoring invalid playtest preferences");
+    delete parsed.playtest;
+  }
+  return appPreferencesV1Schema.parse(parsed);
 }
 
 function parseAutosave(raw: string): ProjectBundleV1 {
@@ -136,7 +145,16 @@ export function createBrowserAppDataRepository(
       const hitSound = storage.getItem(HIT_SOUND_VOLUME_STORAGE_KEY);
       const metronome = storage.getItem(METRONOME_VOLUME_STORAGE_KEY);
       const savedLayout = storage.getItem(LAYOUT_STORAGE_KEY);
-      if (hitSound === null && metronome === null && savedLayout === null) return undefined;
+      const savedPlaytest = storage.getItem(PLAYTEST_STORAGE_KEY);
+      if (hitSound === null && metronome === null && savedLayout === null && savedPlaytest === null) return undefined;
+      let playtest: unknown;
+      if (savedPlaytest) {
+        try {
+          playtest = JSON.parse(savedPlaytest);
+        } catch {
+          console.warn("Unable to parse playtest preferences");
+        }
+      }
       let layout: LayoutPreferences | undefined;
       if (savedLayout) {
         try {
@@ -155,6 +173,7 @@ export function createBrowserAppDataRepository(
         hitSoundVolume: normalizeHitSoundVolume(parsedHitSound),
         metronomeVolume: normalizeMetronomeVolume(parsedMetronome),
         layout,
+        playtest,
       });
     },
     async write(kind, contents) {
@@ -168,6 +187,8 @@ export function createBrowserAppDataRepository(
       storage.setItem(METRONOME_VOLUME_STORAGE_KEY, String(preferences.metronomeVolume));
       if (preferences.layout) storage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(preferences.layout));
       else storage.removeItem(LAYOUT_STORAGE_KEY);
+      if (preferences.playtest) storage.setItem(PLAYTEST_STORAGE_KEY, JSON.stringify(preferences.playtest));
+      else storage.removeItem(PLAYTEST_STORAGE_KEY);
     },
     async remove(kind) {
       if (!storage) return;
@@ -176,6 +197,7 @@ export function createBrowserAppDataRepository(
         storage.removeItem(HIT_SOUND_VOLUME_STORAGE_KEY);
         storage.removeItem(METRONOME_VOLUME_STORAGE_KEY);
         storage.removeItem(LAYOUT_STORAGE_KEY);
+        storage.removeItem(PLAYTEST_STORAGE_KEY);
       }
     },
   };

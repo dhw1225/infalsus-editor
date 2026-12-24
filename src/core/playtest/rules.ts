@@ -45,6 +45,8 @@ export interface KeyInput {
 export interface Motion {
   kind: "move";
   timeUs: number;
+  /** Actual DOM sample time for interval diagnostics only. */
+  deviceUs?: number;
   /** Numerator, denominator SKY_SCALE. Delta can include travel beyond the track. */
   x: number;
   dx: number;
