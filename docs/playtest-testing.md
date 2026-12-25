@@ -6,11 +6,11 @@
 
 | 命令 | 结果 |
 | --- | --- |
-| `pnpm test` | 52 个文件，1,087 项通过 |
+| `pnpm test` | 53 个文件，1,101 项通过 |
 | `pnpm build` | TypeScript 与 Vite 生产构建通过 |
-| `pnpm test:e2e --workers=1` | 116 项通过，用时 6.3 分钟，含编辑器与试玩流程、布局、截图和开发版性能用例 |
-| `pnpm test:perf` | 原编辑器 2 项通过。10k 跟随 120 帧，场景、绘制调用、时间轴 P95 依次为 3.40、6.10、2.30 ms |
-| `pnpm test:perf:playtest` | 5 项纯内核压力用例与 2 项浏览器性能用例通过 |
+| `pnpm test:e2e --workers=1` | 124 项通过，用时 7.2 分钟，含编辑器与试玩流程、布局、截图和开发版性能用例 |
+| `pnpm test:perf` | 原编辑器 2 项通过。10k 跟随 127 帧，场景、绘制调用、时间轴 P95 依次为 3.20、5.80、2.10 ms |
+| `pnpm test:perf:playtest` | 5 项纯内核压力用例与 3 项浏览器性能用例通过 |
 | `pnpm test:perf:production` | Chromium、Edge、SwiftShader 各 10k 与 30k 两种负载，6 项通过 |
 | `pnpm release:check` | 版本和桌面发布配置一致 |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | 14 项通过 |
@@ -18,6 +18,13 @@
 | `git diff --check` | 当前改动与完整里程碑累计差异均通过 |
 
 独立重跑性能命令时，浏览器性能用例与常规 E2E 存在重合。表内不将不同命令的计数加总。Rust 测试的增量缓存无法建立硬链接，编译器改为复制文件。链接器还提示正在生成导入库和导出表。偏好损坏和应用数据写入被拒的测试会主动模拟失败，验证程序告警和降级行为。硬件检查的条件和限制列在下方。
+
+## 准备页选段验收
+
+- [时间与音符图](../tests/practice-timeline.test.ts)的 14 项用例覆盖负时间、微秒边界、长谱缩放、同押去重、分段定位和密集音符合并。
+- 7 项[准备页浏览器测试](../e2e/playtest-range.spec.ts)在 Canvas 与 WebGL 中拖动 A、B，对照预览、实际命中记录和下一轮的范围。另测放大后改起点、手填与撤回、1 µs 选段、24 秒静音 WAV 的尾部、150% 缩放下的模拟触控、失焦与丢失指针捕获。回到编辑器后逐项核对光标、选区、循环、工程内容、未保存标记和撤销重做历史。
+- [布局检查](../e2e/playtest-layout.spec.ts)将时间条、刻度区、快捷按钮和循环开关纳入已有的双后端窗口及缩放矩阵。新增 [960 × 640](../e2e/playtest-range.spec.ts-snapshots/section-960-chromium-win32.png) 和 [1440 × 900](../e2e/playtest-range.spec.ts-snapshots/section-1440-chromium-win32.png) 两张切入长条和空域的画面。仓库外逐张审阅后，另替换受布局或文案影响的 16 张基线。沿用原差异上限。
+- Windows 桌面验证采用独立应用标识、临时工程和 [合成练习谱](../tests/fixtures/edge-drills.spc)。在 WebView2 159.0.4402.78、Intel Graphics D3D11 和 150% 缩放下，从 1440 × 900 切换至全屏再返回。放大后点在 B 右侧，起点变为 4.979980 秒，终点正确回到 9.525001 秒。另一次拖动、放大和微调后自动循环 3.400 至 4.900 秒。完成两轮，本轮记录共 12 个计分点，无 BREAK，包含 3.800 和 4.800 秒的目标，排除 4.900 秒的目标。回到编辑器核对未保存状态和恢复副本。输入由自动化发送，未测物理设备延迟。
 
 ## 如何复测
 
@@ -39,7 +46,8 @@ git diff --check
 单独定位问题时可以运行以下子集。生产性能比较需要刚构建的 dist 与完整 Chromium，Windows 另使用已装 Edge。常规浏览器 E2E 会包含开发版性能检查。
 
 ```powershell
-pnpm exec vitest run tests/playtest-
+pnpm exec vitest run tests/playtest- tests/practice-timeline.test.ts
+pnpm test:e2e e2e/playtest-range.spec.ts --workers=1
 pnpm test:e2e e2e/playtest.spec.ts --workers=1
 pnpm test:e2e e2e/playtest-combinations.spec.ts --workers=1
 pnpm test:e2e e2e/playtest-layout.spec.ts e2e/playtest-visual.spec.ts --workers=1
@@ -88,7 +96,7 @@ pnpm exec vitest run --config vitest.playtest-perf.config.ts
 
 单独构建了带隔离标识的 Tauri 测试实例。它使用独立的应用数据和 WebView2 目录，关闭默认音量，测试只连接该实例。Windows WebView2 159.0.4402.78，Intel Graphics D3D11，系统逻辑缩放 150%。输入检查页成功接收六轨同押及 41 个合成鼠标事件，停止后可以在同一会话继续准备。验证 1440×900 窗口、1707×1067 全屏与恢复，WebGL、输出时间戳、预滚、暂停、重试、双向 Flick、双侧轨和跨轨换指、结算及恢复编辑器。初版在一次合成手动输入中得到 19 个判定，17 Shiny、2 Perfect、0 BREAK。使用真实输出时钟，这组结果随事件调度会变化。最终交付的 EXE 单独按正常应用标识构建，不携带测试实例的调试参数或临时路径。
 
-本轮使用相同系统的独立 QA 应用标识，打开[组合练习谱](../tests/fixtures/edge-drills.spc)，实际 WebView2 配合 Web Audio 时钟，1×、流速 2.0，57 次合成键鼠输入。一次完整演奏得到 10 个 Tap、11 个 Hold 计分点、19 个 Field 计分点和 26 个 Flick，全部 Shiny，最高 66 连击，100,000,066 分。桌面版逐键回看读出第一处换手同按 15.406 ms、全松 0 ms，第一次右划在 3.803093 s 到 54%，剩余安全 300 ms。浏览器可控时钟的 12 ms 和 3.800000 s 是另一组输入。二者均非真实 USB 回报率测量。
+组合判定验收时使用相同系统的独立 QA 应用标识，打开[组合练习谱](../tests/fixtures/edge-drills.spc)，实际 WebView2 配合 Web Audio 时钟，1×、流速 2.0，57 次合成键鼠输入。一次完整演奏得到 10 个 Tap、11 个 Hold 计分点、19 个 Field 计分点和 26 个 Flick，全部 Shiny，最高 66 连击，100,000,066 分。桌面版逐键回看读出第一处换手同按 15.406 ms、全松 0 ms，第一次右划在 3.803093 s 到 54%，剩余安全 300 ms。浏览器可控时钟的 12 ms 和 3.800000 s 是另一组输入。二者均非真实 USB 回报率测量。
 
 第一次桌面排查发现 Tauri 对话框插件替换的异步确认函数在当前权限下拒绝调用，直接测试其返回值还会把 Promise 当成同意。修复后用合成恢复快照验证主动恢复，再从试玩返回提出新建工程。默认焦点是取消，F9 和保存快捷键均被拦住，取消后原工程和未保存状态保留。整个流程没有脚本错误，测试实例未读取用户的工程或恢复数据。
 

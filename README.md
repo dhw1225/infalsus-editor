@@ -6,13 +6,15 @@
 
 打开或导入自己的谱面，按 **F9**，选择「从头」后再按 F9。六轨从左到右是 **左 Shift、A、S、D、F、空格**。鼠标左右移动跟随 SKY，按箭头方向划过 Flick，无需点击。按 Esc 暂停或继续，F9 重试，F8 在本轮后停止循环，F11 切换全屏。未保存的修改也能直接试玩。
 
+要练一小段，按 **F9** 后直接在预览下方点选起点，拖动 **A / B** 选段，再勾选「循环练习」。可以放大选段、跳到相邻音符，也可以用「编辑光标」或「选区」沿用编辑器里的位置。[查看操作图解](docs/playtest-user-guide.md#练难段)。
+
 想先试键鼠手感，可以从「导入原生谱面」打开 [9.525 秒无音乐练习谱](tests/fixtures/edge-drills.spc)。它包含 S / D 宽长条换手、带内短划、12 ms 急转和密集同向、反向 Flick。详见[分段打法与逐键复盘](docs/playtest-user-guide.md#用一张短谱试换手短划和急转)。
 
 ![试玩中的地面同押](e2e/playtest-visual.spec.ts-snapshots/webgl-chord-chromium-win32.png)
 
 - 支持全手动、地面手动、SKY 手动和自动演示。辅助部分有单独标识。预滚、键位、镜像、音频偏移、输入补偿和显示设置只保存在设备上。
 - 「试玩设置 → 输入检查」能检测键盘同押、鼠标采样间隔和超过 8 ms 的活动间隔比例。在「偏移与校准」里可以跟拍校准并试听音频偏移。
-- 只有从头单次试玩自动进入全谱总览。当前位置、选区、循环和自定义范围用于练习。可查看逐点判定、误差分布与鼠标轨迹，定位到原音符或分段，或重复练习附近几秒。
+- 只有从头单次试玩自动进入全谱总览。从中间开始、选段或循环时，结束后可直接再练。可查看逐点判定、误差分布与鼠标轨迹，定位到原音符或分段，或重复练习附近几秒。
 - 正式版资料优先，未说明的细节单独记录 Demo 证据与本项目选择。试玩成绩用于本地调谱，不与官方服务交换数据。
 
 [操作与校准](docs/playtest-user-guide.md) · [判定证据](docs/playtest-mechanics.md) · [画面与反馈](docs/playtest-feedback.md) · [时钟与设备](docs/playtest-devices.md) · [架构](docs/playtest-architecture.md) · [测试](docs/playtest-testing.md) · [性能](docs/playtest-performance.md)

@@ -2,6 +2,8 @@
 
 Milestone 2 在原有检查之外增加[判定、设备、端到端和视觉验证](playtest-testing.md)与[试玩专项性能测试](playtest-performance.md)。快速练习、镜像、校准、回放和返回编辑器均使用合成工程。下方保留历史编辑器基线，方便区分历次验收环境。
 
+准备页选段可运行 `pnpm test tests/practice-timeline.test.ts` 和 `pnpm test:e2e e2e/playtest-range.spec.ts --workers=1`。后者走实际页面的拖动、触摸、缩放、循环和返回编辑器。三万音符的连续拖动回归包含在 `pnpm test:perf:playtest` 中。
+
 检查宽长条换指、短划、折返和迟到输入，可运行 `pnpm test:e2e e2e/playtest-combinations.spec.ts --workers=1`。也可以按[分段练习说明](playtest-user-guide.md#用一张短谱试换手短划和急转)手打同一份原创 SPC。逐微秒基准及辅助动作的手动复验随 `pnpm test` 运行。
 
 Tap/Hold/Flick 的独立轮廓、参考尺寸与合成视觉用例见 [音符外观重建](note-appearance.md)。`e2e/note-materials.spec.ts` 单独覆盖宽窄音符、Canvas/WebGL、DPR 2 裁剪与沉浸布局，以及短 Flick 显示尾部超出逻辑宽度后的选择/拖宽/撤销重做。

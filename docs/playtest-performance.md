@@ -11,13 +11,19 @@ pnpm build
 pnpm test:perf:production
 ```
 
-- `test:perf:playtest` 先运行独立的 Node 压力测试，再运行开发构建的两项 Chromium 测试。只测内核可用 `pnpm exec vitest run --config vitest.playtest-perf.config.ts`。
+- `test:perf:playtest` 先运行独立的 Node 压力测试，再运行开发构建的三项 Chromium 测试。只测内核可用 `pnpm exec vitest run --config vitest.playtest-perf.config.ts`。
 - 生产基准用 Vite Preview 在 `127.0.0.1:14575` 读取刚构建的 `dist`，也可通过环境变量 `PLAYTEST_DIST_DIR` 指向单独构建的输出目录。服务器退出时关闭。使用 Playwright 临时配置文件，无需启动 EXE 或打开用户工程。完整 Chromium 需要运行 `pnpm exec playwright install chromium`。Windows 另测已安装的 Edge。单独选择后端可加 `--project chromium`、`--project edge` 或 `--project swiftshader`。
 - 结果输出 JSON 摘要。Playwright 将逐帧数据作为 `playtest-samples`、`playtest-resources` 或 `playtest-production` 附件交给报告器。需要保留原始记录时使用 HTML 报告器。分位数按排序后第 `ceil(p × n)` 项取值。
 
 ## 负载与断言
 
 [共享谱面](../tests/helpers/playtestStress.ts) 每组 25 个对象，包含六键同押、16 个 Tap、两个覆盖范围相交的 Hold、三对反向重叠 Flick，以及一条左右独立缓动的双段 SkyArea。BPM 在 240 与 237.5 之间变化，穿插 Track 和 lane 开关。重叠属于导入压力案例，保留编辑器原有重叠限制。
+
+### 准备页三万音符拖动
+
+[选段基准](../e2e/playtest-performance.spec.ts)在开发构建导入 30,000 个混合音符，用 Playwright 按住 A，预热后以 75 步向右拖到曲尾附近，再以 45 步回到全谱约三分之一处。只统计拖动阶段，松手后再核对最终预览位置及恢复快照。
+
+每次预览更新都应对应一次绘制调用。测量窗口至少有 21 次更新，场景更新时间 P95 低于 8 ms，可见对象最多 512 个。拖动时不得重建七行音符图、跳转索引、整谱告警或编译试玩。提交新范围时允许重新检查告警。
 
 ### 判定内核
 
@@ -34,7 +40,7 @@ pnpm test:perf:production
 | 观察项 | 约束 |
 | --- | --- |
 | 10k 场景更新 | 至少 120 帧，P95 < 8 ms，超过 20 ms 的比例 < 1%，最大 < 50 ms |
-| Pixi 渲染调用 | 120 | 0.6 | 0.8 | 0.9 | 1.0 |
+| Pixi 渲染调用 | 与场景更新次数一致，单次最大耗时 < 50 ms |
 | 判定推进、HUD | P95 分别 < 2 ms、< 1 ms，预热后试玩 React 提交为 0 |
 | 输入 | 核对入队总数、按键和指针实际状态变化、命中和指针反馈样本，积压不超过两帧合成突发量 |
 | 可见范围 | 至多 512 个可见谱面对象、768 个场景节点 |
@@ -49,9 +55,23 @@ pnpm test:perf:production
 
 记录当前画布实际使用的 WebGL 适配器及物理缓冲尺寸。回调间隔取相邻 RAF 中读取的 `performance.now()` 之差。按键响应从合成键盘事件派发前计至首次观察到轨道掩码改变的回调，按下和松开都计入。开发版的按键反馈指标要求手动命中地面头部，终点为对应绘制调用返回。这些读数均未包含物理按键至浏览器派发、显示扫描或扬声器输出延迟。
 
-## 实测记录 · 组合判定复测 · 2026-12-25 UTC+8
+## 实测记录 · 2026-12-25 UTC+8
 
 Windows 10.0.26300 x64，Intel Core Ultra 7 255HX，系统报告总内存约 31.46 GiB。Node 24.19.0、pnpm 11.20.0、Vitest 3.2.7、Vite 7.3.6、Playwright 1.62.1。浏览器单 worker，无窗口，1440 × 900，DPR 1。各表为独立运行的样本，受启动预热、系统负载和垃圾回收影响。
+
+### 选段预览
+
+开发构建，Chromium 151.0.7922.34，WebGL 2，SwiftShader。以下来自完整单线程端到端套件的 `Scrub 30k` 记录。120 个移动步骤对应 120 次预览更新，可见对象最多 263 个。移动过程中没有重建音符图、跳转索引、告警或判定数据。拖动前后的自动保存内容和写入次数相同。
+
+| 耗时（ms） | P50 | P95 | P99 | 最大 |
+| --- | ---: | ---: | ---: | ---: |
+| 预览场景更新 | 0.7 | 1.2 | 1.5 | 1.7 |
+| Pixi 绘制调用 | 0.5 | 0.8 | 1.1 | 1.4 |
+| React Profiler 渲染耗时 | 3.5 | 4.4 | 4.5 | 5.2 |
+
+单独重跑 `pnpm test:perf:playtest` 也得到 120 帧，三项 P95 分别为 1.2、0.9 和 4.9 ms。表中是各自的内部计时，不能相加推算从鼠标移动到屏幕显示的延迟。本次生产构建另跑了六项游玩负载。在 30k 峰值段，Chromium 和 Edge 通过 Intel Graphics D3D11 测得 RAF 间隔 P95 分别为 8.2 和 8.1 ms，合成按键到轨道状态更新的 P95 分别为 8.0 和 7.9 ms。SwiftShader 的两项读数为 152.4 和 152.0 ms。软件渲染用来检查兼容性，密集谱面实机体验建议启用硬件加速。
+
+下文保留组合判定版本的内核、运行中画面和桌面负载测量，方便分别比较。
 
 ### Node 计时
 

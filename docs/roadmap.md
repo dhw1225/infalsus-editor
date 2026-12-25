@@ -21,6 +21,8 @@ The [workspace redesign](editor-ui-2.md) separates project actions, transport, p
 
 Implemented in the [playtest workspace](playtest-architecture.md). F9 opens a chart snapshot with manual, assisted and demonstration modes. Timestamped input, independent Ground, Hold, Flick and Field rules, calibration and input replay support the [creator workflow](playtest-user-guide.md). Only a single whole-chart playthrough opens the final overview. Short sections return to practice and can be inspected on demand.
 
+The [setup timeline](playtest-user-guide.md#练难段) supports direct seeking, A/B dragging, note jumps, zoom and repeat. The same camera previews the selected start before playback.
+
 [Rule evidence](playtest-mechanics.md), [visual checks](playtest-feedback.md), [regression coverage](playtest-testing.md) and [performance measurements](playtest-performance.md) are separate so a future version change can be traced to the relevant implementation and test.
 
 The [66-target input drill](../tests/fixtures/edge-drills.spc) exercises alternating S/D handoffs, Flicks that extend beyond a narrow Field, fast traversals, discontinuous joins and dense directional changes. Both assisted guides are sampled back through the manual engine in tests. Live input repair includes high-rate batches, individual rounding residues and a final delivery margin.
