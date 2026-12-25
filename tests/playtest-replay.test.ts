@@ -72,6 +72,57 @@ describe("frame independent evaluation and input recording", () => {
       expect(run.finish()).toHaveLength(compiled.targets.length);
     });
 
+  it.each(["relative", "absolute"] as const)("repairs pending %s packets before a key, recording, or pause without reordering ties", basis => {
+    const session = new PlaySession(compilePlayChart(chart(flick("r"), flick("l", "left"), tap())));
+    // Original delivery positions are 60%, 55%, 62%, 59% and 56%.
+    // Insert a late time, extend beyond the original suffix, then insert
+    // again. This produces two different chronological paths.
+    session.push(move(T, 600_000), basis);
+    session.push(move(T - 10, 550_000, 600_000), basis);
+    session.push(move(T + 2, 620_000, 550_000), basis);
+    session.push(move(T, 590_000, 620_000), basis);
+    session.push(move(T - 20, 560_000, 590_000), basis);
+    expect(session.pending).toBe(5);
+    session.push(down(T));
+    const log = session.recording(settings);
+    expect(log.inputs.map(i => i.timeUs - T)).toEqual([-20, -10, 0, 0, 0, 2]);
+    expect(log.inputs.map(i => i.kind === "move" ? i.x : i.kind)).toEqual(basis === "relative"
+      ? [470_000, 420_000, 520_000, 490_000, "down", 560_000]
+      : [560_000, 550_000, 600_000, 590_000, "down", 620_000]);
+    const before = structuredClone(log.inputs);
+    session.push(move(T + 1, 500_000, 560_000), basis);
+    const corrected = session.recording(settings);
+    expect(corrected.inputs[5]).toMatchObject({ timeUs: T + 1, x: basis === "relative" ? 430_000 : 500_000 });
+    expect(corrected.inputs[6]).toMatchObject({ timeUs: T + 2, x: basis === "relative" ? 500_000 : 620_000 });
+    expect(log.inputs).toEqual(before);
+    session.push({ kind: "reset", timeUs: T + 3 });
+    session.push({ kind: "prime", keys: [], x: 250_000, timeUs: T + 4 });
+    session.push(move(T + 9, 320_000, 250_000), basis);
+    session.push(move(T + 8, 270_000, 320_000), basis);
+    const final = session.recording(settings);
+    expect(final.inputs.at(-1)).toMatchObject({ timeUs: T + 9, x: basis === "relative" ? 270_000 : 320_000 });
+    expect(session.finish()).toEqual(replay(session.chart, final).finish());
+    expect(session.pending).toBe(0);
+  });
+
+  it("touches an existing relative displacement only once per pending batch", () => {
+    const run = new PlaySession(compilePlayChart(chart(flick())));
+    let reads = 0;
+    const measured = { ...move(T, 600_000), get dx() { reads++; return 100_000; } };
+    run.push(measured, "relative");
+    reads = 0;
+    for (let i = 0; i < 1_600; i++) {
+      run.push(move(T - 200_000 + i * 125, 600_001 + i, 600_000 + i), "relative");
+    }
+    expect(reads).toBe(0);
+    expect(run.pending).toBe(1_601);
+    run.advance(T);
+    expect(run.state.x).toBe(601_600);
+    // One origin read and one displacement read. No repeated suffix scan.
+    expect(reads).toBe(2);
+    expect(run.finish()[0]).toMatchObject({ grade: "exactPlus", inputIndex: 1_600 });
+  });
+
   it("bounds corrected relative travel at a pause without mutating a captured recording", () => {
     const run = new PlaySession(compilePlayChart(chart(flick(), sky(segment()))));
     run.push({ kind: "move", timeUs: T, x: T, rawX: 1_250_000, dx: 750_000 }, "relative");

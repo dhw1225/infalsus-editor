@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { parseNativeChart } from "../src/core/spc";
 import type { ChartV1 } from "../src/core/types";
-import { compilePlayChart, PlaySession, type Motion, type PlayInput } from "../src/core/playtest";
-import { chart, hold, segment, sky } from "./helpers/playtest";
+import { compilePlayChart, PlaySession, relativeMotion, type Motion, type PlayInput } from "../src/core/playtest";
+import { chart, flick, hold, segment, sky } from "./helpers/playtest";
 import { distribution, report, stressChart } from "./helpers/playtestStress";
 
 /** Simulate a device epoch separate from the chart at 1×. Both clocks
@@ -46,7 +46,7 @@ function checkReplay(session: PlaySession) {
     if (a.target !== b.target || a.grade !== b.grade || a.decidedUs !== b.decidedUs ||
       a.score !== b.score || a.combo !== b.combo || a.errorUs !== b.errorUs ||
       a.reason !== b.reason || a.evidenceUs !== b.evidenceUs || a.lane !== b.lane ||
-      a.code !== b.code || a.auto !== b.auto) throw new Error(`Divergent judgement ${i}`);
+      a.code !== b.code || a.inputIndex !== b.inputIndex || a.auto !== b.auto) throw new Error(`Divergent judgement ${i}`);
   }
   expect(session.state.score).toEqual(replay.state.score);
   expect(session.state.motion.snapshot()).toEqual(replay.state.motion.snapshot());
@@ -183,4 +183,46 @@ it("keeps frame work local on a long chart with a quarter-million scoring sample
   expect(reads).toBeLessThan(4 * 2_400 + 5 * executed);
   expect(session.finish()).toHaveLength(compiled.targets.length);
   expect(session.pending).toBe(0);
+});
+
+it("recovers a delayed burst of subpixel reversals against a busy Field at 8 kHz", () => {
+  const source = chart(sky(segment("ribbon", 0, 2_000_000)),
+    ...Array.from({ length: 48 }, (_, i) => flick("f" + i, i % 2 ? "left" : "right", 500_000 + i * 12_000)));
+  const compiled = compilePlayChart(source);
+  const stepUs = 125;
+  function sampler(run: PlaySession) {
+    let raw = 500_000, residue = 0;
+    return (from: number, to: number) => {
+      for (let t = from; t < to; t += stepUs) {
+        const delta = ((t / stepUs) % 32 < 16 ? 1 : -1) * 333.55;
+        const motion = relativeMotion(t, t + 2_000_000, raw, residue, delta)!;
+        raw = motion.rawX ?? motion.x;
+        residue = motion.endResidue ?? 0;
+        run.push(motion, "relative");
+      }
+    };
+  }
+  const normal = new PlaySession(compiled);
+  sampler(normal)(0, 1_000_000);
+  normal.finish();
+  const results = [];
+  for (const delay of [8_000, 50_000, 100_000, 200_000]) {
+    const run = new PlaySession(compiled);
+    const feed = sampler(run);
+    const split = 1_000_000 - delay;
+    feed(0, split - delay);
+    feed(split, 1_000_000);
+    run.advance(1_000_000);
+    const start = performance.now();
+    feed(split - delay, split);
+    const queued = performance.now();
+    run.advance(1_000_000);
+    const end = performance.now();
+    results.push({ n: delay / stepUs, enqueueMs: queued - start, repairAndJudgeMs: end - queued });
+    expect(run.revisions).toBe(1);
+    expect(run.inputs).toEqual(normal.inputs);
+    expect(run.finish()).toEqual(normal.state.events);
+    checkReplay(run);
+  }
+  report("Playtest late relative", { results });
 });

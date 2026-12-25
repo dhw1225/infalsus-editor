@@ -38,32 +38,38 @@ function translated(sample: Motion, origin: number, start: number): Motion {
   return result;
 }
 
-/** Repair a live sample spliced ahead of another packet. In absolute mode
- * positions are measured. In relative mode displacements are measured.
- * Replays already contain the repaired pairs. Keep old checkpoint and
- * recording references immutable, and never cross a pause boundary. */
-export function rebaseMotion(log: PlayInput[], index: number, basis: "absolute" | "relative") {
-  const inserted = log[index];
-  if (inserted.kind !== "move") return;
-  let prior: Motion | undefined;
-  for (let i = index + 1; i < log.length; i++) {
-    const next = log[i];
-    if (next.kind === "prime" || next.kind === "reset") break;
-    if (next.kind !== "move") continue;
-    const raw = next.rawX ?? next.x;
-    if (!prior) {
-      // Before insertion the next sample began at the true predecessor.
-      const origin = raw - next.dx;
-      if (basis === "absolute") {
-        log[index] = { ...inserted, dx: inserted.x - origin };
-        log[i] = { ...next, dx: next.x - inserted.x };
-        return;
-      }
-      prior = translated(inserted, origin, next.startResidue ?? 0);
-      log[index] = prior;
+export interface LateMotion {
+  basis: "absolute" | "relative";
+  firstUs: number;
+  samples: Motion[];
+}
+
+/** Rebuild the affected suffix once per delivery batch. The first old
+ * motion still has the true predecessor before the splice. If only
+ * keys followed the splice, the first delivered sample has that origin.
+ * The caller keeps each batch within one uninterrupted control epoch. */
+export function mergeLateMotion(log: PlayInput[], from: number, { basis, samples }: LateMotion) {
+  const suffix = log.slice(from);
+  const first = suffix.find(e => e.kind === "move" || e.kind === "prime" || e.kind === "reset");
+  const anchor = first?.kind === "move" ? first : samples[0];
+  let raw = (anchor.rawX ?? anchor.x) - anchor.dx;
+  let residue = anchor.startResidue ?? 0;
+  // Stable sort retains capture order for ties, including old samples
+  // already observed at a timestamp in the middle of this batch.
+  for (const sample of samples) suffix.push(sample);
+  suffix.sort((a, b) => a.timeUs - b.timeUs);
+  let repair = true;
+  for (const event of suffix) {
+    if (event.kind === "prime" || event.kind === "reset") repair = false;
+    if (!repair || event.kind !== "move") {
+      log[from++] = event;
+      continue;
     }
-    prior = translated(next, prior.rawX ?? prior.x, prior.endResidue ?? 0);
-    log[i] = prior;
+    const next = basis === "relative" ? translated(event, raw, residue) :
+      event.dx === event.x - raw ? event : { ...event, dx: event.x - raw };
+    log[from++] = next;
+    raw = next.rawX ?? next.x;
+    residue = next.endResidue ?? 0;
   }
 }
 

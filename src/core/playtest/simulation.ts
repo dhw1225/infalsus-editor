@@ -1,7 +1,7 @@
 import { FLICK_WINDOWS_US as F, SKY_WINDOWS_US } from "../sampling";
 import { beforeInputs, type PlayChart, type Step } from "./compile";
 import { GroundState, type RecordHit } from "./ground";
-import { MOTION_SUBUNITS, rebaseMotion, SwipeHistory, type Flick, type Sweep } from "./motion";
+import { MOTION_SUBUNITS, mergeLateMotion, SwipeHistory, type Flick, type LateMotion, type Sweep } from "./motion";
 import {
   DEMO_RULES, SKY_SCALE, Score, automatic, timingGrade,
   type Grade, type InputRecording, type Judgement, type PlayInput, type PrimeInput, type ReplaySettings, type SkySpan, type Target,
@@ -415,6 +415,8 @@ function validate(input: PlayInput): void {
 export class PlaySession {
   private evaluation: Evaluation;
   private readonly log: PlayInput[] = [];
+  private late?: LateMotion;
+  private lastBoundary = -Infinity;
   private rewindUs = Infinity;
   private horizon = -Infinity;
   revisions = 0;
@@ -425,28 +427,49 @@ export class PlaySession {
 
   get state() { return this.evaluation; }
   get timeUs() { return this.horizon; }
-  get inputs(): readonly PlayInput[] { return this.log; }
-  get pending() { return this.log.length - this.evaluation.input; }
+  get inputs(): readonly PlayInput[] {
+    this.flushMotion();
+    return this.log;
+  }
+  get pending() { return this.log.length + (this.late?.samples.length ?? 0) - this.evaluation.input; }
+
+  private after(timeUs: number) {
+    let lo = 0;
+    let hi = this.log.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.log[mid].timeUs <= timeUs) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  private flushMotion() {
+    if (!this.late) return;
+    mergeLateMotion(this.log, this.after(this.late.firstUs), this.late);
+    this.late = undefined;
+  }
 
   push(input: PlayInput, liveMotionBasis?: "absolute" | "relative"): void {
     validate(input);
-    if (input.timeUs > this.chart.finishUs) return;
-    if (this.evaluation.needsRollback(input.timeUs)) this.rewindUs = Math.min(this.rewindUs, input.timeUs);
-    if (!this.log.length || this.log[this.log.length - 1].timeUs <= input.timeUs) {
-      this.log.push(input);
-    } else {
-      // Stable upper bound. A late DOM batch can predate an already judged
-      // tick. Re-evaluate it against the original input log, never handler time.
-      let lo = 0;
-      let hi = this.log.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (this.log[mid].timeUs <= input.timeUs) lo = mid + 1;
-        else hi = mid;
-      }
-      this.log.splice(lo, 0, input);
-      if (input.kind === "move" && liveMotionBasis) rebaseMotion(this.log, lo, liveMotionBasis);
+    const { timeUs } = input;
+    if (timeUs > this.chart.finishUs) return;
+    if (this.evaluation.needsRollback(timeUs)) this.rewindUs = Math.min(this.rewindUs, timeUs);
+    const late = this.log.length && this.log[this.log.length - 1].timeUs > timeUs;
+    if (input.kind === "move" && liveMotionBasis && (this.late || late)) {
+      // Fold additional packets into the pending suffix until the next
+      // evaluation, key, control boundary or explicit read of the log.
+      if (this.late && (this.late.basis !== liveMotionBasis || timeUs < this.lastBoundary)) this.flushMotion();
+      const batch = this.late ??= { basis: liveMotionBasis, firstUs: timeUs, samples: [] };
+      batch.firstUs = Math.min(batch.firstUs, timeUs);
+      batch.samples.push(input);
+      if (timeUs < this.lastBoundary) this.flushMotion();
+      return;
     }
+    this.flushMotion();
+    if (input.kind === "reset" || input.kind === "prime") this.lastBoundary = Math.max(this.lastBoundary, timeUs);
+    if (!this.log.length || this.log[this.log.length - 1].timeUs <= timeUs) this.log.push(input);
+    else this.log.splice(this.after(timeUs), 0, input);
   }
 
   feed(inputs: readonly PlayInput[]): void {
@@ -457,6 +480,7 @@ export class PlaySession {
    * the original entry preserves capture order relative to same-time attacks. */
   replacePrime(previous: PrimeInput, next: PrimeInput): void {
     if (previous.timeUs > this.chart.finishUs) return;
+    this.flushMotion();
     const index = this.log.lastIndexOf(previous);
     if (index < 0) return;
     if (next.timeUs !== previous.timeUs) throw new Error("更正恢复状态时不能移动时间戳。");
@@ -472,6 +496,7 @@ export class PlaySession {
    */
   advance(timeUs: number): readonly Judgement[] {
     if (!Number.isSafeInteger(timeUs)) throw new Error("试玩时间必须为整数微秒。");
+    this.flushMotion();
     let replaced: Map<number, Grade> | undefined;
     if (this.rewindUs < Infinity || timeUs < this.horizon) {
       const snapshot = this.evaluation.checkpointBefore(this.rewindUs, timeUs);
@@ -507,7 +532,7 @@ export class PlaySession {
       rules, chartId: this.chart.source.chartId, difficulty: this.chart.source.difficulty,
       range: { ...this.chart.range }, settings: { ...structuredClone(settings), mode, rate, mirror,
         inputOffsetUs: mode === "ground" || mode === "sky" ? inputOffsetUs : settings.inputOffsetUs },
-      inputs: this.log.slice(),
+      inputs: this.inputs.slice(),
     };
   }
 }
