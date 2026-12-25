@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createDemoProject, serializePortableProject } from "../src/core";
+import { silentWav } from "./helpers/project-fixtures";
 import { waitForSceneReady } from "./helpers/scene-ready";
 
 interface ProjectPayload {
@@ -6,6 +8,7 @@ interface ProjectPayload {
   projectDir?: string;
   manifestJson: string;
   charts: { relativePath: string; text: string }[];
+  assets?: Array<{ sourcePath: string; relativePath: string; allowOverwrite: boolean }>;
 }
 
 interface Invocation {
@@ -17,6 +20,138 @@ interface Invocation {
 }
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+test("keeps desktop recovery and unsaved changes under explicit control across F9", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const saved = serializePortableProject(createDemoProject()).text;
+  const writes: string[] = [];
+  const unexpected: string[] = [];
+  await page.exposeFunction("studioInvoke", (command: string, args: Invocation) => {
+    if (command === "read_app_data") return args.kind === "autosave" ? saved : null;
+    if (command === "write_app_data") {
+      if (args.kind === "autosave") writes.push(args.contents!);
+      return;
+    }
+    if (command === "plugin:dialog|open" && args.options?.title === "导入原生谱面文本") return "C:\\Charts\\Other.spc";
+    if (command === "read_native_chart") return "chart(150,4)\ntap(1200,1,2)";
+    unexpected.push(command);
+    throw new Error("Unexpected desktop command " + command);
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __TAURI_INTERNALS__: { invoke: Reflect.get(window, "studioInvoke") },
+      // As on Windows, a Promise here is truthy even when permission fails.
+      confirm: async () => { throw new Error("dialog|confirm not allowed by ACL"); },
+    });
+  });
+  await page.goto("/");
+  const recovery = page.getByRole("alertdialog", { name: "恢复未保存的工程" });
+  const viewport = page.getByTestId("perspective-editor");
+  await expect(recovery).toContainText("Prototype Signal");
+  await expect(button(page, "暂不载入")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(recovery).not.toBeVisible();
+  await expect(button(page, "新建工程")).toBeVisible();
+  await expect(viewport).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await page.reload();
+  await button(page, "载入恢复数据").click();
+  await waitForSceneReady(viewport);
+  await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+  await button(page, "试玩").click();
+  await expect(page.locator(".pt-shell")).toHaveAttribute("data-phase", "setup");
+  await button(page, "返回编辑器").click();
+  await waitForSceneReady(viewport);
+  const ask = page.getByRole("alertdialog");
+  await button(page, "工程菜单").click();
+  await button(page, "新建").click();
+  await expect(ask).toContainText("未保存");
+  await expect(button(page, "取消")).toBeFocused();
+  for (const key of ["Control+s", "F9", "Control+z", "Delete"]) await page.keyboard.press(key);
+  await expect(ask).toBeVisible();
+  await expect(page.locator(".pt-shell")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  await button(page, "工程菜单").click();
+  await page.getByRole("button", { name: /导入原生谱面/ }).click();
+  await expect(ask).toContainText("未保存");
+  await button(page, "取消").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".project-title")).toHaveText("Prototype Signal");
+  await expect(page.getByText("未保存", { exact: true })).toBeVisible();
+  await expect(button(page, "撤销")).toBeDisabled();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(JSON.parse(writes[0]).charts).toEqual(JSON.parse(saved).charts);
+  await button(page, "＋ 添加难度").click();
+  await button(page, "添加难度").click();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await button(page, "移除当前").click();
+  await expect(ask).toContainText("移除当前难度");
+  await button(page, "取消").click();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await button(page, "移除当前").click();
+  await button(page, "移除难度").click();
+  await expect(page.getByRole("tab")).toHaveCount(1);
+  expect(unexpected).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("cancels pending F9 on a desktop asset conflict and needs a separate explicit replacement", async ({ page }) => {
+  const saves: ProjectPayload[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const pending = Promise.withResolvers<void>();
+  const reading = Promise.withResolvers<void>();
+  await page.exposeFunction("studioInvoke", async (command: string, args: Invocation) => {
+    switch (command) {
+      case "read_app_data": return null;
+      case "remove_app_data": case "write_app_data": return;
+      case "plugin:dialog|open": return args.options?.title === "选择工程父目录" ? "C:\\Charts" : "C:\\New\\Song.wav";
+      case "create_project": return { projectDir: "C:\\Charts\\Test" };
+      case "read_creator_asset": return Array.from(silentWav(.5));
+      case "inspect_project_asset":
+        reading.resolve();
+        await pending.promise;
+        return { status: "conflict" };
+      case "save_project":
+        saves.push(args.payload!);
+        return {};
+      default: throw new Error("Unexpected desktop command " + command);
+    }
+  });
+  await page.addInitScript(() => {
+    Object.assign(window, { __TAURI_INTERNALS__: { invoke: Reflect.get(window, "studioInvoke") } });
+  });
+  await page.goto("/");
+  await button(page, "新建工程").click();
+  await page.getByRole("dialog").getByLabel("工程名").fill("Test");
+  await button(page, "创建工程").click();
+  await waitForSceneReady(page.getByTestId("perspective-editor"));
+  await button(page, "导入音频").click();
+  await reading.promise;
+  await page.keyboard.press("F9");
+  await expect(page.locator(".statusbar")).toContainText("等待工程资源");
+  pending.resolve();
+  await expect(page.getByRole("alertdialog", { name: "替换同名资源" })).toContainText("Song.wav");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".statusbar")).toContainText("已取消资源替换");
+  await expect(page.locator(".pt-shell")).toHaveCount(0);
+  expect(saves).toHaveLength(0);
+  await button(page, "导入音频").click();
+  await expect(button(page, "取消")).toBeFocused();
+  expect(saves).toHaveLength(0);
+  await button(page, "替换文件").click();
+  await expect(button(page, "Song.wav")).toBeVisible();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].assets).toEqual([{ sourcePath: "C:\\New\\Song.wav", relativePath: "Song.wav", allowOverwrite: true }]);
+  await button(page, "试玩").click();
+  await expect(page.locator(".pt-shell")).toHaveAttribute("data-phase", "setup");
+  await button(page, "返回编辑器").click();
+  await expect(button(page, "Song.wav")).toBeVisible();
+  expect(saves).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
 
 // Exercise the desktop UI and the real TS serialization path without opening
 // native file pickers or touching any projects or application data on disk.

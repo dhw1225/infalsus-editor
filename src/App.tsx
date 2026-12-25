@@ -20,6 +20,7 @@ import { DEFAULT_PLAYTEST, type PlaytestPreferences } from "./playtest/preferenc
 import type { Target } from "./core/playtest";
 import { useWorkspaceController } from "./components/workspace/useWorkspace";
 import { AboutDialog } from "./components/AboutDialog";
+import { useProjectConfirmation } from "./components/ProjectConfirmation";
 import { AlertDialog, DifficultyDialog, WelcomeScreen } from "./components/ProjectStart";
 import {
   createDesktopProject,
@@ -144,6 +145,19 @@ export default function App() {
   const playbackStartPendingRef = useRef(false);
   const previewSessionRef = useRef<PreviewSession | undefined>(undefined);
   const previewSessionTokenRef = useRef(0);
+  const { ask, dialog: projectConfirmation } = useProjectConfirmation();
+
+  const confirmProject = useCallback(async (question: Parameters<typeof ask>[0]) => {
+    // An F9 waiting on a file read must not take over after a modal was
+    // shown. An answer applies only to the exact document shown at the time.
+    ++playRequest.current;
+    const epoch = projectSessionEpochRef.current;
+    const before = useEditorStore.getState();
+    if (await ask(question) !== true) return false;
+    const current = useEditorStore.getState();
+    return epoch === projectSessionEpochRef.current && before.bundle === current.bundle &&
+      before.activeDifficulty === current.activeDifficulty;
+  }, [ask]);
 
   const clearRecoveryData = useCallback(() => {
     void getAppDataRepository()
@@ -283,7 +297,7 @@ export default function App() {
     }
     const state = useEditorStore.getState();
     const current = activeChart(state);
-    if (!state.bundle || !current || state.alert || state.noteEditGesture) return;
+    if (!state.bundle || !current || state.alert || state.noteEditGesture || document.querySelector("dialog[open]")) return;
     const positionUs = previewSessionRef.current?.originUs ?? (audioTransport.isPlaying()
       ? audioTransport.currentTimeUs() : playbackPositionUs());
     pauseForEditorInteraction();
@@ -466,7 +480,10 @@ export default function App() {
       if (requestGeneration !== projectLoadGenerationRef.current) return;
       if (result) {
         const state = useEditorStore.getState();
-        if (state.bundle && state.dirty && !window.confirm("当前工程有未保存修改，仍要打开其他工程吗？")) return;
+        if (state.bundle && state.dirty && !await confirmProject({
+          title: "打开其他工程", message: "当前工程有未保存修改，仍要打开其他工程吗？", action: "继续打开",
+        })) return;
+        if (requestGeneration !== projectLoadGenerationRef.current) return;
         const epoch = beginProjectSession();
         store.loadProject(result.bundle, result.path);
         const projectIsCurrent = () => projectSessionEpochRef.current === epoch;
@@ -511,7 +528,7 @@ export default function App() {
       useEditorStore.getState().setStatusMessage(`打开失败：${message}`);
       useEditorStore.getState().showAlert("无法打开工程", message);
     }
-  }, [beginProjectSession, loadAudio, store, updateAudio, updateJacket]);
+  }, [beginProjectSession, confirmProject, loadAudio, store, updateAudio, updateJacket]);
 
   const importProjectAsset = useCallback(async (
     kind: ProjectAssetKind,
@@ -547,7 +564,10 @@ export default function App() {
         const status = await inspectDesktopProjectAsset(state.projectPath, sourcePath, relativePath);
         if (!importIsCurrent()) return;
         if (status === "conflict") {
-          const accepted = window.confirm(`工程目录中已有 ${relativePath}，是否用新文件原子替换？`);
+          const accepted = await confirmProject({
+            title: "替换同名资源", message: `工程目录中已有 ${relativePath}，是否用新文件原子替换？`, action: "替换文件",
+          });
+          if (!importIsCurrent()) return;
           if (!accepted) {
             state.setStatusMessage("已取消资源替换");
             return;
@@ -637,7 +657,7 @@ export default function App() {
       useEditorStore.getState().setStatusMessage(`${kind === "audio" ? "音频" : "曲绘"}导入失败：${message}`);
       useEditorStore.getState().showAlert("资源导入失败", message);
     }
-  }, [clearRecoveryData, pauseForEditorInteraction, updateAudio, updateJacket]);
+  }, [clearRecoveryData, confirmProject, pauseForEditorInteraction, updateAudio, updateJacket]);
 
   const pickDesktopAudio = useCallback(async () => {
     const epoch = projectSessionEpochRef.current;
@@ -675,9 +695,14 @@ export default function App() {
 
   const importNativeSource = useCallback(async (source: NativeChartSource) => {
     try {
+      const generation = nativeImportGenerationRef.current;
       const parsed = parseNativeChart(source.text, "forbidden");
       const state = useEditorStore.getState();
-      if (state.bundle && state.dirty && !window.confirm("当前工程有未保存修改，仍要导入并创建新工程吗？")) return;
+      if (state.bundle && state.dirty && !await confirmProject({
+        title: "导入原生谱面", message: "当前工程有未保存修改，仍要导入并创建新工程吗？", action: "继续导入",
+      })) return;
+      if (generation !== nativeImportGenerationRef.current) return;
+      ++playRequest.current;
       setNativeImport({
         chart: parsed.chart,
         title: titleFromNativeFileName(source.fileName),
@@ -692,7 +717,7 @@ export default function App() {
       store.setStatusMessage(`原生谱面导入失败：${message}`);
       store.showAlert("不支持的谱面文件", message);
     }
-  }, [store]);
+  }, [confirmProject, store]);
 
   const importNativeFile = useCallback(async (file: File) => {
     const generation = ++nativeImportGenerationRef.current;
@@ -726,10 +751,13 @@ export default function App() {
       const parsed = await parsePortableProjectWithWarnings(file);
       if (requestGeneration !== projectLoadGenerationRef.current) return;
       const state = useEditorStore.getState();
-      if (state.bundle && state.dirty && !window.confirm("当前工程有未保存修改，仍要导入便携工程吗？")) {
+      if (state.bundle && state.dirty && !await confirmProject({
+        title: "导入便携工程", message: "当前工程有未保存修改，仍要导入便携工程吗？", action: "继续导入",
+      })) {
         state.setStatusMessage("已取消导入便携工程");
         return;
       }
+      if (requestGeneration !== projectLoadGenerationRef.current) return;
       beginProjectSession();
       const portableAudio = parsed.bundle.manifest.assets.audio;
       const portableJacket = parsed.bundle.manifest.assets.jacket;
@@ -749,7 +777,7 @@ export default function App() {
       useEditorStore.getState().setStatusMessage("工程文件无效，请检查便携工程文件");
       useEditorStore.getState().showAlert("工程文件无效", message, reason);
     }
-  }, [beginProjectSession, updateAudio, updateJacket]);
+  }, [beginProjectSession, confirmProject, updateAudio, updateJacket]);
 
   useEffect(() => {
     if (store.bundle?.manifest.assets.audio) return;
@@ -848,7 +876,11 @@ export default function App() {
         if (migration.warning) {
           useEditorStore.getState().setStatusMessage(`旧设置迁移失败，原数据已保留：${migration.warning}`);
         }
-        if (autosave && window.confirm("检测到上次未正式保存的恢复数据，是否载入？")) {
+        if (autosave && !useEditorStore.getState().bundle && !document.querySelector("dialog[open]") &&
+            await confirmProject({
+              title: "恢复未保存的工程", action: "载入恢复数据", recovery: true,
+              message: `检测到上次未正式保存的恢复数据，是否载入？\n${autosave.manifest.metadata.title || "未命名工程"}`,
+            }) && isCurrent()) {
           beginProjectSession();
           useEditorStore.getState().restoreAutosave(autosave);
         }
@@ -863,7 +895,7 @@ export default function App() {
         ++appDataInitializationRef.current;
       }
     };
-  }, [beginProjectSession, loadLayout]);
+  }, [beginProjectSession, confirmProject, loadLayout]);
 
   useEffect(() => {
     if (!appDataReady) return;
@@ -881,20 +913,25 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [appDataReady, store.hitSoundVolume, store.metronomeVolume, preferences, timelineCollapsed, devices]);
 
-  const requestNewProject = useCallback(() => {
-    if (!store.bundle || !store.dirty || window.confirm("当前工程有未保存更改，仍要新建吗？")) {
+  const requestNewProject = useCallback(async () => {
+    if (!store.bundle || !store.dirty || await confirmProject({
+      title: "新建工程", message: "当前工程有未保存更改，仍要新建吗？", action: "继续新建",
+    })) {
       setNativeImport(undefined);
       setDifficultyDialog("create");
     }
-  }, [store.bundle, store.dirty]);
+  }, [confirmProject, store.bundle, store.dirty]);
 
-  const requestRemoveDifficulty = useCallback(() => {
+  const requestRemoveDifficulty = useCallback(async () => {
     if (!chart || !store.activeDifficulty) return;
     const description = `${store.activeDifficulty.toUpperCase()}${chart.level ? `（定数 ${chart.level}）` : ""}`;
-    if (window.confirm(`确定移除 ${description}？\n该谱包含 ${chart.notes.length} 个音符和 ${chart.events.length} 个控制事件。`)) {
+    if (await confirmProject({
+      title: "移除当前难度", action: "移除难度",
+      message: `确定移除 ${description}？\n该谱包含 ${chart.notes.length} 个音符和 ${chart.events.length} 个控制事件。`,
+    })) {
       store.removeDifficulty(store.activeDifficulty);
     }
-  }, [chart, store]);
+  }, [chart, confirmProject, store]);
 
   const submitDifficulty = useCallback(async (
     difficulty: Difficulty,
@@ -967,8 +1004,8 @@ export default function App() {
     onNew: requestNewProject,
     onOpen: () => trackSource(doOpen()),
     onPortableProject: (file: File) => trackSource(loadPortable(file)),
-    onNativeChartFile: importNativeFile,
-    onDesktopNativeChart: pickDesktopNativeChart,
+    onNativeChartFile: (file: File) => trackSource(importNativeFile(file)),
+    onDesktopNativeChart: () => trackSource(pickDesktopNativeChart()),
   };
   const onAbout = () => setAboutOpen(true);
 
@@ -1025,6 +1062,7 @@ export default function App() {
           onSubmit={submitDifficulty}
         />
       )}
+      {projectConfirmation}
       {store.alert && <AlertDialog {...store.alert} onClose={store.dismissAlert} />}
       <AboutDialog desktopRuntime={desktopRuntime} open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </>
