@@ -106,7 +106,7 @@ export function renderFeedback(
   const now = runner?.feedbackUs ?? 0;
   const skyTime = runner?.automaticSky ? runner.positionUs : session?.timeUs ?? 0;
   const warm = runner?.phase === "resuming" && !runner.replaying;
-  let held = warm ? runner.controls.heldMask : 0;
+  let held = warm && !runner.automaticGround ? runner.controls.heldMask : frame.keyMask;
   let holds = 0;
   let linked = false;
   let inside = false;
@@ -121,7 +121,6 @@ export function renderFeedback(
     for (const note of ground.active) {
       const active = frame.holds.get(note.id);
       if (active) holds++;
-      if (active && runner.automaticGround) held |= 1 << note.laneStart;
       if (active && (!warm || runner.automaticGround)) {
         beam(g, lights, layout, note.laneStart, note.laneSpan, AQUA, 0, true, reduced, now);
       } else if (!warm && !active) {
@@ -139,7 +138,6 @@ export function renderFeedback(
       if (age >= 1) break;
       const { target } = event;
       if (target.family === "hold" || target.family === "tap") {
-        if (event.auto && age < 0.38) held |= 1 << target.note.laneStart;
         // A burst of missed ticks must not stack into an opaque wall over the
         // incoming notes. Keep the newest flash per lane, including wide heads.
         if (event.grade === "break") {

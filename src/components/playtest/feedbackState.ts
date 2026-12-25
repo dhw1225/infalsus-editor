@@ -1,5 +1,6 @@
 import { SKY_AREA_SAFE_DURATION_US, type SkyAreaSegment } from "../../core";
 import { type SkyStatus } from "../../core/playtest";
+import { GroundGuide } from "../../playtest/groundGuide";
 import type { PlayRunner } from "../../playtest/runner";
 
 export function areaDanger(status: SkyStatus): number {
@@ -10,6 +11,9 @@ export function areaDanger(status: SkyStatus): number {
 
 /** Only the current active sets are walked. The body and contact pass observe the same instant. */
 export class FeedbackState {
+  private chart?: PlayRunner["chart"];
+  private keys?: GroundGuide;
+  keyMask = 0;
   readonly areas = new Map<SkyAreaSegment, number>();
   readonly holds = new Map<string, boolean>();
   readonly contacts = new Map<SkyAreaSegment, SkyStatus>();
@@ -18,6 +22,11 @@ export class FeedbackState {
     this.areas.clear();
     this.holds.clear();
     this.contacts.clear();
+    if (this.chart !== runner?.chart) {
+      this.chart = runner?.chart;
+      this.keys = runner?.automaticGround ? new GroundGuide(runner.chart) : undefined;
+    }
+    this.keyMask = this.keys && runner ? this.keys.maskAt(runner.positionUs) : 0;
     if (!runner) return;
     const { ground, sky, x } = runner.session.state;
     for (const note of ground.active) {
