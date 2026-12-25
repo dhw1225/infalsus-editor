@@ -12,9 +12,9 @@ import type { FeedbackState } from "./feedbackState";
 import type { LightPool } from "./lightPool";
 import { AMBER, AQUA, beam, clamp, contact, glint, LILAC, ROSE, strike, WHITE } from "./strikes";
 
-function cursor(
+function cursorLights(
   g: Graphics, lights: LightPool, layout: PerspectiveLayout, x: number, rawX: number,
-  color: number, remaining: number | undefined, reduced: boolean,
+  color: number, reduced: boolean,
 ) {
   const p = skyPoint(layout, x, 0);
   const far = skyPoint(layout, x, 1);
@@ -27,8 +27,6 @@ function cursor(
   const angle = Math.atan2(far.y - base, far.x - p.x);
   lights.light(p.x * .73 + far.x * .27, base * .73 + far.y * .27,
     length, 55 * s, 0xffce49, reduced ? .19 : .37, angle);
-  g.poly([p.x - 5 * s, base, p.x + 5 * s, base, far.x, far.y]).fill({ color: 0xffdfa1, alpha: .24 });
-  g.poly([p.x - 2.3 * s, base, p.x + 2.3 * s, base, far.x, far.y]).fill({ color: 0xffffbb, alpha: .99 });
   if (rawX !== x) {
     const { viewport } = layout;
     const dx = (rawX - x) * (skyPoint(layout, 1, 0).x - skyPoint(layout, 0, 0).x);
@@ -39,26 +37,6 @@ function cursor(
   }
   lights.light(p.x, base - stem / 2, w * 3.1, stem * 2.8, color, reduced ? .22 : .4);
   lights.light(p.x, p.y, w * 2.6, 44 * s, 0xffecbd, .64);
-  const peak = base - stem;
-  const pivot = base - stem * .26;
-  // A suspended prism. Its centre notch is registered to the contact diamond below.
-  g.poly([p.x, peak, p.x + w, base - 5 * s, p.x + w, base, p.x - w, base, p.x - w, base - 5 * s])
-    .fill({ color }).stroke({ color: 0x401e57, alpha: .56, width: 2.5 * s, join: "round" });
-  g.poly([p.x, peak, p.x + w, base - 5 * s, p.x, pivot, p.x - w, base - 5 * s])
-    .fill({ color: 0xfffaff, alpha: .29 });
-  g.poly([p.x, peak, p.x, pivot, p.x - w, base - 5 * s]).fill({ color: WHITE, alpha: .4 });
-  g.poly([p.x, pivot, p.x + w, base, p.x - w, base]).fill({ color: 0x511887, alpha: .18 });
-  g.moveTo(p.x - w, base).lineTo(p.x, pivot).lineTo(p.x + w, base)
-    .stroke({ color: 0xffeeff, width: 1.45 * s, alpha: .86 });
-  g.moveTo(p.x - w, base - 5 * s).lineTo(p.x, peak).lineTo(p.x + w, base - 5 * s)
-    .stroke({ color: 0xffeeff, width: 1.95 * s });
-  g.moveTo(p.x, peak).lineTo(p.x, p.y + 4 * s).stroke({ color: WHITE, width: 1.35 * s, alpha: .84 });
-  g.poly([p.x, base, p.x + 9 * s, p.y, p.x, p.y + 7 * s, p.x - 9 * s, p.y]).fill({ color: WHITE });
-  if (remaining !== undefined && remaining < 1) {
-    const y = p.y + 19 * s;
-    g.roundRect(p.x - w - 2 * s, y - 2 * s, 2 * w + 4 * s, 9 * s, 4 * s).fill({ color: 0x100e23 });
-    if (remaining > 0) g.rect(p.x - w, y, 2 * w * remaining, 5 * s).fill({ color });
-  }
 }
 
 function trail(g: PaintTarget, layout: PerspectiveLayout, runner: PlayRunner) {
@@ -218,7 +196,7 @@ export function renderFeedback(
   const activeArea = !!frame.contacts.size;
   const color = broken ? ROSE : activeArea && !inside ? AMBER : 0xda8bff;
   lights.pointer();
-  cursor(overlay, lights, layout, x, runner?.automaticSky ? x : rawX, color,
-    activeArea ? (broken ? forced : balance) : undefined, reduced);
-  return { held, holds, x, sky: !activeArea ? "idle" : broken ? "broken" : inside ? "inside" : linked ? "safe" : "waiting" };
+  cursorLights(overlay, lights, layout, x, runner?.automaticSky ? x : rawX, color, reduced);
+  const remaining = activeArea ? (broken ? forced : balance) : undefined;
+  return { held, holds, x, color, remaining, sky: !activeArea ? "idle" : broken ? "broken" : inside ? "inside" : linked ? "safe" : "waiting" };
 }

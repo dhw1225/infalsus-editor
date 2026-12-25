@@ -76,8 +76,11 @@
   border-radius: 12px;
   box-shadow: 0 14px 48px #04081150;
 }
-.pt-field { background: #06090f; outline: none; }
+.pt-field { background: #06090f; outline: none; isolation: isolate; }
 .pt-field canvas { position: absolute; inset: 0; pointer-events: none; clip-path: inset(var(--playfield-inset,0)); }
+.pt-sky-overlay { position: absolute; inset: 0; clip-path: inset(var(--playfield-inset,0)); pointer-events: none; z-index: 1; }
+.pt-sky-marker { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.pt-sky-marker svg { position: absolute; max-width: none; }
 .pt-guide { margin-block: clamp(16px, 2.8vh, 28px); display: grid; gap: 10px; color: var(--pt-sub); font-size: 12px; }
 .pt-guide .pt-row { gap: 8px; }
 .pt-guide .pt-row > :last-child { margin: 0 0 0 4px; }

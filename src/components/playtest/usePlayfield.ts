@@ -19,6 +19,7 @@ import { renderFeedback } from "./feedback";
 import { FeedbackState } from "./feedbackState";
 import { LightPool } from "./lightPool";
 import { renderScenery } from "./scenery";
+import type { SkyCursorHandle } from "./SkyCursor";
 
 const noop = () => {};
 const passive = {
@@ -96,6 +97,7 @@ export function usePlayfield(
   const batch = useRef<PlaytestBatch | undefined>(undefined);
   const layout = useMemo(() => createPerspectiveLayout(sceneSize.width, sceneSize.height), [sceneSize]);
   const draw = useRef<(runner?: PlayRunner) => void>(noop);
+  const cursor = useRef<SkyCursorHandle>(null);
   const bounds = useRef<PointerBounds>({ left: 0, right: 1, fitScale: 1 });
   const { startUs, endUs } = range;
 
@@ -169,6 +171,8 @@ export function usePlayfield(
       renderJudgementLines(layers, layout, layout.width, reduced ? 0 : now, false);
       batch.current?.feedback.attach(layers.overlay);
       const feedback = renderFeedback(layers, layout, runner, frame, lights.current!, batch.current?.feedback);
+      cursor.current?.move(feedback.x);
+      cursor.current?.status(feedback.color, feedback.remaining);
       batch.current?.upload();
       updatePerspectiveSurfaceTime(layers, reduced ? 0 : now);
       host.dataset.skyStatus = feedback.sky;
@@ -198,5 +202,5 @@ export function usePlayfield(
     return () => { canvas.removeEventListener("webglcontextlost", lost); };
   }, [rendererReady, current]);
 
-  return { ...pixi, layout, draw, bounds };
+  return { ...pixi, layout, draw, bounds, cursor };
 }

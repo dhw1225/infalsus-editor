@@ -1,7 +1,7 @@
 import { Component, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { audioTransport } from "../../audio/AudioTransport";
 import { DIFFICULTY_LABELS } from "../../core";
-import { playWarnings, type InputRecording, type Target } from "../../core/playtest";
+import { playWarnings, SKY_SCALE, type InputRecording, type Target } from "../../core/playtest";
 import { measurePerformance, ProfileBoundary } from "../../performance/performanceProbe";
 import { PlayAudio } from "../../playtest/audio";
 import { clockLabel, modeNames, practiceChart, type PracticePlan, type PracticeSource } from "../../playtest/practice";
@@ -14,6 +14,7 @@ import { Hud, type HudPainter } from "./Hud";
 import { PracticeRest, Results } from "./Results";
 import { PlaytestSettings } from "./Settings";
 import { PracticeTimeline } from "./PracticeTimeline";
+import { SkyCursor } from "./SkyCursor";
 import { SetupPanel, usePracticePlan } from "./Setup";
 import { usePlayfield } from "./usePlayfield";
 import { usePlaytestFullscreen } from "./usePlaytestFullscreen";
@@ -124,6 +125,7 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
       const nextRun = new PlayRunner(source, next, audio, host, {
         notify,
         bounds: () => field.bounds.current,
+        cursor: (x) => field.cursor.current?.move(x / SKY_SCALE),
         paint: (active) => {
           field.draw.current(active);
           painter.current(active);
@@ -199,7 +201,9 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
         <h1 className="truncate" title={title}>{title}</h1>
       </header>}
       <div className="pt-camera">
-        <div ref={field.hostRef} className="pt-field" aria-label="试玩轨道" tabIndex={-1} />
+        <div ref={field.hostRef} className="pt-field" aria-label="试玩轨道" tabIndex={-1}>
+          {field.rendererReady && <SkyCursor ref={field.cursor} layout={field.layout} />}
+        </div>
         {run && !result && <Hud runner={run} painter={painter} title={title} artist={source.artist} jacket={source.jacket} layout={field.layout}
           stopAfterRound={run.stopAfterRound} />}
       </div>
