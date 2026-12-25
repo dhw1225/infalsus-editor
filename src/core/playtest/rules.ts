@@ -144,6 +144,9 @@ export interface Judgement {
   /** Time of the candidate used to grade a discrete hit or delayed contact.
    * Continuous evidence (e.g. release or boundary crossing) is not an error. */
   evidenceUs?: number;
+  /** Index into this session's stable, time-ordered log. Identifies the
+   * actual Flick packet even when several reversals share a timestamp. */
+  inputIndex?: number;
   lane?: number;
   code?: string;
   reason?: Reason;

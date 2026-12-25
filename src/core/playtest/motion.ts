@@ -41,9 +41,16 @@ export function rebaseMotion(log: PlayInput[], index: number, basis: "absolute" 
   }
 }
 
+interface Packet {
+  motion: Motion;
+  inputIndex: number;
+  /** Signed cumulative displacement since the last reversal. */
+  end: number;
+}
+
 /** A deque of monotone runs. All notes can inspect a sweep without consuming it. */
 export class SwipeHistory {
-  private samples: Motion[] = [];
+  private samples: Packet[] = [];
   private offset = 0;
   private dx = 0;
   private observed?: Motion;
@@ -59,7 +66,7 @@ export class SwipeHistory {
     this.windowUs = Math.round(FLICK_WINDOWS_US.movementHistory * rate);
   }
 
-  get latestUs() { return this.size ? this.samples.at(-1)?.timeUs : undefined; }
+  get latestUs() { return this.size ? this.samples.at(-1)?.motion.timeUs : undefined; }
   get size() { return this.samples.length - this.probeOffset; }
 
   snapshot() {
@@ -69,7 +76,7 @@ export class SwipeHistory {
   restore({ samples, observed, probeUs }: ReturnType<SwipeHistory["snapshot"]>): void {
     this.clear();
     this.samples = samples.slice();
-    this.dx = samples.reduce((sum, input) => sum + input.dx, 0);
+    this.dx = samples.reduce((sum, packet) => sum + packet.motion.dx, 0);
     this.observed = observed;
     if (probeUs !== undefined) this.project(probeUs);
   }
@@ -89,10 +96,11 @@ export class SwipeHistory {
     this.probeDx = 0;
   }
 
-  push(input: Motion): void {
+  push(input: Motion, inputIndex = -1): void {
     if (input.dx) {
       if (Math.sign(input.dx) !== Math.sign(this.dx)) this.clear();
-      this.samples.push(input);
+      const end = (this.samples.at(-1)?.end ?? 0) + input.dx;
+      this.samples.push({ motion: input, inputIndex, end });
       this.dx += input.dx;
     }
     this.observed = input;
@@ -116,7 +124,7 @@ export class SwipeHistory {
     }
     this.probeUs = timeUs;
     while (this.probeOffset < this.samples.length) {
-      const sample = this.samples[this.probeOffset];
+      const sample = this.samples[this.probeOffset].motion;
       const current = this.observed;
       // A smoothed audio-clock mapping can move slightly between two DOM
       // batches. Prefer actual elapsed device time. For probes between
@@ -125,14 +133,35 @@ export class SwipeHistory {
         const remaining = FLICK_WINDOWS_US.movementHistory - (current.deviceUs - sample.deviceUs);
         if (remaining >= 0 && timeUs - current.timeUs <= Math.round(remaining * this.rate)) break;
       } else if (timeUs - sample.timeUs <= this.windowUs) break;
-      this.probeDx -= this.samples[this.probeOffset++].dx;
+      this.probeDx -= this.samples[this.probeOffset++].motion.dx;
     }
   }
 
   match(target: Flick, timeUs: number, x: number): Sweep {
+    const result = this.probe(target, timeUs, x);
+    return typeof result === "string" ? result : "hit";
+  }
+
+  probe(target: Flick, timeUs: number, x: number): Exclude<Sweep, "hit"> | Packet {
     const from = this.origin(timeUs, x);
     if (Math.abs(this.probeDx) <= FLICK_MIN_PPM) return "no-motion";
     if (!intersectsSweep(target.left, target.right, from, x)) return "outside";
-    return (this.probeDx > 0) === (target.note.direction === "right") ? "hit" : "direction";
+    if ((this.probeDx > 0) !== (target.note.direction === "right")) return "direction";
+
+    // The whole retained stroke sets eligibility. Attribute the physical
+    // error to the last packet still touching this particular target. The
+    // swept suffixes are nested, even for left strokes or raw overshoot.
+    let low = this.probeOffset;
+    let high = this.samples.length;
+    const last = this.samples[high - 1];
+    if (intersectsSweep(target.left, target.right, x - last.motion.dx, x)) return last;
+    while (low + 1 < high) {
+      const mid = (low + high) >>> 1;
+      const packet = this.samples[mid];
+      const start = x - (last.end - packet.end + packet.motion.dx);
+      if (intersectsSweep(target.left, target.right, start, x)) low = mid;
+      else high = mid;
+    }
+    return this.samples[low];
   }
 }

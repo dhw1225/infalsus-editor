@@ -12,6 +12,7 @@ interface FlickCandidate {
   grade?: Grade;
   evidenceUs?: number;
   physicalUs?: number;
+  inputIndex?: number;
   reason: Exclude<Sweep, "hit">;
 }
 
@@ -174,15 +175,16 @@ class Evaluation {
     const candidate = this.flicks.get(target);
     if (!candidate) return;
     const elapsed = this.at - target.timeUs;
-    const result = this.motion.match(target, this.at, this.x);
-    if (result === "hit" && Math.abs(elapsed) <= F.near) {
+    const result = this.motion.probe(target, this.at, this.x);
+    if (typeof result !== "string" && Math.abs(elapsed) <= F.near) {
       const grade = timingGrade(elapsed, "flick");
       const priority = swipePriority(grade, elapsed);
       const current = swipePriority(candidate.grade, (candidate.evidenceUs ?? 0) - target.timeUs);
       if (priority > current || (elapsed <= 0 && priority === current)) {
         candidate.grade = grade;
         candidate.evidenceUs = this.at;
-        candidate.physicalUs = this.motion.latestUs;
+        candidate.physicalUs = result.motion.timeUs;
+        candidate.inputIndex = result.inputIndex;
       }
     } else if (result === "direction" || (result === "outside" && candidate.reason === "no-motion")) {
       candidate.reason = result;
@@ -191,7 +193,7 @@ class Evaluation {
     if (grade && physicalUs !== undefined && evidenceUs !== undefined) {
       // A swipe on the early side stays provisional through the target instant.
       if (elapsed > 0 && (grade === "exactPlus" || evidenceUs > target.timeUs || elapsed > F.exact)) {
-        this.record(target, { grade, evidenceUs, errorUs: physicalUs - target.timeUs });
+        this.record(target, { grade, evidenceUs, errorUs: physicalUs - target.timeUs, inputIndex: candidate.inputIndex });
       }
     } else if (elapsed > F.near) {
       this.record(target, { grade: "break", reason: candidate.reason });
@@ -250,7 +252,7 @@ class Evaluation {
       }
     } else if (input.kind === "move") {
       if (automatic(this.chart.mode, "sky")) return;
-      this.motion.push(input);
+      this.motion.push(input, this.input);
       for (const track of this.sky.values()) track.move(input.x, this.x);
       this.x = input.x;
       this.rawX = input.rawX ?? input.x;
@@ -352,7 +354,10 @@ class Evaluation {
         this.step++;
         this.run(step, carry);
       }
-      while (inputs[this.input]?.timeUs === next) this.apply(inputs[this.input++]);
+      while (inputs[this.input]?.timeUs === next) {
+        this.apply(inputs[this.input]);
+        this.input++;
+      }
       if (this.waiting.size) this.resolveFields();
       while (steps[this.step]?.at === next) this.run(steps[this.step++]);
       if (next >= this.saveAt && until - next <= CHECKPOINT_COUNT * this.intervalUs) this.checkpoint();

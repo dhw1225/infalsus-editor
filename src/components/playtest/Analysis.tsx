@@ -9,13 +9,18 @@ import type { RoundResult } from "../../playtest/runner";
 export const names: Record<Family, string> = { tap: "Tap", hold: "Hold", flick: "Flick", sky: "SkyArea" };
 
 /** Prefer the last position at a timestamp. Keyboard steps can inspect both sides of an instantaneous swipe. */
-export function traceIndex(points: readonly TracePoint[], timeUs: number) {
+export function traceIndex(points: readonly TracePoint[], timeUs: number, inputIndex?: number) {
   let low = 0;
   let high = points.length;
   while (low < high) {
     const mid = (low + high) >>> 1;
     if (points[mid].timeUs <= timeUs) low = mid + 1;
     else high = mid;
+  }
+  if (inputIndex !== undefined) {
+    for (let i = low - 1; i >= 0 && points[i].timeUs === timeUs; i--) {
+      if (points[i].inputIndex === inputIndex) return i;
+    }
   }
   return Math.max(0, low - 1);
 }
@@ -30,7 +35,10 @@ function TraceProbe({ points, event, children }: { points: TracePoint[]; event: 
   const x = 400 * (p.timeUs - first) / span;
   const percent = (value: number) => (value * 100).toFixed(1) + "%";
   const status = p.forcedUs ? "强制失误" : p.inside ? "区内" : p.linked === false ? "未接入" : "区外";
-  const label = clockLabel(p.timeUs, 6) + " · 光标 " + percent(p.x) + " · " + status;
+  const hit = event.target.family === "flick" && p.inputIndex !== undefined && p.inputIndex === event.inputIndex;
+  const direction = event.target.family === "flick" && event.target.note.direction === "left" ? "左划" : "右划";
+  const label = clockLabel(p.timeUs, 6) + " · 光标 " + percent(p.x) + " · " +
+    (hit ? "有效" + direction + "，落点" : "") + status;
   return <>
     <div className="pt-trace-probe" role="slider" tabIndex={0}
       aria-label="检查轨迹采样点" aria-valuemin={0} aria-valuemax={points.length - 1}
@@ -59,7 +67,7 @@ function TraceProbe({ points, event, children }: { points: TracePoint[]; event: 
       <small>{clockLabel(first + span)}</small></div>
     {(evidenceUs !== undefined || inputUs !== undefined) && <div className="pt-trace-jumps">
       <button type="button" onClick={() => setIndex(traceIndex(points, atUs))}>目标时刻</button>
-      {inputUs !== undefined && <button type="button" onClick={() => setIndex(traceIndex(points, inputUs))}>
+      {inputUs !== undefined && <button type="button" onClick={() => setIndex(traceIndex(points, inputUs, event.inputIndex))}>
         划动 {timeError(errorUs)}</button>}
       {evidenceUs !== undefined && evidenceUs !== inputUs && evidenceUs !== atUs && <button type="button" className="pt-evidence"
         onClick={() => setIndex(traceIndex(points, evidenceUs))}>判档 {timeError(evidenceUs - atUs)}</button>}
@@ -83,6 +91,8 @@ export function Trace({ result, event }: { result: RoundResult; event: Judgement
   const y = (ratio: number) => Math.round((1 - ratio) * 1000) / 10 + 8;
   const xy = (p: TracePoint, value: number) => x(p.timeUs) + "," + y(value);
   const sky = target.family === "sky";
+  const contact = event.inputIndex === undefined || event.errorUs === undefined ? -1 :
+    traceIndex(points, target.timeUs + event.errorUs, event.inputIndex);
   const band = [...points.map((p) => xy(p, p.left)), ...points.slice().reverse().map((p) => xy(p, p.right))].join(" ");
   const outside: { a: number; b: number; broken: boolean }[] = [];
   if (sky) for (let i = 0; i < points.length - 1; i++) {
@@ -106,6 +116,10 @@ export function Trace({ result, event }: { result: RoundResult; event: Judgement
         stroke="var(--success)" strokeWidth="1.8" fill="none" />}
       {event.errorUs !== undefined && <path d={"M" + x(target.timeUs + event.errorUs) + " 0v112"}
         stroke="var(--cyan)" strokeDasharray="2 2" />}
+      {contact > 0 && <g stroke="#ffdb82" strokeWidth="2">
+        <path d={"M" + xy(points[contact - 1], points[contact - 1].x) + "L" + xy(points[contact], points[contact].x)} />
+        <circle cx={x(points[contact].timeUs)} cy={y(points[contact].x)} r="3" fill="#0a111c" />
+      </g>}
       {event.evidenceUs !== undefined && event.evidenceUs !== target.timeUs &&
         event.evidenceUs - target.timeUs !== event.errorUs &&
         <path d={"M" + x(event.evidenceUs) + " 0v112"} stroke="#ffdb82" strokeWidth="1.5" strokeDasharray="5 3" />}
@@ -113,7 +127,8 @@ export function Trace({ result, event }: { result: RoundResult; event: Judgement
     <p>青线为输入，紫带为{sky ? "含容差边界" : "目标宽度"}，白线为目标时刻。</p>
     {sky && <p>绿线为安全值，橙色为越界，红色为强制失误。短暂越界可能小于一个像素，按 Enter 可回到判定点。</p>}
     {!sky && <p>目标方向 {target.family === "flick" && target.note.direction === "left" ? "向左 ←" : "向右 →"} ·
-      {event.evidenceUs !== undefined ? " 判档依据 " + timeError(event.evidenceUs - target.timeUs) : " 未获得有效划动"}</p>}
+      {event.evidenceUs !== undefined ? " 判档依据 " + timeError(event.evidenceUs - target.timeUs) : " 未获得有效划动"}
+      {contact > 0 && "。金圈标记有效划动的落点，扫过目标后可以停在区外。"}</p>}
   </div>;
 }
 

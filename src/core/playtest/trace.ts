@@ -10,6 +10,8 @@ export interface TracePoint {
   left: number;
   right: number;
   inside: boolean;
+  /** Present on the endpoint of an actual movement, never a drawing sample. */
+  inputIndex?: number;
   safeUs?: number;
   forcedUs?: number;
   linked?: boolean;
@@ -48,7 +50,7 @@ export function traceFor(session: PlaySession, target: Target, evidenceUs?: numb
   const track = sky && new SkyTrack(sky, x);
   if (track && seed) Object.assign(track.state, seed.status);
   const points: TracePoint[] = [];
-  const sample = (timeUs: number) => {
+  const sample = (timeUs: number, inputIndex?: number) => {
     if (timeUs < start) return;
     if (track && sky) {
       const { inside, safety, linked } = track.state;
@@ -57,7 +59,7 @@ export function traceFor(session: PlaySession, target: Target, evidenceUs?: numb
         safeUs: safety.remainingSafeUs, forcedUs: safety.remainingForcedMissUs });
     } else if (target.family === "flick") {
       points.push({ timeUs, x: x / SKY_SCALE, left: target.left / SKY_SCALE, right: target.right / SKY_SCALE,
-        inside: intersectsSweep(target.left, target.right, x, x) });
+        inputIndex, inside: intersectsSweep(target.left, target.right, x, x) });
     }
   };
   const advance = (timeUs: number) => {
@@ -79,7 +81,7 @@ export function traceFor(session: PlaySession, target: Target, evidenceUs?: numb
       if (input.kind === "prime") track?.position(input.x);
       else track?.move(input.x, x);
       x = input.x;
-      sample(input.timeUs);
+      sample(input.timeUs, input.kind === "move" ? index - 1 : undefined);
     }
     advance(t);
     sample(t);
