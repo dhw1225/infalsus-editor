@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { SKY_AREA_SAFE_DURATION_US } from "../../core";
 import {
-  ERROR_BIN_US, ERROR_RADIUS, emptyFieldBand, analyze, traceFor, type Family, type Judgement, type TracePoint,
+  ERROR_BIN_US, ERROR_RADIUS, emptyFieldBand, analyze, fieldReading, fieldUnderFlick, traceFor, traceIndex,
+  type Family, type Judgement, type ReviewIndex, type FieldOverlay, type TracePoint,
 } from "../../core/playtest";
 import { visibleBand } from "../../playtest/fieldBand";
 import { clockLabel, timeError } from "../../playtest/practice";
@@ -9,32 +10,51 @@ import type { RoundResult } from "../../playtest/runner";
 
 export const names: Record<Family, string> = { tap: "Tap", hold: "Hold", flick: "Flick", sky: "SkyArea" };
 
-/** Prefer the last position at a timestamp. Keyboard steps can inspect both sides of an instantaneous swipe. */
-export function traceIndex(points: readonly TracePoint[], timeUs: number, inputIndex?: number) {
-  let low = 0;
-  let high = points.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (points[mid].timeUs <= timeUs) low = mid + 1;
-    else high = mid;
-  }
-  if (inputIndex !== undefined) {
-    for (let i = low - 1; i >= 0 && points[i].timeUs === timeUs; i--) {
-      if (points[i].inputIndex === inputIndex) return i;
-    }
-  }
-  return Math.max(0, low - 1);
+const percent = (value: number) => (value * 100).toFixed(1) + "%";
+
+function FieldReadout({ reading, startUs }: {
+  reading: NonNullable<ReturnType<typeof fieldReading>>; startUs?: number;
+}) {
+  const { left, right, inside, safe } = reading;
+  return <span className="pt-field-readout" data-warning={!inside} data-broken={safe.broken}>
+    Field {startUs !== undefined && "(" + clockLabel(startUs) + ") "}{emptyFieldBand({ left, right }) ? "无可接范围" :
+      percent(Math.max(0, left)) + " – " + percent(Math.min(1, right)) + (inside ? " · 区内" : " · 越界")}
+    {safe.broken ? " · 强制失误剩余 " + (safe.remainingForcedMissUs / 1000).toFixed(1) + " ms" :
+      " · 安全 " + (safe.remainingSafeUs / 1000).toFixed(1) + " ms"}
+  </span>;
 }
 
-function TraceProbe({ points, event, children }: { points: TracePoint[]; event: Judgement; children: ReactNode }) {
+/** Zoom a short in-Field brush and keep the entire sweep and both bands
+ * visible. Absolute percentage labels keep different records comparable. */
+function traceAxis(points: TracePoint[], overlays: FieldOverlay[]) {
+  if (!overlays.length) return { bottom: 0, top: 100 };
+  let lo = 1, hi = 0;
+  for (const samples of [points, ...overlays.map(o => o.samples)]) {
+    for (const p of samples) {
+      lo = Math.min(lo, p.left, p.right, p.x);
+      hi = Math.max(hi, p.left, p.right, p.x);
+    }
+  }
+  const padding = Math.max(.04, (.28 - hi + lo) / 2);
+  const bottom = Math.max(0, Math.floor((lo - padding) * 100 + 1e-8));
+  const top = Math.min(100, Math.ceil((hi + padding) * 100 - 1e-8));
+  return { bottom, top };
+}
+
+function TraceProbe({ points, event, overlays, project, children }: {
+  points: TracePoint[]; event: Judgement; overlays: FieldOverlay[]; project: (x: number) => number; children: ReactNode;
+}) {
   const { target: { timeUs: atUs }, evidenceUs, errorUs } = event;
   const inputUs = errorUs === undefined ? undefined : atUs + errorUs;
   const [index, setIndex] = useState(() => traceIndex(points, atUs));
   const p = points[index];
+  const active = overlays.flatMap(overlay => {
+    const reading = fieldReading(overlay, p);
+    return reading ? [{ reading, startUs: overlay.span.startUs }] : [];
+  });
   const first = points[0].timeUs;
   const span = Math.max(1, points.at(-1)!.timeUs - first);
   const x = 400 * (p.timeUs - first) / span;
-  const percent = (value: number) => (value * 100).toFixed(1) + "%";
   const status = p.forcedUs ? "强制失误" : p.inside ? "区内" : p.linked === false ? "未接入" : "区外";
   const hit = event.target.family === "flick" && p.inputIndex !== undefined && p.inputIndex === event.inputIndex;
   const direction = event.target.family === "flick" && event.target.note.direction === "left" ? "左划" : "右划";
@@ -60,8 +80,8 @@ function TraceProbe({ points, event, children }: { points: TracePoint[]; event: 
       }}>
       <svg viewBox="0 0 400 142" role="img" aria-label="输入轨迹、目标范围和判定时刻">
         {children}
-        <path d={"M" + x + " 0v140"} stroke="var(--cyan)" opacity=".7" />
-        <circle cx={x} cy={108 - 100 * p.x} r="4.5" fill="#081419" stroke="var(--cyan)" strokeWidth="2" />
+        <path d={"M" + x + " 0v140"} stroke="var(--cyan)" opacity={hit ? .3 : .7} />
+        <circle cx={x} cy={project(p.x)} r="4.5" fill="#081419" stroke={hit ? "#ffdb82" : "var(--cyan)"} strokeWidth="2" />
       </svg>
     </div>
     <div className="pt-row"><small>{clockLabel(first)}</small><small>移动鼠标或按 ← → 查看</small>
@@ -75,47 +95,79 @@ function TraceProbe({ points, event, children }: { points: TracePoint[]; event: 
     </div>}
     <output className="pt-sample">
       <strong>{label}</strong>
-      <span>{emptyFieldBand(p) ? "边界交叉，当前无可接范围" : "范围 " + percent(p.left) + " – " + percent(p.right)}
+      <span>{!!overlays.length && "Flick "}{emptyFieldBand(p) ? "边界交叉，当前无可接范围" : "范围 " + percent(p.left) + " – " + percent(p.right)}
         {p.safeUs !== undefined && <> · 安全 {(p.safeUs / 1000).toFixed(1)} ms · 强制 {((p.forcedUs ?? 0) / 1000).toFixed(1)} ms</>}
       </span>
+      {active.map(({ reading, startUs }, i) => <FieldReadout key={i} reading={reading}
+        startUs={active.length > 1 ? startUs : undefined} />)}
+      {!!overlays.length && !active.length && <span>所选时刻没有 Field</span>}
     </output>
   </>;
 }
 
-export function Trace({ result, event }: { result: RoundResult; event: Judgement }) {
+export function Trace({ result, event, review }: { result: RoundResult; event: Judgement; review: ReviewIndex }) {
   const { target } = event;
   const points = useMemo(() => traceFor(result.session, target, event.evidenceUs, event.inputIndex),
     [result, target, event.evidenceUs, event.inputIndex]);
+  const overlays = useMemo(() => {
+    if (!points.length || target.family !== "flick") return [];
+    const a = points[0].timeUs, b = points.at(-1)!.timeUs;
+    return review.fieldsFor(event, a, b).map(span => ({
+      span, samples: fieldUnderFlick(result.session, target, span, a, b),
+    })).filter(o => o.samples.length);
+  }, [points, review, event, target, result]);
   if (!points.length || event.auto) return null;
   const first = points[0].timeUs;
   const last = points.at(-1)!.timeUs;
   const x = (time: number) => Math.round(4000 * (time - first) / Math.max(1, last - first)) / 10;
-  const y = (ratio: number) => Math.round((1 - ratio) * 1000) / 10 + 8;
+  const { bottom, top } = traceAxis(points, overlays);
+  const project = (ratio: number) => overlays.length
+    ? 8 + 100 * (top - Math.max(bottom, Math.min(top, ratio * 100))) / (top - bottom)
+    : 108 - 100 * ratio;
+  const y = (ratio: number) => Math.round(project(ratio) * 10) / 10;
   const xy = (p: TracePoint, value: number) => x(p.timeUs) + "," + y(value);
   const sky = target.family === "sky";
   const contact = event.inputIndex === undefined || event.errorUs === undefined ? -1 :
     traceIndex(points, target.timeUs + event.errorUs, event.inputIndex);
-  const band = [...points.map((p) => xy(p, visibleBand(p).left)),
-    ...points.slice().reverse().map((p) => xy(p, visibleBand(p).right))].join(" ");
+  const band = (samples: TracePoint[]) => [...samples.map((p) => xy(p, visibleBand(p).left)),
+    ...samples.slice().reverse().map((p) => xy(p, visibleBand(p).right))].join(" ");
+  const safetyLine = (samples: TracePoint[]) =>
+    samples.map((p) => x(p.timeUs) + "," + (135 - (p.safeUs ?? 0) / SKY_AREA_SAFE_DURATION_US * 16)).join(" ");
   const outside: { a: number; b: number; broken: boolean }[] = [];
-  if (sky) for (let i = 0; i < points.length - 1; i++) {
-    const p = points[i];
-    if ((p.inside && !p.forcedUs) || points[i + 1].timeUs === p.timeUs) continue;
-    const prev = outside.at(-1);
-    if (prev?.b === p.timeUs && prev.broken === !!p.forcedUs) prev.b = points[i + 1].timeUs;
-    else outside.push({ a: p.timeUs, b: points[i + 1].timeUs, broken: !!p.forcedUs });
+  for (const track of sky ? [points] : overlays.map(o => o.samples)) {
+    const base = outside.length;
+    for (let i = 0; i < track.length - 1; i++) {
+      const p = track[i], b = track[i + 1].timeUs;
+      if ((p.inside && !p.forcedUs) || b === p.timeUs) continue;
+      const prev = outside.length > base ? outside.at(-1) : undefined;
+      if (prev?.b === p.timeUs && prev.broken === !!p.forcedUs) prev.b = b;
+      else outside.push({ a: p.timeUs, b, broken: !!p.forcedUs });
+    }
   }
+  const legend = <>
+    <p>青线为输入，紫带为{sky ? "含容差边界" : "目标宽度"}，白线为目标时刻。</p>
+    {!!overlays.length && <p>绿带包含 Field 两侧容差，绿线为安全值，橙色为越界，红色为强制失误。</p>}
+    {sky && <p>绿线为安全值，橙色为越界，红色为强制失误。短暂越界可能小于一个像素，按 Enter 可回到判定点。</p>}
+    {!sky && <p>目标方向 {target.family === "flick" && target.note.direction === "left" ? "向左 ←" : "向右 →"} ·
+      {event.evidenceUs !== undefined ? " 判档依据 " + timeError(event.evidenceUs - target.timeUs) : " 未获得有效划动"}
+      {contact > 0 && "。金圈标记有效划动的落点，扫过目标后可以停在区外。"}</p>}
+  </>;
   return <div className="pt-trace">
-    <div className="pt-row"><span>鼠标轨迹</span><small>横轴为时间，纵轴为 SKY 横坐标</small></div>
-    <TraceProbe points={points} event={event} key={target.index}>
+    <div className="pt-row"><span>鼠标轨迹</span><small>{overlays.length
+      ? "纵轴 SKY " + bottom + "% – " + top + "%" : "横轴为时间，纵轴为 SKY 横坐标"}</small></div>
+    <TraceProbe points={points} event={event} overlays={overlays} project={project} key={target.index}>
       <rect width="400" height="116" rx="5" fill="#0a111c" />
       {[8, 58, 108].map((v) => <path key={v} d={"M0 " + v + "h400"} stroke="#213149" />)}
-      <polygon points={band} fill="#9070ec" fillOpacity=".23" stroke="#c5a2fc" strokeWidth="1.3" />
-      {outside.map(({ a, b, broken }) => <rect key={a} x={x(a)} y="116" height="19" width={x(b) - x(a)}
+      <polygon points={band(points)} fill="#9070ec" fillOpacity=".23" stroke="#c5a2fc" strokeWidth="1.3" />
+      {overlays.map(({ samples }, i) => <g key={i} className="pt-field-overlay" stroke="var(--success)">
+        <polygon points={band(samples)} fill="var(--success)" fillOpacity=".15" strokeDasharray="5 3" strokeWidth="1.3" />
+        <polyline points={safetyLine(samples)} strokeWidth="1.8" fill="none" />
+      </g>)}
+      {outside.map(({ a, b, broken }, i) => <rect key={i} x={x(a)} y="116" height="19" width={x(b) - x(a)}
         fill={broken ? "var(--danger)" : "var(--warning)"} opacity=".34" />)}
       <polyline points={points.map((p) => xy(p, p.x)).join(" ")} stroke="var(--cyan)" fill="none" strokeWidth="2.5" />
       <path d={"M" + x(target.timeUs) + " 0v140"} stroke="white" strokeDasharray="4 4" />
-      {sky && <polyline points={points.map((p) => x(p.timeUs) + "," + (135 - (p.safeUs ?? 0) / SKY_AREA_SAFE_DURATION_US * 16)).join(" ")}
+      {sky && <polyline points={safetyLine(points)}
         stroke="var(--success)" strokeWidth="1.8" fill="none" />}
       {event.errorUs !== undefined && <path d={"M" + x(target.timeUs + event.errorUs) + " 0v112"}
         stroke="var(--cyan)" strokeDasharray="2 2" />}
@@ -127,11 +179,10 @@ export function Trace({ result, event }: { result: RoundResult; event: Judgement
         event.evidenceUs - target.timeUs !== event.errorUs &&
         <path d={"M" + x(event.evidenceUs) + " 0v112"} stroke="#ffdb82" strokeWidth="1.5" strokeDasharray="5 3" />}
     </TraceProbe>
-    <p>青线为输入，紫带为{sky ? "含容差边界" : "目标宽度"}，白线为目标时刻。</p>
-    {sky && <p>绿线为安全值，橙色为越界，红色为强制失误。短暂越界可能小于一个像素，按 Enter 可回到判定点。</p>}
-    {!sky && <p>目标方向 {target.family === "flick" && target.note.direction === "left" ? "向左 ←" : "向右 →"} ·
-      {event.evidenceUs !== undefined ? " 判档依据 " + timeError(event.evidenceUs - target.timeUs) : " 未获得有效划动"}
-      {contact > 0 && "。金圈标记有效划动的落点，扫过目标后可以停在区外。"}</p>}
+    {overlays.length ? <details className="pt-field-legend">
+      <summary>图例　紫带 Flick · 绿带 Field · 青线 输入 · 绿线 安全值</summary>
+      {legend}
+    </details> : legend}
   </div>;
 }
 

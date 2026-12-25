@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { rationalToNumber, skyAreaBoundsAt, TimingMap } from "../../core";
 import {
-  analyze, pointerIntervals, type Family, type Grade, type Judgement, type Reason, type Target,
+  analyze, pointerIntervals, ReviewIndex, type Family, type Grade, type Judgement, type Reason, type Target,
 } from "../../core/playtest";
 import { clockLabel, modeNames, timeError, type PracticeSource } from "../../playtest/practice";
 import type { RoundResult } from "../../playtest/runner";
 import { Button } from "../../ui/Button";
 import { names, TimingPanel, Trace } from "./Analysis";
+import { HandoffTrace } from "./OverlapTrace";
 import { gradeNames } from "./judgementLabels";
 import { Outcome, Overview } from "./Overview";
 
@@ -59,7 +60,7 @@ function beatPosition(timing: TimingMap, timeUs: number) {
 }
 
 type DetailProps = Pick<ResultProps, "result" | "exit" | "practice">;
-function Detail({ event, result, exit, practice }: DetailProps & { event: Judgement }) {
+function Detail({ event, result, review, exit, practice }: DetailProps & { event: Judgement; review: ReviewIndex }) {
   const { target, grade, reason, errorUs } = event;
   const timing = useMemo(() => new TimingMap(result.session.chart.source), [result]);
   return <aside className="pt-detail">
@@ -67,20 +68,26 @@ function Detail({ event, result, exit, practice }: DetailProps & { event: Judgem
       <strong>{names[target.family]} · {{ head: "头部", tick: "持续采样", tail: "尾部采样" }[target.part]}</strong>
       <b data-grade={grade}>{gradeNames[grade]}</b>
     </div>
-    <p>{clockLabel(target.timeUs)} · {beatPosition(timing, target.timeUs)}</p>
-    <p>{target.family === "sky" && <>分段 {clockLabel(target.span.segment.startUs)} — {clockLabel(target.span.segment.endUs)} · </>}
-      位置 {place(target)}
-      {event.lane !== undefined && " · 按下 " + lane(event.lane) + " 轨 / " + event.code}</p>
-    {errorUs !== undefined && <p>输入偏差 {timeError(errorUs, 3)} · {errorUs < 0 ? "Early" : errorUs ? "Late" : "准时"}</p>}
-    <p className={reason ? "pt-warning" : ""}>{reason ? reasons[reason] : event.auto ? "本项由辅助操作完成。" :
-      target.family === "sky" && event.evidenceUs !== undefined && event.evidenceUs > target.timeUs
-      ? "空域晚接 " + timeError(event.evidenceUs - target.timeUs, 3) + "，不计入手动时差。" :
-      target.part === "head" ? "手动命中" : "持续采样不记录敲击时差。"}</p>
+    <div className="pt-entry-meta">
+      <p>{clockLabel(target.timeUs)} · {beatPosition(timing, target.timeUs)}</p>
+      <p>{target.family === "sky" && <>分段 {clockLabel(target.span.segment.startUs)} — {clockLabel(target.span.segment.endUs)} · </>}
+        位置 {place(target)}
+        {event.lane !== undefined && " · 按下 " + lane(event.lane) + " 轨 / " + event.code}</p>
+    </div>
+    <div className="pt-entry-meta">
+      {errorUs !== undefined && <p>输入偏差 {timeError(errorUs, 3)} · {errorUs < 0 ? "Early" : errorUs ? "Late" : "准时"}</p>}
+      <p className={reason ? "pt-warning" : ""}>{reason ? reasons[reason] : event.auto ? "本项由辅助操作完成。" :
+        target.family === "sky" && event.evidenceUs !== undefined && event.evidenceUs > target.timeUs
+        ? "空域晚接 " + timeError(event.evidenceUs - target.timeUs, 3) + "，不计入手动时差。" :
+        target.part === "head" ? "手动命中" : "持续采样不记录敲击时差。"}</p>
+    </div>
     <div className="pt-pair">
       <Button compact icon="center" onClick={() => exit(target)}>定位到编辑器</Button>
       <Button compact icon="loop" onClick={() => practice(target)}>练习附近</Button>
     </div>
-    {!event.auto && <Trace result={result} event={event} />}
+    {!event.auto && (target.family === "tap" || target.family === "hold"
+      ? <HandoffTrace review={review} event={event} bindings={result.recording.settings.bindings} />
+      : <Trace result={result} event={event} review={review} />)}
   </aside>;
 }
 
@@ -91,6 +98,7 @@ function Records({ result, exit, practice, filter, setFilter }: DetailProps & {
   const [family, setFamily] = useState("all");
   const [selected, setSelected] = useState<Judgement>();
   const [page, setPage] = useState(0);
+  const review = useMemo(() => new ReviewIndex(result.session), [result]);
   const records = useMemo(() => result.session.state.events.filter((e) =>
     (family === "all" || family === e.target.family) && (filter === "all" || filter === e.grade ||
       (filter === "early" && e.errorUs !== undefined && e.errorUs < 0) ||
@@ -138,7 +146,7 @@ function Records({ result, exit, practice, filter, setFilter }: DetailProps & {
         {!detail && <p>这个筛选条件下没有判定记录。</p>}
       </div>
     </div>
-    {detail && <Detail key={detail.target.index} event={detail} result={result} exit={exit} practice={practice} />}
+    {detail && <Detail key={detail.target.index} event={detail} result={result} review={review} exit={exit} practice={practice} />}
   </div>;
 }
 

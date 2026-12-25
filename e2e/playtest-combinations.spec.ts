@@ -95,10 +95,19 @@ test("plays the entire drill with DOM keys and mouse and follows the actual stro
   await expect(page.locator(".pt-result")).toContainText("100,000,066");
   await button(page, "判定记录").click();
   await expect(page.locator(".pt-record-list tbody tr")).toHaveCount(66);
+  await page.getByLabel("音符筛选").selectOption("tap");
+  await expect(page.locator(".pt-handoff")).toContainText("多轨同时按住 12 ms · 全松 0 ms");
+  await expect(page.locator(".pt-handoff text")).toHaveText(["2 S", "3 D"]);
+  await shot("handoff-review");
   await page.getByLabel("音符筛选").selectOption("flick");
   await expect(page.locator(".pt-record-list tbody tr")).toHaveCount(26);
   await button(page, "划动 0.0 ms").click();
   await expect(page.locator(".pt-sample")).toContainText("有效右划");
+  await expect(page.locator(".pt-field-readout")).toContainText("43.0% – 57.0% · 区内 · 安全 300.0 ms");
+  await expect(page.locator(".pt-field-overlay")).toHaveCount(1);
+  await shot("brush-review");
+  await page.locator(".pt-record-list tbody tr").last().click();
+  await expect(page.locator(".pt-field-overlay")).toHaveCount(0);
 });
 
 for (const renderer of ["webgl", "canvas"]) {
@@ -192,6 +201,48 @@ test("distinguishes a successful S tap from the interrupted SD hold in a compact
   await expect(labels.filter({ hasText: "HOLD" })).toContainText("NEAR");
   await expectNoOverlap(page);
   await shot("split-handoff");
+  await at(2400);
+  await button(page, "判定记录").click();
+  await expect(page.locator(".pt-handoff")).toContainText("全松 15 ms");
+  await expect(page.locator(".pt-handoff")).toContainText("全松时刻 00:01.160000");
+  await shot("gap-review");
+});
+
+test("compares a correct direction with Field overshoot and lockout in one record", async ({ page }) => {
+  const { at, shot } = await open(page, "canvas", "manual", [
+    "chart(150,4)", "skyarea(600,50,100,10,50,100,10,0,0,1200,1)",
+    "flick(1000,62,100,20,4)", "flick(1175,50,100,20,16)",
+  ].join("\n"));
+  await at(1000);
+  await mouseAt(page, .75);
+  await at(1175);
+  await mouseAt(page, .50);
+  await at(2100);
+  await button(page, "判定记录").click();
+  await page.getByLabel("判定筛选").selectOption("all");
+  await page.getByLabel("音符筛选").selectOption("flick");
+  const record = page.locator(".pt-detail");
+  await button(page, "划动 0.0 ms").click();
+  await expect(record).toContainText("有效右划");
+  await expect(record.locator(".pt-field-readout")).toContainText("越界 · 安全 300.0 ms");
+  await record.locator(".pt-trace-probe").press("ArrowRight");
+  await expect(record.locator(".pt-field-readout")).toContainText(/越界 · 安全 29/);
+  await page.locator(".pt-record-list tbody tr").nth(1).click();
+  await button(page, "划动 0.0 ms").click();
+  await expect(record).toContainText("有效左划");
+  await expect(record.locator(".pt-field-readout")).toContainText("区内 · 强制失误剩余 475.0 ms");
+  await expect(record.locator(".pt-field-readout")).toHaveAttribute("data-broken", "true");
+  await shot("penalty-review");
+  for (const [width, height] of [[1440, 900], [1366, 768], [1280, 720], [1024, 768], [960, 640]]) {
+    await page.setViewportSize({ width, height });
+    const clip = await record.evaluate(el => {
+      const readout = el.querySelector(".pt-field-readout")!.getBoundingClientRect();
+      const view = el.getBoundingClientRect();
+      return Math.max(readout.bottom - view.bottom, view.top - readout.top, el.scrollWidth - el.clientWidth);
+    });
+    expect.soft(clip, width + "×" + height + " shows the penalty without scrolling").toBe(0);
+    if (width === 960) await shot("compact-penalty-review");
+  }
 });
 
 test("shows a successful Flick separately from the broken Field at the same point", async ({ page }) => {

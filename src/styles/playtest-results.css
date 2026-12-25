@@ -130,6 +130,48 @@
   color: var(--pt-sub);
 }
 .pt-sample strong { color: var(--cyan); font-weight: 550; }
+.pt-entry-meta { display: contents; }
+.pt-detail:has(.pt-field-overlay) {
+  padding: clamp(9px, 1.5vh, 15px) clamp(12px, 1.5vw, 20px);
+  .pt-entry-meta { display: flex; flex-wrap: wrap; column-gap: 16px; margin-top: 3px; }
+  .pt-entry-meta p { margin: 0; }
+  .pt-pair { margin-top: 7px; }
+  .pt-trace { padding-top: 7px; margin-top: 9px; }
+  .pt-trace svg, .pt-trace-jumps, .pt-sample { margin-top: 5px; }
+  .pt-sample { line-height: 1.55; }
+}
+.pt-trace:has(.pt-field-overlay) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  container-type: inline-size;
+  > * { grid-column: 1 / -1; }
+  > .pt-row:first-child { gap: 10px; }
+  > .pt-row:first-child small { margin-inline-start: 0; }
+  > .pt-row:first-child:has(~ .pt-trace-jumps) { grid-column: 1; }
+  > .pt-trace-jumps { grid-column: 2; grid-row: 1; margin-top: 0; justify-content: flex-end; }
+  .pt-sample { display: flex; flex-wrap: wrap; column-gap: 12px; }
+  .pt-field-readout { flex-basis: 100%; }
+}
+@container (width < 410px) {
+  .pt-trace > .pt-row:first-child:has(~ .pt-trace-jumps) > span { display: none; }
+}
+@media (max-height: 800px) {
+  .pt-detail:has(.pt-field-overlay) {
+    padding-block: 8px;
+    .pt-trace { margin-top: 5px; padding-top: 4px; }
+    .pt-pair, .pt-trace svg, .pt-sample { margin-top: 3px; }
+  }
+}
+.pt-field-legend { margin-top: 7px; color: var(--pt-sub); font-size: 11px; }
+.pt-field-legend summary { cursor: pointer; line-height: 1.45; }
+.pt-field-legend summary:hover { color: var(--cyan); }
+@media (max-height: 800px) { .pt-field-legend { margin-top: 2px; } }
+.pt-field-readout { color: var(--success); }
+.pt-field-readout[data-warning=true] { color: var(--warning); }
+.pt-field-readout[data-broken=true] { color: #ff8197; }
+.pt-handoff .pt-row { flex-wrap: wrap; gap: 4px; }
+.pt-handoff .pt-row small { color: var(--pt-sub); }
 .pt-analysis { display: grid; gap: 12px; }
 .pt-analysis-head { color: var(--text-secondary); justify-content: space-between; gap: 10px; }
 .pt-analysis-head h3 { color: white; }
