@@ -50,7 +50,7 @@ describe("device preferences", () => {
       prerollUs: T, hud: "compact", earlyLate: false, musicVolume: 0.6, feedbackVolume: 0.11, metronome: true,
       reducedMotion: true,
     };
-    const migrated = { ...DEFAULT_PLAYTEST, ...legacy, version: 3, audioOffsetUs: newUs, keyHints: "always" };
+    const migrated = { ...DEFAULT_PLAYTEST, ...legacy, version: 4, audioOffsetUs: newUs, keyHints: "always" };
     const app = { ...DEFAULT_APP_PREFERENCES, hitSoundVolume: 0.8, metronomeVolume: 0.4, layout: { timelineHeight: 187 } };
     let contents = JSON.stringify({ ...app, playtest: legacy });
     const desktop = createDesktopAppDataRepository(async (cmd, args) => {
@@ -74,9 +74,18 @@ describe("device preferences", () => {
     expect(localStorage.getItem(AUTOSAVE_STORAGE_KEY)).toBe("untouched");
     localStorage.clear();
   });
+  it("upgrades v3 without replacing custom sensitivity and accepts opting out of raw motion", () => {
+    const { unadjustedMovement, ...prior } = DEFAULT_PLAYTEST;
+    const v3 = { ...prior, version: 3, sensitivity: 2.37, mirror: true, audioOffsetUs: -37_000 };
+    const next = playtestPreferencesSchema.parse(v3);
+    expect(unadjustedMovement).toBe(true);
+    expect(next).toEqual({ ...v3, version: 4, unadjustedMovement: true });
+    expect(playtestPreferencesSchema.parse({ ...next, unadjustedMovement: false }).unadjustedMovement).toBe(false);
+    expect(playtestPreferencesSchema.safeParse({ ...next, unadjustedMovement: "false" }).success).toBe(false);
+  });
   it("round-trips separate volumes, key hints and timing indicators in the current settings", async () => {
     expect(DEFAULT_PLAYTEST).toMatchObject({
-      version: 3, keyHints: "start", earlyLatePosition: "default", earlyLate: true, exactEarlyLate: true, mirror: false,
+      version: 4, keyHints: "start", earlyLatePosition: "default", earlyLate: true, exactEarlyLate: true, mirror: false,
       masterVolume: 1, tapVolume: 1, holdVolume: 1, flickVolume: 1, skyVolume: 1,
     });
     const playtest = playtestPreferencesSchema.parse({

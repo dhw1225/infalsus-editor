@@ -31,6 +31,7 @@ export interface RoundResult {
 interface Presentation {
   notify: () => void;
   paint: (runner: PlayRunner) => void;
+  cursor?: (x: number) => void;
   bounds: () => PointerBounds;
   error: (message: string) => void;
 }
@@ -96,7 +97,7 @@ export class PlayRunner {
     this.repeat = !recording && plan.repeat;
     this.output = new OutputClock(audio.resources.context);
     this.controls = new PlayControls(host, plan.prefs, !!recording, {
-      timestamp: this.timestamp, push: this.push, pause: this.pause,
+      timestamp: this.timestamp, push: this.push, cursor: view.cursor, pause: this.pause,
       retry: this.retry, change: view.notify, bounds: view.bounds, stopAfterRound: this.stopAfterRound,
     });
   }

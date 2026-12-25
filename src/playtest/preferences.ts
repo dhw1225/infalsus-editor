@@ -68,7 +68,12 @@ const preferencesV3 = preferencesV2.extend({
   mirror: z.boolean(),
 });
 
-export type PlaytestPreferences = z.infer<typeof preferencesV3>;
+const preferencesV4 = preferencesV3.extend({
+  version: z.literal(4),
+  unadjustedMovement: z.boolean(),
+});
+
+export type PlaytestPreferences = z.infer<typeof preferencesV4>;
 
 const newDefaults = {
   masterVolume: 1, tapVolume: 1, holdVolume: 1, flickVolume: 1, skyVolume: 1,
@@ -76,9 +81,10 @@ const newDefaults = {
 } as const;
 
 export const playtestPreferencesSchema = z.discriminatedUnion("version", [
-  preferencesV3, preferencesV2, preferencesV1,
+  preferencesV4, preferencesV3, preferencesV2, preferencesV1,
 ]).transform((prefs): PlaytestPreferences => {
-  if (prefs.version === 3) return prefs;
+  if (prefs.version === 4) return prefs;
+  if (prefs.version === 3) return { ...prefs, version: 4, unadjustedMovement: true };
   // Only the first implementation stored music delay. Preserve v2's sign,
   // both versions' existing gain levels and their always-visible key hints.
   let { audioOffsetUs } = prefs;
@@ -86,12 +92,12 @@ export const playtestPreferencesSchema = z.discriminatedUnion("version", [
     const ms = Math.round(Math.abs(audioOffsetUs) / 1000);
     audioOffsetUs = -Math.sign(audioOffsetUs) * ms * 1000 || 0;
   }
-  return { ...prefs, ...newDefaults, version: 3, audioOffsetUs, keyHints: "always" };
+  return { ...prefs, ...newDefaults, version: 4, unadjustedMovement: true, audioOffsetUs, keyHints: "always" };
 });
 
 export const DEFAULT_PLAYTEST: PlaytestPreferences = {
   ...newDefaults,
-  version: 3,
+  version: 4, unadjustedMovement: true,
   bindings: [["ShiftLeft"], ["KeyA"], ["KeyS"], ["KeyD"], ["KeyF"], ["Space"]],
   mode: "manual", pointerMode: "relative", sensitivity: 1,
   audioOffsetUs: 0, inputOffsetUs: 0, visualOffsetUs: 0, prerollUs: 2_000_000,

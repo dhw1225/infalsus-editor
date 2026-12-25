@@ -8,6 +8,8 @@ interface ControlActions {
   /** null updates held controls during a frozen resume. undefined discards stale input. */
   timestamp: (atMs: number) => number | null | undefined;
   push: (event: PlayInput, receivedAtMs: number) => void;
+  /** Visual sample, once per accepted DOM batch. Never advances judgement. */
+  cursor?: (x: number) => void;
   pause: (reason: string) => void;
   retry: () => void;
   stopAfterRound: () => void;
@@ -36,7 +38,10 @@ export class PlayControls {
   private abort?: AbortController;
   private attachedAt = 0;
   private receivedRaw = false;
-  private rawSinceMove = false;
+  private rawThroughMs = -Infinity;
+  private rawBatchMs = -Infinity;
+  private promiseLock = false;
+  private unadjusted = false;
   private rawUsed = false;
   private moveUsed = false;
   private relativeUsed = false;
@@ -67,6 +72,7 @@ export class PlayControls {
     return this.absoluteUsed || this.fallback ? "absolute" : this.prefs.pointerMode;
   }
   get locked() { return this.activeLock; }
+  get rawLock() { return this.activeLock && this.unadjusted; }
   get absoluteFallback() { return this.fallback; }
   get rawX() { return this.sampler.rawX; }
   get x() { return this.sampler.x; }
@@ -125,26 +131,32 @@ export class PlayControls {
     if (this.prefs.pointerMode === "relative" && !this.fallback && !this.activeLock) return;
     const raw = event.type === "pointerrawupdate";
     const now = performance.now();
-    if (eventPerformanceMs(event.timeStamp, now, performance.timeOrigin) < this.attachedAt) return;
-    if (!raw && this.rawSinceMove) {
-      // Pointer Events 3 pairs one or more raw updates with their aggregate
-      // pointermove. If raw updates subsequently stop, resume pointermove.
-      this.rawSinceMove = false;
-      return;
-    }
+    const at = eventPerformanceMs(event.timeStamp, now, performance.timeOrigin);
+    if (at < this.attachedAt) return;
+    // A pointermove normally repeats the raw samples. A switch to move-only
+    // delivery can also append new samples to that batch. Keep the new tail.
     const samples = coalesced(event);
+    // A delayed outer event can be newer than its last hardware sample.
+    // Compare aggregate to aggregate, individual samples to individual samples.
+    const covered = raw ? -Infinity : samples[0] === event ? this.rawBatchMs : this.rawThroughMs;
+    if (!raw) this.rawBatchMs = this.rawThroughMs = -Infinity;
     // On entering pointer lock Chromium can emit a zero-distance first raw
     // packet while the corresponding pointermove carries a real displacement.
     if (raw && !this.receivedRaw && this.activeLock && !samples.some((s) => s.movementX)) return;
     const bounds = this.actions.bounds();
+    const before = this.x;
     for (const sample of samples) {
       const stamp = eventPerformanceMs(sample.timeStamp, now, performance.timeOrigin);
-      if (stamp < this.attachedAt) continue;
+      if (stamp < this.attachedAt || stamp <= covered) continue;
       const timeUs = this.actions.timestamp(stamp);
       if (timeUs === undefined || (timeUs === null && this.resume?.moved)) continue;
       const motion = this.sampler.sample(sample, timeUs ?? 0, Math.round(stamp * 1_000), this.activeLock, bounds);
       if (!motion) continue;
-      if (raw) this.receivedRaw = this.rawSinceMove = true;
+      if (raw) {
+        this.receivedRaw = true;
+        this.rawThroughMs = Math.max(this.rawThroughMs, stamp);
+        this.rawBatchMs = Math.max(this.rawBatchMs, at, stamp);
+      }
       if (timeUs !== null) {
         if (this.resume) this.resume.moved = true;
         if (raw) this.rawUsed = true;
@@ -154,6 +166,7 @@ export class PlayControls {
         this.actions.push(motion, now);
       } else if (this.resume) this.resume.x = motion.x;
     }
+    if (this.abort && before !== this.x) this.actions.cursor?.(this.x);
     recordPerformance("playtest-pointer-batch-ms", performance.now() - now);
   };
 
@@ -171,11 +184,36 @@ export class PlayControls {
     this.actions.change();
   };
 
+  private requestLock(signal: AbortSignal, unadjusted: boolean) {
+    const rejected = (error: unknown) => {
+      if (signal.aborted) return;
+      // DOMException need not share this realm's Error prototype.
+      const name = error && typeof error === "object" && "name" in error ? error.name : undefined;
+      if (unadjusted && (name === "TypeError" || name === "NotSupportedError")) {
+        this.requestLock(signal, false);
+      } else this.lockError();
+    };
+    try {
+      const request = unadjusted ? this.host.requestPointerLock({ unadjustedMovement: true })
+        : this.host.requestPointerLock();
+      // Legacy implementations return void and communicate only via events.
+      this.promiseLock = !!request;
+      this.unadjusted = unadjusted && this.promiseLock;
+      void request?.then(() => {
+        if (signal.aborted && !lockOwners.has(this.host) && document.pointerLockElement === this.host) {
+          document.exitPointerLock();
+        }
+      }, rejected);
+    } catch (error) {
+      rejected(error);
+    }
+  }
+
   reset(x?: number) {
     this.sampler.reset(x);
     this.resume = x === undefined ? undefined : { keys: new Set(), x, freshKeys: new Set(), moved: false };
     this.pressed.clear();
-    this.rawSinceMove = false;
+    this.rawBatchMs = this.rawThroughMs = -Infinity;
     this.receivedRaw = false;
     // A resume supplies the previous cursor position and keeps diagnostics
     // for the entire round. A retry or loop starts a fresh sample history.
@@ -189,6 +227,7 @@ export class PlayControls {
   attach(x?: number) {
     this.reset(x);
     if (this.abort) return;
+    this.unadjusted = this.promiseLock = false;
     this.fallback = false;
     this.abort = new AbortController();
     const { signal } = this.abort;
@@ -213,24 +252,16 @@ export class PlayControls {
     if (this.prefs.pointerMode !== "relative") return;
     lockOwners.set(this.host, signal);
     document.addEventListener("pointerlockchange", this.lockChanged, { signal });
-    document.addEventListener("pointerlockerror", this.lockError, { signal });
+    document.addEventListener("pointerlockerror", () => {
+      // Promises can reject *and* fire this event, even after a successful
+      // retry without unadjustedMovement. Only handle the failure once.
+      if (!this.promiseLock) this.lockError();
+    }, { signal });
     // Keep the request in the original user gesture. Browsers can reject
     // after Escape or when an embedded WebView disallows pointer lock.
-    try {
-      if (document.pointerLockElement === this.host) this.activeLock = true;
-      else if (this.host.requestPointerLock) {
-        const pending = this.host.requestPointerLock();
-        void pending?.then(() => {
-          if (signal.aborted && !lockOwners.has(this.host) && document.pointerLockElement === this.host) {
-            document.exitPointerLock();
-          }
-        }, () => {
-          if (!signal.aborted) this.lockError();
-        });
-      } else this.lockError();
-    } catch {
-      this.lockError();
-    }
+    if (document.pointerLockElement === this.host) this.activeLock = true;
+    else if (typeof this.host.requestPointerLock === "function") this.requestLock(signal, this.prefs.unadjustedMovement);
+    else this.lockError();
   }
 
   detach() {

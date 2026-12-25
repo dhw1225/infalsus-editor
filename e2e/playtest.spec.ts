@@ -608,7 +608,7 @@ test("applies release device settings and mirrors a full-screen session without 
   await offset.fill("0");
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"),
     PLAYTEST_STORAGE_KEY)).toMatchObject({
-    version: 3, masterVolume: .31, tapVolume: .45, skyVolume: .15, mirror: true, audioOffsetUs: 0,
+    version: 4, unadjustedMovement: true, masterVolume: .31, tapVolume: .45, skyVolume: .15, mirror: true, audioOffsetUs: 0,
     earlyLatePosition: "center", exactEarlyLate: true, keyHints: "start",
   });
   await page.getByRole("button", { name: /全屏试玩/ }).click();

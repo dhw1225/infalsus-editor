@@ -35,7 +35,7 @@ function startCheck(
   const start = performance.now();
   let running = true;
   let seen = 0, peak = 0, ticket = 0, refreshAt = 0;
-  let x = -1;
+  const move = (x: number) => bar.style.setProperty("--cursor", (100 * x / SKY_SCALE) + "%");
   let bounds = { left: 0, right: 0, fitScale: 1 };
   const measure = () => {
     const { left, right } = bar.getBoundingClientRect();
@@ -50,7 +50,7 @@ function startCheck(
       seconds: Math.min(30, Math.floor((performance.now() - start) / 1000)),
       mode: controls.absoluteFallback ? "已回退到绝对位置"
         : !running ? (prefs.pointerMode === "relative" ? "相对移动" : "绝对位置")
-        : controls.locked ? "相对移动 · 已锁定"
+        : controls.locked ? (controls.rawLock ? "已锁定 · 原始位移" : "已锁定 · 系统位移")
           : prefs.pointerMode === "relative" ? "等待锁定" : "绝对位置",
       source: controls.source, count: samples.length,
       stats: running ? undefined : deviceIntervals(samples),
@@ -69,6 +69,7 @@ function startCheck(
   };
   const controls = new PlayControls(host, { ...prefs, mode: "manual" }, false, {
     bounds: () => bounds,
+    cursor: move,
     timestamp: (stamp) => stamp <= start + limitMs ? Math.round(stamp * 1000) : undefined,
     push: (event) => {
       if (event.kind !== "move") { read(); return; }
@@ -78,10 +79,6 @@ function startCheck(
   });
   const tick = () => {
     const now = performance.now();
-    if (controls.x !== x) {
-      x = controls.x;
-      bar.style.setProperty("--cursor", (100 * x / SKY_SCALE) + "%");
-    }
     if (now >= start + limitMs || samples.length >= packetLimit) { stop(); return; }
     if (now >= refreshAt) {
       refreshAt = now + 250;
@@ -95,6 +92,7 @@ function startCheck(
   window.addEventListener("scroll", measure, true);
   measure();
   controls.attach();
+  move(controls.x);
   tick();
   return stop;
 }

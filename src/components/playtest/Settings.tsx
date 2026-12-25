@@ -81,6 +81,11 @@ function Bindings({ prefs, update }: { prefs: PlaytestPreferences; update: Updat
           onChange={(e) => update({ sensitivity: e.target.valueAsNumber })} />
         <output>{prefs.sensitivity.toFixed(2)}×</output>
       </label>
+      <div className="pt-options">
+        <label><input type="checkbox" checked={prefs.unadjustedMovement}
+          onChange={(e) => update({ unadjustedMovement: e.target.checked })} />原始鼠标输入</label>
+        <small>绕过系统加速。设备不支持时沿用系统设置。</small>
+      </div>
       <p>按 Esc 暂停并释放鼠标。无法锁定时，光标会跟随指针。</p>
     </> : <p>左右移动鼠标就能控制 SKY 光标，无需点击。</p>}
   </>;

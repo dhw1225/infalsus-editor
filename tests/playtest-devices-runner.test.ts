@@ -58,7 +58,7 @@ function device(
     prefs: { ...DEFAULT_PLAYTEST, prerollUs: 0, pointerMode: "absolute", ...preferences }, ...options,
   };
   const view = {
-    paint: vi.fn(), notify: vi.fn(), error: vi.fn(),
+    paint: vi.fn(), cursor: vi.fn(), notify: vi.fn(), error: vi.fn(),
     bounds: vi.fn(() => ({ left: 0, right: 1000, fitScale: 1 })),
   };
   const run = new PlayRunner(source, plan, audio, host, view, recording);
@@ -488,6 +488,114 @@ describe("DOM input to the audio-clock playtest", () => {
 });
 
 describe("playtest input ownership and round boundaries", () => {
+  it.each(["relative", "absolute"] as const)("moves the %s indicator synchronously once per batch and scores all samples", async pointerMode => {
+    const lock = lockAPI();
+    const { run, host, at, frame, pointer, view } = device([flick("f", "right", T, 780_000, 20_000)],
+      { pointerMode });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    if (pointerMode === "relative") lock.set(host);
+    const before = view.paint.mock.calls.length;
+    // Both batches arrive together. Only the last two move samples are new.
+    at(6028);
+    pointer("pointerrawupdate", { getCoalescedEvents: () => [
+      { timeStamp: 6026, clientX: 300, movementX: -1000 },
+      { timeStamp: 6024, clientX: 530, movementX: 60 },
+      { timeStamp: 6025, clientX: 800, movementX: 540 },
+    ] });
+    expect(view.cursor.mock.calls).toEqual([[300_000]]);
+    expect(run.session.pending).toBe(3);
+    expect(run.session.state.x).toBe(500_000);
+    expect(view.paint).toHaveBeenCalledTimes(before);
+    pointer("pointermove", { getCoalescedEvents: () => [
+      { timeStamp: 6025, clientX: 800, movementX: 540 },
+      { timeStamp: 6026, clientX: 300, movementX: -1000 },
+      { timeStamp: 6027, clientX: 280, movementX: -40 },
+      { timeStamp: 6028, clientX: 470, movementX: 380 },
+    ] });
+    expect(view.cursor.mock.calls).toEqual([[300_000], [470_000]]);
+    expect(run.session.pending).toBe(5);
+    frame(6030);
+    expect(run.session.state.x).toBe(470_000);
+    expect(run.session.state.events[0]).toMatchObject({ grade: "exactPlus", evidenceUs: T });
+    frame(7450);
+    expect(replay(run.chart, run.result!.recording).finish()).toEqual(run.session.state.events);
+  });
+
+  it("keeps a late absolute sample in judgement without snapping the live cursor back", async () => {
+    const { run, at, frame, pointer, view } = device([flick()]);
+    await run.start();
+    at(6040);
+    pointer("pointerrawupdate", { clientX: 650 });
+    pointer("pointerrawupdate", { timeStamp: 6020, clientX: 320 });
+    expect(view.cursor.mock.calls).toEqual([[650_000]]);
+    frame(6050);
+    expect(run.session.state.x).toBe(650_000);
+    expect(run.session.inputs).toMatchObject([{ x: 320_000 }, { x: 650_000 }]);
+    run.pause();
+    pointer("pointermove", { clientX: 900 });
+    expect(view.cursor).toHaveBeenCalledTimes(1);
+    run.resume();
+    await settled();
+    at(6200);
+    pointer("pointermove", { clientX: 780 });
+    expect(view.cursor).toHaveBeenLastCalledWith(780_000);
+    expect(run.phase).toBe("resuming");
+    frame(7300);
+    expect(run.session.state.x).toBe(780_000);
+    run.dispose();
+    pointer("pointermove", { clientX: 110 });
+    expect(view.cursor).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])("requests raw movement only for enabled relative control (%s)", async (enabled) => {
+    const lock = lockAPI();
+    const { run, host } = device([flick()], { pointerMode: "relative", unadjustedMovement: enabled });
+    const acquire = vi.fn(async (_opts?: PointerLockOptions) => {});
+    host.requestPointerLock = acquire;
+    await run.start();
+    expect(acquire.mock.calls).toEqual(enabled ? [[{ unadjustedMovement: true }]] : [[]]);
+    lock.set(host);
+    expect(run.controls.rawLock).toBe(enabled);
+  });
+
+  it("falls back to normal pointer lock if unadjusted movement is unsupported, even with a stray error event", async () => {
+    const lock = lockAPI();
+    const { run, host, pointer, view } = device([flick()], { pointerMode: "relative" });
+    const acquire = vi.fn(async (opts?: PointerLockOptions) => {
+      if (opts?.unadjustedMovement) throw new DOMException("unsupported", "NotSupportedError");
+    });
+    host.requestPointerLock = acquire;
+    await run.start();
+    document.dispatchEvent(new Event("pointerlockerror"));
+    expect(acquire.mock.calls).toEqual([[{ unadjustedMovement: true }], []]);
+    expect(run.controls.absoluteFallback).toBe(false);
+    pointer("pointermove", { clientX: 250 });
+    expect(view.cursor).not.toHaveBeenCalled();
+    lock.set(host);
+    expect(run.controls.rawLock).toBe(false);
+    pointer("pointerrawupdate", { movementX: 160 });
+    expect(view.cursor).toHaveBeenCalledWith(580_000);
+  });
+
+  it("never retries a denied lock or a disposed request", async () => {
+    const { host, run } = device([], { pointerMode: "relative" });
+    const deny = vi.fn(async () => { throw new DOMException("denied", "NotAllowedError"); });
+    host.requestPointerLock = deny;
+    await run.start();
+    expect(deny).toHaveBeenCalledOnce();
+    expect(run.controls.absoluteFallback).toBe(true);
+    run.pause();
+    let reject!: (e: Error) => void;
+    const delayed = vi.fn(() => new Promise<void>((_, fail) => { reject = fail; }));
+    host.requestPointerLock = delayed;
+    run.resume();
+    run.dispose();
+    reject(new DOMException("unsupported", "NotSupportedError"));
+    await settled();
+    expect(delayed).toHaveBeenCalledOnce();
+  });
+
   it("waits for lock, preserves overshoot, and pauses when pointer lock is released", async () => {
     const lock = lockAPI();
     const { run, host, pointer, frame } = device([flick()], { pointerMode: "relative" });

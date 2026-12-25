@@ -109,6 +109,8 @@ export interface ReplaySettings extends RunOptions {
   bindings: readonly (readonly string[])[];
   sensitivity: number;
   pointerMode: string;
+  /** Requested at capture time. Replay consumes the stored movements directly. */
+  unadjustedMovement?: boolean;
 }
 export interface InputRecording {
   rules: string;

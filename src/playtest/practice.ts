@@ -90,6 +90,7 @@ export function settingsFor(plan: PracticePlan): ReplaySettings {
     mode: prefs.mode, rate, chartSpeed, audioOffsetUs: prefs.audioOffsetUs, visualOffsetUs: prefs.visualOffsetUs,
     inputOffsetUs: prefs.inputOffsetUs, bindings: prefs.bindings, sensitivity: prefs.sensitivity,
     pointerMode: prefs.pointerMode, mirror: prefs.mirror,
+    unadjustedMovement: prefs.pointerMode === "relative" && prefs.unadjustedMovement,
   };
 }
 
