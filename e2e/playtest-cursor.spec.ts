@@ -58,7 +58,7 @@ for (const backend of ["canvas", "webgl"]) {
 }
 
 test("saves the raw mouse preference, updates the input check and follows fast relative moves before a frame", async ({ page }) => {
-  await controlledClock(page);
+  await controlledClock(page, { scriptedLock: true });
   await seedPreferences(page, { pointerMode: "relative", prerollUs: 0 });
   await imports(page, "chart(120,4)\ntap(5000,1,0)", "Lock", "/?visual-test=1&renderer=canvas");
   await openSetup(page);

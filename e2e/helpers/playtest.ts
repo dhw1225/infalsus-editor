@@ -52,8 +52,8 @@ declare global { interface Window { studioAudioMs: number } }
 
 // Only deterministic workflow/screenshot tests use this clock. Hardware sampling
 // and dispatch performance must never be measured under these replacements.
-export async function controlledClock(page: Page) {
-  await page.addInitScript(() => {
+export async function controlledClock(page: Page, { scriptedLock = false } = {}) {
+  await page.addInitScript((isolateMouse) => {
     window.studioAudioMs = 20_000;
     Object.defineProperty(performance, "now", { value: () => window.studioAudioMs });
     Object.defineProperty(Event.prototype, "timeStamp", { get: () => window.studioAudioMs });
@@ -61,7 +61,17 @@ export async function controlledClock(page: Page) {
       currentTime: { get: () => window.studioAudioMs / 1000 },
       getOutputTimestamp: { value: () => ({ contextTime: window.studioAudioMs / 1000, performanceTime: window.studioAudioMs }) },
     });
-  });
+    // On Windows, an unadjusted lock can receive desktop motion even in
+    // headless Chromium. Keep scripted trajectories isolated from that mouse.
+    // The real pointer-lock and page.mouse integration tests do not opt in.
+    if (isolateMouse) {
+      const isolate = (event: Event) => {
+        if (document.pointerLockElement && event.isTrusted) event.stopImmediatePropagation();
+      };
+      window.addEventListener("pointerrawupdate", isolate, true);
+      window.addEventListener("pointermove", isolate, true);
+    }
+  }, scriptedLock);
 }
 
 export async function advance(page: Page, ms: number) {

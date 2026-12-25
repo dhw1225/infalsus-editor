@@ -341,7 +341,7 @@ test("does not paint an inverted strip as a playable Field", async ({ page }) =>
 });
 
 test("explains relative swipes at the edge without moving the Field contact", async ({ page }) => {
-  await controlledClock(page);
+  await controlledClock(page, { scriptedLock: true });
   await seedPreferences(page, { pointerMode: "relative", sensitivity: 1, mode: "manual", prerollUs: 0 });
   await imports(page, [
     "chart(150,4)", "skyarea(600,5,100,10,5,100,10,0,0,800,1)", "flick(1000,10,100,10,16)",
@@ -370,7 +370,7 @@ test("explains relative swipes at the edge without moving the Field contact", as
 });
 
 test("keeps subpixel reversals and restrained strokes in order with Chromium pointer lock", async ({ page }) => {
-  await controlledClock(page);
+  await controlledClock(page, { scriptedLock: true });
   await seedPreferences(page, { pointerMode: "relative", sensitivity: .6671, mode: "manual", prerollUs: 0 });
   const times = Array.from({ length: 16 }, (_, i) => 1400 + i * 40);
   await imports(page, [
