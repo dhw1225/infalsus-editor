@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  compilePlayChart, fieldReading, fieldUnderFlick, PlaySession, replay, ReviewIndex, traceFor, traceIndex,
+  compilePlayChart, displacedSwipe, fieldReading, fieldUnderFlick, PlaySession, replay, ReviewIndex, traceFor, traceIndex,
   type Judgement, type PlayInput, type RunOptions, type PlayRange,
 } from "../src/core/playtest";
 import type { NoteV1 } from "../src/core";
@@ -95,6 +95,58 @@ function context(session: PlaySession, e: Judgement) {
     span, samples: fieldUnderFlick(session, e.target, span, first, last),
   }));
   return { points, overlays };
+}
+
+for (const side of ["left", "right"] as const) {
+  const axis = (x: number) => side === "left" ? x : T - x;
+  const packet = (at: number, from: number, to: number) => {
+    const rawX = axis(to);
+    const x = Math.max(0, Math.min(T, rawX));
+    return { ...move(at, x), dx: rawX - axis(from), ...(x !== rawX && { rawX }) };
+  };
+  const edge = flick("edge", side, T, axis(100_000), 100_000);
+  const field = sky(segment("field", T - 400_000, T + 250_000, point(axis(50_000), 100_000)));
+  it("shows the effective " + side + " swipe even when the visible cursor stays at the edge", () => {
+    const { session, event, hits } = review([edge, field], [
+      packet(T - 500_000, 500_000, -20_000), packet(T, -20_000, -80_000),
+    ]);
+    const hit = event("edge");
+    expect(hit).toMatchObject({ grade: "exactPlus", inputIndex: 1, sweepEndX: axis(0) });
+    const { points, overlays } = context(session, hit);
+    expect(points.every(p => p.x === axis(0) / T)).toBe(true);
+    expect(displacedSwipe(session, hit)).toEqual({ from: axis(60_000) / T, to: axis(0) / T, raw: axis(-80_000) / T });
+    const p = points[traceIndex(points, T, hit.inputIndex)];
+    expect(fieldReading(overlays[0], p)).toMatchObject({ inside: true, safe: { remainingSafeUs: 300_000 } });
+    expect(hits.every(h => h.grade === "exactPlus")).toBe(true);
+    expect(replay(session.chart, session.recording(settings)).finish()).toEqual(hits);
+  });
+
+  it("keeps the displaced " + side + " packet selected by a later probe across rollback and reversal", () => {
+    const note = flick("earlier", side, T, axis(180_000), 20_000);
+    const back = flick("back", side === "left" ? "right" : "left", T + 100_000, axis(10_000), 10_000);
+    const packets = [packet(T - 400_000, 500_000, 100_000), packet(T - 30_000, 100_000, 50_000),
+      packet(T, 50_000, -100_000), packet(T + 100_000, -100_000, 20_000)];
+    const { session, event, hits } = review([note, back], packets);
+    const hit = event("earlier");
+    expect(hit).toMatchObject({ inputIndex: 1, sweepEndX: axis(150_000), errorUs: -30_000, evidenceUs: T });
+    expect(displacedSwipe(session, hit)).toEqual({ from: axis(200_000) / T, to: axis(150_000) / T, raw: axis(50_000) / T });
+    expect(displacedSwipe(session, event("back"))).toEqual({ from: axis(-100_000) / T,
+      to: axis(20_000) / T, raw: axis(20_000) / T });
+    const late = new PlaySession(session.chart);
+    late.feed([packets[0], packets[2], packets[3]]);
+    late.advance(T + 150_000);
+    late.push(packets[1]);
+    expect(late.finish()).toEqual(hits);
+  });
+
+  it("does not invent a separate " + side + " range for ordinary motion, a miss or assistance", () => {
+    for (const mode of ["manual", "auto"] as const) {
+      for (const inputs of [[], [packet(T, 500_000, 0)]]) {
+        const { session, event } = review([edge], inputs, { mode });
+        expect(displacedSwipe(session, event("edge"))).toBeUndefined();
+      }
+    }
+  });
 }
 
 describe("underlying Fields at the physical Flick packet", () => {

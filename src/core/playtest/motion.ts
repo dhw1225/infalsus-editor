@@ -174,6 +174,13 @@ export class SwipeHistory {
     return typeof result === "string" ? result : "hit";
   }
 
+  /** The retained path ends at the clamped cursor. When a relative mouse
+   * has overshot an edge, a packet's part of this path can be displaced
+   * from the cursor positions at which the packet was originally seen. */
+  packetEnd(packet: Packet, x: number): number {
+    return x - (this.samples[this.samples.length - 1].end - packet.end);
+  }
+
   probe(target: Flick, timeUs: number, x: number): Exclude<Sweep, "hit"> | Packet {
     const from = this.origin(timeUs, x);
     if (Math.abs(this.probeDx) <= FLICK_MIN_PPM) return "no-motion";
@@ -190,7 +197,7 @@ export class SwipeHistory {
     while (low + 1 < high) {
       const mid = (low + high) >>> 1;
       const packet = this.samples[mid];
-      const start = x - (last.end - packet.end + packet.motion.dx);
+      const start = this.packetEnd(packet, x) - packet.motion.dx;
       if (intersectsSweep(target.left, target.right, start, x)) low = mid;
       else high = mid;
     }

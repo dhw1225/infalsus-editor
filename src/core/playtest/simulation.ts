@@ -13,6 +13,7 @@ interface FlickCandidate {
   evidenceUs?: number;
   physicalUs?: number;
   inputIndex?: number;
+  sweepEndX?: number;
   reason: Exclude<Sweep, "hit">;
 }
 
@@ -188,6 +189,7 @@ class Evaluation {
         candidate.evidenceUs = this.at;
         candidate.physicalUs = result.motion.timeUs;
         candidate.inputIndex = result.inputIndex;
+        candidate.sweepEndX = this.motion.packetEnd(result, this.x);
       }
     } else if (result === "direction" || (result === "outside" && candidate.reason === "no-motion")) {
       candidate.reason = result;
@@ -196,7 +198,8 @@ class Evaluation {
     if (grade && physicalUs !== undefined && evidenceUs !== undefined) {
       // A swipe on the early side stays provisional through the target instant.
       if (elapsed > 0 && (grade === "exactPlus" || evidenceUs > target.timeUs || elapsed > F.exact)) {
-        this.record(target, { grade, evidenceUs, errorUs: physicalUs - target.timeUs, inputIndex: candidate.inputIndex });
+        this.record(target, { grade, evidenceUs, errorUs: physicalUs - target.timeUs,
+          inputIndex: candidate.inputIndex, sweepEndX: candidate.sweepEndX });
       }
     } else if (elapsed > F.near) {
       this.record(target, { grade: "break", reason: candidate.reason });

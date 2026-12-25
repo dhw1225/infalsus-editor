@@ -340,6 +340,35 @@ test("does not paint an inverted strip as a playable Field", async ({ page }) =>
   await expect(page.locator(".pt-sample")).toContainText("当前无可接范围");
 });
 
+test("explains relative swipes at the edge without moving the Field contact", async ({ page }) => {
+  await controlledClock(page);
+  await seedPreferences(page, { pointerMode: "relative", sensitivity: 1, mode: "manual", prerollUs: 0 });
+  await imports(page, [
+    "chart(150,4)", "skyarea(600,5,100,10,5,100,10,0,0,800,1)", "flick(1000,10,100,10,16)",
+  ].join("\n"), "Edge contact", "/?visual-test=1&renderer=canvas");
+  await openSetup(page);
+  await launch(page);
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement?.className)).toBe("pt-field");
+  const field = page.locator(".pt-field");
+  for (const [dt, movementX] of [[425, -1040], [600, -120]]) {
+    await advance(page, dt);
+    await field.evaluate((el, movementX) => el.dispatchEvent(new PointerEvent("pointerrawupdate",
+      { pointerType: "mouse", movementX, bubbles: true })), movementX);
+    await advance(page, 0);
+    await expect(field).toHaveAttribute("data-cursor", "0.00000");
+  }
+  await advance(page, 25);
+  await expect(field).toHaveAttribute("data-sky-status", "inside");
+  await expect(page.locator(".pt-hud")).toHaveAttribute("data-breaks", "0");
+  await advance(page, 800);
+  await button(page, "判定记录").click();
+  await page.getByLabel("音符筛选").selectOption("flick");
+  await button(page, "划动 0.0 ms").click();
+  await expect(page.locator(".pt-sweep-readout")).toHaveText("贴边划动 · 原始位置 -8.0% · 判定扫过 6.0% → 0.0%");
+  await expect(page.locator(".pt-field-readout")).toContainText("区内 · 安全 300.0 ms");
+  await expect(page).toHaveScreenshot("canvas-edge-sweep.png", { animations: "disabled", maxDiffPixels: 650, timeout: 15_000 });
+});
+
 test("keeps subpixel reversals and restrained strokes in order with Chromium pointer lock", async ({ page }) => {
   await controlledClock(page);
   await seedPreferences(page, { pointerMode: "relative", sensitivity: .6671, mode: "manual", prerollUs: 0 });

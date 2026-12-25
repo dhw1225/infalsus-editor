@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { SKY_AREA_SAFE_DURATION_US } from "../../core";
 import {
-  ERROR_BIN_US, ERROR_RADIUS, emptyFieldBand, analyze, fieldReading, fieldUnderFlick, traceFor, traceIndex,
+  ERROR_BIN_US, ERROR_RADIUS, emptyFieldBand, analyze, displacedSwipe, fieldReading, fieldUnderFlick, traceFor, traceIndex,
   type Family, type Judgement, type ReviewIndex, type FieldOverlay, type TracePoint,
 } from "../../core/playtest";
 import { visibleBand } from "../../playtest/fieldBand";
@@ -11,6 +11,7 @@ import type { RoundResult } from "../../playtest/runner";
 export const names: Record<Family, string> = { tap: "Tap", hold: "Hold", flick: "Flick", sky: "SkyArea" };
 
 const percent = (value: number) => (value * 100).toFixed(1) + "%";
+type DisplacedSwipe = ReturnType<typeof displacedSwipe>;
 
 function FieldReadout({ reading, startUs }: {
   reading: NonNullable<ReturnType<typeof fieldReading>>; startUs?: number;
@@ -26,9 +27,10 @@ function FieldReadout({ reading, startUs }: {
 
 /** Zoom a short in-Field brush and keep the entire sweep and both bands
  * visible. Absolute percentage labels keep different records comparable. */
-function traceAxis(points: TracePoint[], overlays: FieldOverlay[]) {
-  if (!overlays.length) return { bottom: 0, top: 100 };
-  let lo = 1, hi = 0;
+function traceAxis(points: TracePoint[], overlays: FieldOverlay[], sweep: DisplacedSwipe) {
+  if (!overlays.length && !sweep) return { bottom: 0, top: 100 };
+  let lo = sweep ? Math.max(0, Math.min(sweep.from, sweep.to)) : 1;
+  let hi = sweep ? Math.min(1, Math.max(sweep.from, sweep.to)) : 0;
   for (const samples of [points, ...overlays.map(o => o.samples)]) {
     for (const p of samples) {
       lo = Math.min(lo, p.left, p.right, p.x);
@@ -41,8 +43,9 @@ function traceAxis(points: TracePoint[], overlays: FieldOverlay[]) {
   return { bottom, top };
 }
 
-function TraceProbe({ points, event, overlays, project, children }: {
-  points: TracePoint[]; event: Judgement; overlays: FieldOverlay[]; project: (x: number) => number; children: ReactNode;
+function TraceProbe({ points, event, overlays, project, sweep, children }: {
+  points: TracePoint[]; event: Judgement; overlays: FieldOverlay[]; project: (x: number) => number;
+  sweep: DisplacedSwipe; children: ReactNode;
 }) {
   const { target: { timeUs: atUs }, evidenceUs, errorUs } = event;
   const inputUs = errorUs === undefined ? undefined : atUs + errorUs;
@@ -95,6 +98,7 @@ function TraceProbe({ points, event, overlays, project, children }: {
     </div>}
     <output className="pt-sample">
       <strong>{label}</strong>
+      {hit && sweep && <span className="pt-sweep-readout">贴边划动 · 原始位置 {percent(sweep.raw)} · 判定扫过 {percent(sweep.from)} → {percent(sweep.to)}</span>}
       <span>{!!overlays.length && "Flick "}{emptyFieldBand(p) ? "边界交叉，当前无可接范围" : "范围 " + percent(p.left) + " – " + percent(p.right)}
         {p.safeUs !== undefined && <> · 安全 {(p.safeUs / 1000).toFixed(1)} ms · 强制 {((p.forcedUs ?? 0) / 1000).toFixed(1)} ms</>}
       </span>
@@ -120,8 +124,9 @@ export function Trace({ result, event, review }: { result: RoundResult; event: J
   const first = points[0].timeUs;
   const last = points.at(-1)!.timeUs;
   const x = (time: number) => Math.round(4000 * (time - first) / Math.max(1, last - first)) / 10;
-  const { bottom, top } = traceAxis(points, overlays);
-  const project = (ratio: number) => overlays.length
+  const sweep = displacedSwipe(result.session, event);
+  const { bottom, top } = traceAxis(points, overlays, sweep);
+  const project = (ratio: number) => overlays.length || sweep
     ? 8 + 100 * (top - Math.max(bottom, Math.min(top, ratio * 100))) / (top - bottom)
     : 108 - 100 * ratio;
   const y = (ratio: number) => Math.round(project(ratio) * 10) / 10;
@@ -129,6 +134,7 @@ export function Trace({ result, event, review }: { result: RoundResult; event: J
   const sky = target.family === "sky";
   const contact = event.inputIndex === undefined || event.errorUs === undefined ? -1 :
     traceIndex(points, target.timeUs + event.errorUs, event.inputIndex);
+  const sweepX = contact > 0 ? x(points[contact].timeUs) : 0;
   const band = (samples: TracePoint[]) => [...samples.map((p) => xy(p, visibleBand(p).left)),
     ...samples.slice().reverse().map((p) => xy(p, visibleBand(p).right))].join(" ");
   const safetyLine = (samples: TracePoint[]) =>
@@ -146,6 +152,7 @@ export function Trace({ result, event, review }: { result: RoundResult; event: J
   }
   const legend = <>
     <p>青线为输入，紫带为{sky ? "含容差边界" : "目标宽度"}，白线为目标时刻。</p>
+    {sweep && <p>光标停在边缘时仍可有相对位移。金色虚线表示该笔位移参与判定的范围。点「划动」看具体数值。</p>}
     {!!overlays.length && <p>绿带包含 Field 两侧容差，绿线为安全值，橙色为越界，红色为强制失误。</p>}
     {sky && <p>绿线为安全值，橙色为越界，红色为强制失误。短暂越界可能小于一个像素，按 Enter 可回到判定点。</p>}
     {!sky && <p>目标方向 {target.family === "flick" && target.note.direction === "left" ? "向左 ←" : "向右 →"} ·
@@ -153,9 +160,9 @@ export function Trace({ result, event, review }: { result: RoundResult; event: J
       {contact > 0 && "。金圈标记有效划动的落点，扫过目标后可以停在区外。"}</p>}
   </>;
   return <div className="pt-trace">
-    <div className="pt-row"><span>鼠标轨迹</span><small>{overlays.length
+    <div className="pt-row"><span>鼠标轨迹</span><small>{overlays.length || sweep
       ? "纵轴 SKY " + bottom + "% – " + top + "%" : "横轴为时间，纵轴为 SKY 横坐标"}</small></div>
-    <TraceProbe points={points} event={event} overlays={overlays} project={project} key={target.index}>
+    <TraceProbe points={points} event={event} overlays={overlays} project={project} sweep={sweep} key={target.index}>
       <rect width="400" height="116" rx="5" fill="#0a111c" />
       {[8, 58, 108].map((v) => <path key={v} d={"M0 " + v + "h400"} stroke="#213149" />)}
       <polygon points={band(points)} fill="#9070ec" fillOpacity=".23" stroke="#c5a2fc" strokeWidth="1.3" />
@@ -172,8 +179,13 @@ export function Trace({ result, event, review }: { result: RoundResult; event: J
       {event.errorUs !== undefined && <path d={"M" + x(target.timeUs + event.errorUs) + " 0v112"}
         stroke="var(--cyan)" strokeDasharray="2 2" />}
       {contact > 0 && <g stroke="#ffdb82" strokeWidth="2">
-        <path d={"M" + xy(points[contact - 1], points[contact - 1].x) + "L" + xy(points[contact], points[contact].x)} />
-        <circle cx={x(points[contact].timeUs)} cy={y(points[contact].x)} r="3" fill="#0a111c" />
+        {sweep
+          ? <g transform={"translate(" + sweepX + " 0)"}>
+            <path d={`M0 ${y(sweep.from)}V${y(sweep.to)}`} strokeDasharray="4 2" strokeWidth="3" />
+            <path d={`M-4 ${y(sweep.from)}h8M-4 ${y(sweep.to)}h8`} />
+          </g>
+          : <path d={"M" + xy(points[contact - 1], points[contact - 1].x) + "L" + xy(points[contact], points[contact].x)} />}
+        <circle cx={sweepX} cy={y(points[contact].x)} r="3" fill="#0a111c" />
       </g>}
       {event.evidenceUs !== undefined && event.evidenceUs !== target.timeUs &&
         event.evidenceUs - target.timeUs !== event.errorUs &&

@@ -130,6 +130,7 @@
   color: var(--pt-sub);
 }
 .pt-sample strong { color: var(--cyan); font-weight: 550; }
+.pt-sweep-readout { color: #ffdb82; flex-basis: 100%; }
 .pt-entry-meta { display: contents; }
 .pt-detail:has(.pt-field-overlay) {
   padding: clamp(9px, 1.5vh, 15px) clamp(12px, 1.5vw, 20px);

@@ -1,6 +1,6 @@
 import { skyAreaBoundsAt, updateSkyAreaSafety } from "../skyArea";
 import { FLICK_WINDOWS_US as F, SKY_WINDOWS_US } from "../sampling";
-import { automatic, intersectsSweep, SKY_SCALE, type PlayInput, type SkySpan, type Target } from "./rules";
+import { automatic, intersectsSweep, SKY_SCALE, type Judgement, type PlayInput, type SkySpan, type Target } from "./rules";
 import type { PlaySession } from "./simulation";
 import { SkyTrack } from "./sky";
 
@@ -133,6 +133,19 @@ export function traceIndex(points: readonly TracePoint[], timeUs: number, inputI
 }
 
 export interface FieldOverlay { span: SkySpan; samples: TracePoint[] }
+
+/** Only show an additional range when clipping actually changed the
+ * effective piece of the swipe. Field tracking always sees the cursor. */
+export function displacedSwipe(session: PlaySession, event: Judgement) {
+  if (event.inputIndex === undefined || event.sweepEndX === undefined) return;
+  const packet = session.inputs[event.inputIndex];
+  if (packet?.kind !== "move") return;
+  const raw = packet.rawX ?? packet.x;
+  const from = event.sweepEndX - packet.dx;
+  const visibleFrom = Math.max(0, Math.min(SKY_SCALE, raw - packet.dx));
+  if (event.sweepEndX === packet.x && from === visibleFrom) return;
+  return { from: from / SKY_SCALE, to: event.sweepEndX / SKY_SCALE, raw: raw / SKY_SCALE };
+}
 
 export function fieldReading({ span, samples }: FieldOverlay, point: TracePoint) {
   if (!samples.length || point.timeUs < samples[0].timeUs || point.timeUs > samples.at(-1)!.timeUs) return null;

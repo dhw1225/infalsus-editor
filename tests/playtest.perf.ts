@@ -47,7 +47,7 @@ function checkReplay(session: PlaySession) {
       a.score !== b.score || a.combo !== b.combo || a.errorUs !== b.errorUs ||
       a.reason !== b.reason || a.evidenceUs !== b.evidenceUs || a.lane !== b.lane ||
       a.code !== b.code || a.inputIndex !== b.inputIndex || a.interruptedUs !== b.interruptedUs ||
-      a.auto !== b.auto) throw new Error(`Divergent judgement ${i}`);
+      a.sweepEndX !== b.sweepEndX || a.auto !== b.auto) throw new Error(`Divergent judgement ${i}`);
   }
   expect(session.state.score).toEqual(replay.state.score);
   expect(session.state.motion.snapshot()).toEqual(replay.state.motion.snapshot());

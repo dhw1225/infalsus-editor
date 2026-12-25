@@ -152,6 +152,9 @@ export interface Judgement {
   /** Index into this session's stable, time-ordered log. Identifies the
    * actual Flick packet even when several reversals share a timestamp. */
   inputIndex?: number;
+  /** End of the effective packet in SKY_SCALE units at the selected
+   * probe. Can differ from the visible position after edge clipping. */
+  sweepEndX?: number;
   /** First full release that actually downgraded this Hold sample. */
   interruptedUs?: number;
   lane?: number;
