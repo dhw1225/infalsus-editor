@@ -101,11 +101,11 @@ export function EventProperties({ event }: { event: ControlEvent }) {
       {event.type === "scroll-speed" && (
         <Panel className="property-group" title="Track 事件">
           <NumberField positive label="流速倍率" value={event.multiplierMicro / 1_000_000} step={0.05}
-            invalidTitle="无法设置流速倍率" invalidMessage="流速倍率必须是大于 0 的数字。本次修改已被拒绝。"
+            invalidTitle="无法设置流速倍率" invalidMessage="流速倍率须大于 0。"
             onCommit={(value) => update((target) => {
               if (target.type === "scroll-speed") target.multiplierMicro = Math.round(value * 1_000_000);
             })} />
-          <p className="help-text">此倍率写入谱面。顶部的谱面流速只影响编辑器预览。</p>
+          <p className="help-text">此倍率会写入谱面。顶部流速只影响预览。</p>
         </Panel>
       )}
       {event.type === "lane-visibility" && (
@@ -118,7 +118,7 @@ export function EventProperties({ event }: { event: ControlEvent }) {
               if (target.type === "lane-visibility") target.enabled = change.target.checked;
             })} />
           </label>
-          <p className="help-text">写入原生 lane(...)；仅控制编辑器中的轨道视觉，不限制放键。</p>
+          <p className="help-text">lane(...) 只改变轨道显示，仍可放置和击打音符。</p>
         </Panel>
       )}
     </>

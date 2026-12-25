@@ -126,7 +126,7 @@ export function RationalField({ label, value, min, max, batch, onCommit }: Edita
     const raw = draft.trim();
     const invalid = () => showAlert(
       batch ? "无法应用批量修改" : "无法修改坐标",
-      "请输入有效范围内的整数、小数或分数，例如 0、0.5、3/8。",
+      "请输入范围内的数值，如 0、0.5 或 3/8。",
     );
     let parsed: Rational;
     try {
@@ -159,7 +159,7 @@ export function BeatCountField({
     try {
       onCommit(parseBeatCount(draft));
     } catch {
-      showAlert("无法设置持续拍数", "请输入大于 0 的整数、小数或分数，例如 1、0.25、11/4。");
+      showAlert("无法设置持续拍数", "拍数须大于 0，如 1、0.25 或 11/4。");
     }
   };
   return <DraftField type="text" inputMode="decimal" spellCheck={false} label={label} value={value} onSubmit={submit} />;
@@ -189,7 +189,7 @@ export function DurationFields({
         value={microsecondsToMilliseconds(endUs - startUs)}
         step={1}
         invalidTitle="无法设置持续时间"
-        invalidMessage="持续时间必须是大于 0 的数字。本次修改已被拒绝。"
+        invalidMessage="持续时间须大于 0。"
         onCommit={(milliseconds) => onDurationUsChange(
           Math.max(1, millisecondsToMicroseconds(milliseconds)),
         )}

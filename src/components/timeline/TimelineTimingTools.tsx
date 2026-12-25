@@ -164,7 +164,7 @@ export function TimelineTimingTools({
             {WAVEFORM_GAINS.map((gain) => <option key={gain} value={gain}>{gain}×</option>)}
           </select></label>
         </div>
-        {!waveformAvailable && <p className="help-text">导入音频后可在相邻瞬态间跳转。</p>}
+        {!waveformAvailable && <p className="help-text">导入音频后可跳到相邻瞬态。</p>}
       </Panel>
       <Panel className="metronome-group">
         <Button compact icon="tempo" aria-pressed={state.metronomeEnabled}

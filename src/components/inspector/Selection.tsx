@@ -103,7 +103,7 @@ export function MultiSelectionInspector({
             min={0.001}
             step={1}
             invalidTitle="无法设置持续时间"
-            invalidMessage="持续时间必须是大于 0 的数字。"
+            invalidMessage="持续时间须大于 0。"
             onCommit={(value) => apply({ kind: "hold-duration", durationUs: millisecondsToMicroseconds(value) })}
           />
         </>
@@ -135,7 +135,7 @@ export function MultiSelectionInspector({
         </>
       )}
       {(!allGround && !allFlick) && (
-        <p className="help-text">这里只显示选中对象共有的操作。请单选后调整分段几何或控制事件参数。</p>
+        <p className="help-text">单选后可调整分段形状或事件参数。</p>
       )}
     </div>
   );
@@ -174,7 +174,7 @@ export function TimeRangeSelectionPanel() {
     <div className="time-range-panel">
       <div className="subsection-heading time-range-heading"><span>时间范围选择</span><span>{selectedCount} 个对象</span></div>
       <p className="help-text time-range-hint">
-        {phase === "end" ? "请点击画布设置终点" : "可点击画布，或在下方输入完整范围"}
+        {phase === "end" ? "在画布上点选终点" : "点选起止位置，或在下方输入时间"}
       </p>
       <label className="field-row">
         <span>起点 (ms)</span>

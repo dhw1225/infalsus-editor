@@ -46,8 +46,8 @@ export function WelcomeScreen({ onAbout, ...actions }: ProjectActions & { onAbou
         </ProjectFiles>
         <p className="welcome-hint">
           {desktopRuntime
-            ? <>新建时选择存放工程的父目录。<br />打开时选择工程内的 <code>project.ifproj.json</code>。</>
-            : <>保存时下载便携工程，音频和曲绘需单独保留。<br />要直接读写本地工程目录，请使用桌面版。</>}
+            ? <>新建时选择保存位置。<br />打开工程请选择 <code>project.ifproj.json</code>。</>
+            : <>便携工程不含音频和曲绘，请单独保存。<br />桌面版可以直接读写本地工程。</>}
         </p>
       </section>
       <footer className="welcome-footer">
@@ -143,7 +143,7 @@ export function DifficultyDialog({
               onChange={(event) => setFolderOverride(event.target.value === suggestedFolder ? undefined : event.target.value)}
               placeholder="随工程名生成"
             />
-            <small id="project-folder-hint">默认随工程名生成，可单独修改磁盘上的文件夹名。</small>
+            <small id="project-folder-hint">默认与工程同名，可单独修改。</small>
           </label>
         )}
         <div className="dialog-pair">
@@ -166,10 +166,10 @@ export function DifficultyDialog({
           </label>
         </div>
         <p className="dialog-hint">
-          {mode === "add" && "沿用当前谱面的基础 BPM、拍号和偏移。新难度从空谱面开始。"}
-          {isNative && "原生谱面不含曲名、难度和定数，以上信息将写入新工程。"}
-          {mode === "create" && "先选择初始难度，创建后可继续添加其他难度。"}
-          {ownsProject && desktopRuntime && "下一步请选择存放新工程的父目录。"}
+          {mode === "add" && "新难度是空谱面，沿用当前的 BPM、拍号和偏移。"}
+          {isNative && "原生谱面不含曲名、难度和定数。"}
+          {mode === "create" && "以后还可以添加其他难度。"}
+          {ownsProject && desktopRuntime && "下一步选择保存位置。"}
         </p>
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">

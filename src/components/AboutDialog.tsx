@@ -10,12 +10,12 @@ export function AboutDialog({ open, onClose, desktopRuntime }: {
     <Dialog open={open} onClose={onClose} title="In Falsus Chart Studio" className="about-dialog">
       <BrandMark />
       <p className="about-edition">{desktopRuntime ? "桌面版" : "浏览器版"} · v{__APP_VERSION__}</p>
-      <p>这是一个非官方社区制谱工具，与 lowiro 或游戏开发团队无隶属、授权或背书关系。</p>
+      <p>非官方社区制谱工具。<br />与 lowiro 或游戏开发团队无隶属、授权或背书关系。</p>
       <p>
         {desktopRuntime
-          ? "工程保存在你选择的本地目录。应用不会主动扫描游戏安装目录。"
-          : "保存时下载便携工程 JSON，音频和曲绘需另行保留。"}
-        {desktopRuntime ? "偏好与恢复数据保存在本机。" : "偏好与恢复数据保存在当前浏览器。"}
+          ? "工程保存在你选择的文件夹里。应用不会扫描游戏目录。"
+          : "便携工程 JSON 不含音频和曲绘，请单独保存。"}
+        <br />{desktopRuntime ? "偏好与恢复数据保存在本机。" : "偏好与恢复数据保存在当前浏览器。"}
       </p>
       <section className="about-licenses">
         <h3>第三方许可</h3>

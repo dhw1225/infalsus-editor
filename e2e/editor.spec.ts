@@ -967,7 +967,7 @@ test("validates transport controls and previews visual lane events", async ({ pa
   await page.getByRole("button", { name: /轨道显示/ }).click();
   await viewport.click({ position: laneSurfacePoint });
   await expect(page.locator(".inspector-title").getByText("轨道显示", { exact: true })).toBeVisible();
-  await expect(page.getByText("写入原生 lane(...)；仅控制编辑器中的轨道视觉，不限制放键。", { exact: true })).toBeVisible();
+  await expect(page.getByText("lane(...) 只改变轨道显示，仍可放置和击打音符。", { exact: true })).toBeVisible();
   await expect(page.getByText("显示", { exact: true }).locator("..").locator('input[type="checkbox"]')).not.toBeChecked();
   await expect(viewport).toHaveAttribute("data-disabled-lane-intervals", "1");
 

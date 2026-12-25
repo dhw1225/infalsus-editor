@@ -125,7 +125,7 @@ export function EditingControls() {
         </select>
       </div>
       <span className="tool-divider" />
-      <label className="track-speed-control" data-tip="谱面流速" data-detail="仅改变透视区的滚动速度，播放倍率与已写入的 Track 事件保持不变。">
+      <label className="track-speed-control" data-tip="谱面流速" data-detail="调整预览流速，不改变播放倍率或 Track 事件。">
         谱面流速
         <input className="range" aria-label="谱面流速" type="range" min={0.5} max={10} step={0.1} value={state.trackSpeed}
           onChange={(event) => state.setTrackSpeed(Number(event.target.value))} />

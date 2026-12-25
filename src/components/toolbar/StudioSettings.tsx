@@ -40,7 +40,7 @@ export function StudioSettings({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Dialog open={open} title="编辑器设置" onClose={onClose} className="studio-settings">
       <Panel title="工作区" className="layout-settings">
-        <p>拖动分隔线调整检查器宽度与时间轴高度，双击可单独复位。尺寸和折叠状态保存在本机。</p>
+        <p>拖动分隔线调整大小，双击还原。布局自动保存在本机。</p>
         <Button icon="reset" onClick={() => { resetLayout(); onClose(); }}>恢复默认布局</Button>
       </Panel>
       <Panel title="声音"><SoundLevels /></Panel>
