@@ -288,3 +288,47 @@ test("does not paint an inverted strip as a playable Field", async ({ page }) =>
   await first.click();
   await expect(page.locator(".pt-sample")).toContainText("当前无可接范围");
 });
+
+test("keeps subpixel reversals and restrained strokes in order with Chromium pointer lock", async ({ page }) => {
+  await controlledClock(page);
+  await seedPreferences(page, { pointerMode: "relative", sensitivity: .6671, mode: "manual", prerollUs: 0 });
+  const times = Array.from({ length: 16 }, (_, i) => 1400 + i * 40);
+  await imports(page, [
+    "chart(150,4)", "flick(1000,50,100,10,4)", "skyarea(1360,50,100,10,50,100,10,0,0,800,1)",
+    ...times.map((t, i) => "flick(" + t + "," + (i % 2 ? "38,100,20,16" : "62,100,20,4") + ")"),
+  ].join("\n"), "Locked brushes", "/?visual-test=1&renderer=canvas");
+  await openSetup(page);
+  await launch(page);
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement?.className)).toBe("pt-field");
+  const field = page.locator(".pt-field");
+  const hud = page.locator(".pt-hud");
+  const send = (moves: number[][]) => field.evaluate((element, packets) => {
+    for (const [ms, movementX] of packets) {
+      const e = new PointerEvent("pointerrawupdate", { bubbles: true, pointerType: "mouse", movementX });
+      Object.defineProperty(e, "timeStamp", { value: 20_025 + ms });
+      element.dispatchEvent(e);
+    }
+  }, moves);
+  // The +3 packet alone rounds to 1001. With the earlier -4 included
+  // its actual displacement is 1000 and falls short of a valid Flick.
+  await advance(page, 1030);
+  await send([[1000, 3], [999, -4]]);
+  await advance(page, 230);
+  await expect(field).toHaveAttribute("data-cursor", "0.49967");
+  await expect(hud).toHaveAttribute("data-breaks", "1");
+  await advance(page, 790);
+  // Deliberately arrive in two interleaved groups. These are synthetic
+  // samples, independent of the physical mouse reporting rate.
+  const packets = times.map((t, i) => [t, !i ? 105 : i % 2 ? -210 : 210]);
+  await send(packets.filter((_, i) => i % 2));
+  await advance(page, 1);
+  await send(packets.filter((_, i) => !(i % 2)));
+  await advance(page, 1);
+  await expect(field).toHaveAttribute("data-cursor", "0.46464");
+  await expect(field).toHaveAttribute("data-sky-status", "inside");
+  await expect(hud).toHaveAttribute("data-breaks", "1");
+  await expect(hud).toHaveAttribute("data-combo", "19");
+  await advance(page, 600);
+  await expect(page.locator(".pt-result")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
+});

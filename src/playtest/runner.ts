@@ -154,6 +154,10 @@ export class PlayRunner {
     if (!this.clock || this.disposed) return undefined;
     const seconds = this.output.eventTime(stamp);
     const timeUs = this.clock.judgeAt(seconds);
+    // During the final delivery margin a packet from past the deadline
+    // can arrive before the last valid one. Reject it before it changes
+    // the relative origin, absolute delta or physical key state.
+    if (timeUs > this.chart.finishUs) return undefined;
     if (this.pausedUs === undefined) return timeUs;
     if (seconds < this.clock.anchorContext) {
       // A final count-in batch can be dispatched just after the first draw.

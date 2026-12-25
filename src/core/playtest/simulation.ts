@@ -1,7 +1,7 @@
 import { FLICK_WINDOWS_US as F, SKY_WINDOWS_US } from "../sampling";
 import { beforeInputs, type PlayChart, type Step } from "./compile";
 import { GroundState, type RecordHit } from "./ground";
-import { rebaseMotion, SwipeHistory, type Flick, type Sweep } from "./motion";
+import { MOTION_SUBUNITS, rebaseMotion, SwipeHistory, type Flick, type Sweep } from "./motion";
 import {
   DEMO_RULES, SKY_SCALE, Score, automatic, timingGrade,
   type Grade, type InputRecording, type Judgement, type PlayInput, type PrimeInput, type ReplaySettings, type SkySpan, type Target,
@@ -383,11 +383,17 @@ class Evaluation {
   }
 }
 
+function validResidue(value?: number): boolean {
+  return value === undefined || (Number.isInteger(value) &&
+    value >= -MOTION_SUBUNITS / 2 && value < MOTION_SUBUNITS / 2);
+}
+
 function validate(input: PlayInput): void {
   if (!Number.isSafeInteger(input.timeUs)) throw new Error("输入时间必须为整数微秒。");
   if (input.kind === "move" || input.kind === "prime") {
     if (!Number.isSafeInteger(input.x) || input.x < 0 || input.x > SKY_SCALE ||
       (input.kind === "move" && (!Number.isSafeInteger(input.dx) ||
+        !validResidue(input.startResidue) || !validResidue(input.endResidue) ||
         (input.deviceUs !== undefined && !Number.isSafeInteger(input.deviceUs)) ||
         (input.rawX !== undefined && !Number.isSafeInteger(input.rawX))))) {
       throw new Error("无效的鼠标采样。");

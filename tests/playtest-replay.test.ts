@@ -247,6 +247,10 @@ describe("frame independent evaluation and input recording", () => {
     }
     expect(() => run.push({ ...prime, x: -1 })).toThrow(/鼠标/);
     expect(() => run.push({ ...move(T, 0), deviceUs: 3.5 })).toThrow(/鼠标/);
+    for (const invalid of [NaN, Infinity, 0.1, -500_000_001, 500_000_000]) {
+      expect(() => run.push({ ...move(T, 0), startResidue: invalid })).toThrow(/鼠标/);
+      expect(() => run.push({ ...move(T, 0), endResidue: invalid })).toThrow(/鼠标/);
+    }
     for (const rawX of [NaN, Infinity, 0.1]) expect(() => run.push({ ...move(T, 0), rawX })).toThrow(/鼠标/);
     const inputs = [move(T, 0), prime, { ...move(T + 3, 0), deviceUs: 8 * T },
       { ...move(T + 5, 0), deviceUs: 8 * T + 1_000 }];

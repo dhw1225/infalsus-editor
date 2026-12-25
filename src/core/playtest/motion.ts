@@ -4,12 +4,37 @@ import { FLICK_MIN_PPM, SKY_SCALE, intersectsSweep, type Motion, type PlayInput,
 export type Flick = Extract<Target, { family: "flick" }>;
 export type Sweep = "outside" | "no-motion" | "direction" | "hit";
 
-function translated(sample: Motion, raw: number): Motion {
-  if (!Number.isSafeInteger(raw)) throw new Error("鼠标位移超过可用范围。");
+// Split full units from the fractional remainder so long raw overshoots
+// don't require multiplying a large coordinate by the denominator.
+export const MOTION_SUBUNITS = 1_000_000_000;
+
+function relativePacket(timeUs: number, deviceUs: number | undefined, origin: number,
+  start: number, whole: number, fraction: number): Motion | undefined {
+  const carry = Math.floor((start + fraction + MOTION_SUBUNITS / 2) / MOTION_SUBUNITS);
+  const end = start + fraction - carry * MOTION_SUBUNITS;
+  const dx = whole + carry;
+  const raw = origin + dx;
+  if (!Number.isSafeInteger(raw) || !Number.isSafeInteger(dx)) return undefined;
   const x = Math.min(SKY_SCALE, Math.max(0, raw));
-  const result = { ...sample, x };
-  if (raw === x) delete result.rawX;
-  else result.rawX = raw;
+  const motion: Motion = { kind: "move", timeUs, dx, x };
+  if (deviceUs !== undefined) motion.deviceUs = deviceUs;
+  if (raw !== x) motion.rawX = raw;
+  if (start) motion.startResidue = start;
+  if (end) motion.endResidue = end;
+  return motion;
+}
+
+export function relativeMotion(timeUs: number, deviceUs: number, origin: number, start: number, delta: number) {
+  const whole = Math.round(delta);
+  return relativePacket(timeUs, deviceUs, origin, start, whole, Math.round((delta - whole) * MOTION_SUBUNITS));
+}
+
+function translated(sample: Motion, origin: number, start: number): Motion {
+  // The measured displacement is dx plus the difference of the two
+  // residues. Rounded dx alone can shift a reversal across the threshold.
+  const fraction = (sample.endResidue ?? 0) - (sample.startResidue ?? 0);
+  const result = relativePacket(sample.timeUs, sample.deviceUs, origin, start, sample.dx, fraction);
+  if (!result) throw new Error("鼠标位移超过可用范围。");
   return result;
 }
 
@@ -20,13 +45,13 @@ function translated(sample: Motion, raw: number): Motion {
 export function rebaseMotion(log: PlayInput[], index: number, basis: "absolute" | "relative") {
   const inserted = log[index];
   if (inserted.kind !== "move") return;
-  let first = true;
+  let prior: Motion | undefined;
   for (let i = index + 1; i < log.length; i++) {
     const next = log[i];
     if (next.kind === "prime" || next.kind === "reset") break;
     if (next.kind !== "move") continue;
     const raw = next.rawX ?? next.x;
-    if (first) {
+    if (!prior) {
       // Before insertion the next sample began at the true predecessor.
       const origin = raw - next.dx;
       if (basis === "absolute") {
@@ -34,10 +59,11 @@ export function rebaseMotion(log: PlayInput[], index: number, basis: "absolute" 
         log[i] = { ...next, dx: next.x - inserted.x };
         return;
       }
-      log[index] = translated(inserted, origin + inserted.dx);
-      first = false;
+      prior = translated(inserted, origin, next.startResidue ?? 0);
+      log[index] = prior;
     }
-    log[i] = translated(next, raw + inserted.dx);
+    prior = translated(next, prior.rawX ?? prior.x, prior.endResidue ?? 0);
+    log[i] = prior;
   }
 }
 

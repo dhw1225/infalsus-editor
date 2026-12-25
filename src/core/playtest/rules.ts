@@ -85,6 +85,11 @@ export interface Motion {
   dx: number;
   /** Unclamped relative cursor, when outside the playable width. */
   rawX?: number;
+  /** Rounding residues before and after a live relative movement. Signed
+   * integer fractions of a SKY unit (denominator MOTION_SUBUNITS per ppm).
+   * Omitted for zero. Scoring and replay use the corrected x and dx only. */
+  startResidue?: number;
+  endResidue?: number;
 }
 
 /** Re-establish controls held through a resume count-in without attacking a head or Flick. */

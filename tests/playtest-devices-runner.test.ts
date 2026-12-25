@@ -4,6 +4,7 @@ import type { NoteV1 } from "../src/core/types";
 import { PlayAudio } from "../src/playtest/audio";
 import { practiceChart, type PracticePlan, type PracticeSource } from "../src/playtest/practice";
 import { DEFAULT_PLAYTEST, type PlaytestPreferences } from "../src/playtest/preferences";
+import { PointerSampler } from "../src/playtest/pointer";
 import { PlayRunner } from "../src/playtest/runner";
 import { FeedbackState } from "../src/components/playtest/feedbackState";
 import { skyAreaBoundsAt } from "../src/core/skyArea";
@@ -377,6 +378,57 @@ describe("DOM input to the audio-clock playtest", () => {
     expect(copy.finish()).toEqual(run.session.state.events);
   });
 
+  it.each([false, true])("rounds a subpixel reversal at the 0.001 Flick boundary in device order (delayed %s)", async delayed => {
+    const lock = lockAPI();
+    const { run, host, view, at, frame, pointer } = device([flick()], { pointerMode: "relative", sensitivity: .5 });
+    view.bounds.mockReturnValue({ left: 0, right: 1000, fitScale: 1920 / 1439 });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    lock.set(host);
+    const samples = [{ movementX: -4, timeStamp: 6024 }, { movementX: 3, timeStamp: 6025 }];
+    at(6026);
+    for (const e of delayed ? samples.reverse() : samples) pointer("pointerrawupdate", e);
+    frame(6240);
+    expect(run.session.inputs).toMatchObject([
+      { x: 498_666, dx: -1334 }, { x: 499_666, dx: 1000 },
+    ]);
+    expect(run.session.state.events[0].grade).toBe("break");
+  });
+
+  it.each([.05, .5, 1, 1.37, 5])("matches a chronological locked cursor at sensitivity %f after shuffled reversals and resizes", async sensitivity => {
+    const lock = lockAPI();
+    const notes = [sky(segment("small", 800_000, 1_600_000, point(500_000, 80_000))),
+      ...Array.from({ length: 32 }, (_, i) => flick(String(i), i % 2 ? "left" : "right", T + i * 12_000))];
+    const { run, host, view, at, frame, pointer } = device(notes, { pointerMode: "relative", sensitivity });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    lock.set(host);
+    const reference = new PlaySession(run.session.chart);
+    const sampler = new PointerSampler(sensitivity);
+    const random = rng(523);
+    const packets = Array.from({ length: 800 }, (_, i) => {
+      const bounds = { left: 0, right: 1000, fitScale: 1920 / [1439, 1366, 1024, 1920, 2560][Math.floor(i / 160)] };
+      const jump = i === 495 ? 2600 : i === 496 ? -2600 : 0;
+      const movementX = Math.floor(random() * 7) - 3 + jump;
+      const timeStamp = 5825 + i;
+      const sample = { clientX: 0, movementX, timeStamp };
+      reference.push(sampler.sample(sample, (timeStamp - 5025) * 1000, timeStamp * 1000, true, bounds)!);
+      return { sample, bounds, order: i + random() * 56 };
+    });
+    at(6700);
+    packets.sort((a, b) => a.order - b.order).forEach(({ sample, bounds }, i) => {
+      view.bounds.mockReturnValue(bounds);
+      pointer("pointerrawupdate", sample);
+      if (i % 40 === 39) frame(6700 + i / 10);
+    });
+    frame(7450);
+    expect(run.result!.recording.inputs).toEqual(reference.inputs);
+    expect(run.session.state.events).toEqual(reference.finish());
+    expect(replay(run.session.chart, JSON.parse(JSON.stringify(run.result!.recording))).finish())
+      .toEqual(reference.state.events);
+    expect(run.session.state.rawX).toBe(sampler.rawX);
+  });
+
   it.each(["absolute", "relative"] as const)("matches chronological %s samples after shuffled batches and overshoots", async (pointerMode) => {
     const lock = lockAPI();
     const notes = [flick("left", "left"), flick("right", "right", 1_050_000), sky(segment())];
@@ -661,6 +713,24 @@ describe("playtest input ownership and round boundaries", () => {
     run.pause();
     frame(8450);
     expect(run.feedbackUs).toBe(mode === "auto" ? 2_925_000 : 2_675_000);
+  });
+
+  it.each(["absolute", "relative"] as const)("ignores a post-window %s sample before a late final reversal", async pointerMode => {
+    const lock = lockAPI();
+    const { run, host, frame, at, pointer } = device([flick("last", "right", T, 520_000, 10_000)], { pointerMode },
+      { whole: false, range: { startUs: 0, endUs: T + 1 } });
+    host.requestPointerLock = () => Promise.resolve();
+    await run.start();
+    if (pointerMode === "relative") lock.set(host);
+    frame(6226);
+    expect(run.session.state.events[0].grade).toBe("break");
+    at(6245);
+    pointer("pointerrawupdate", { timeStamp: 6244, clientX: 100, movementX: -800 });
+    pointer("pointerrawupdate", { timeStamp: 6225, clientX: 530, movementX: 60 });
+    frame(6260);
+    expect(run.phase).toBe("practice");
+    expect(run.result!.recording.inputs).toMatchObject([{ kind: "move", timeUs: T + 200_000, x: 530_000, dx: 30_000 }]);
+    expect(run.result!.session.state.events[0]).toMatchObject({ grade: "near", errorUs: 200_000 });
   });
 
   it("accepts the last compensated pointer packet after the visual interval has ended", async () => {

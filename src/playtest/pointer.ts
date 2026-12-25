@@ -1,3 +1,4 @@
+import { relativeMotion } from "../core/playtest/motion";
 import { SKY_SCALE, type Motion } from "../core/playtest/rules";
 
 export interface PointerBounds {
@@ -34,14 +35,16 @@ export function coalesced(event: PointerEvent): MouseSample[] {
 export class PointerSampler {
   private raw = SKY_SCALE / 2;
   private last = SKY_SCALE / 2;
+  private residue = 0;
   private latestAbsoluteUs = -Infinity;
 
   constructor(readonly sensitivity: number) {}
 
   get x() { return this.last; }
-  get rawX() { return Math.round(this.raw); }
+  get rawX() { return this.raw; }
   reset(x = SKY_SCALE / 2): void {
     this.raw = this.last = x;
+    this.residue = 0;
     this.latestAbsoluteUs = -Infinity;
   }
 
@@ -49,24 +52,26 @@ export class PointerSampler {
     event: MouseSample, timeUs: number, deviceUs: number, relative: boolean, bounds: PointerBounds,
   ): Motion | undefined {
     if (!(bounds.right > bounds.left)) return undefined;
-    const old = this.raw;
-    const next = relative
-      ? old + event.movementX * this.sensitivity * bounds.fitScale * SKY_SCALE / 2_000
-      : (event.clientX - bounds.left) * SKY_SCALE / (bounds.right - bounds.left);
-    const rawX = Math.round(next);
-    if (!Number.isSafeInteger(rawX)) return undefined;
-    const x = Math.max(0, Math.min(SKY_SCALE, rawX));
-    const dx = relative ? rawX - Math.round(old) : x - this.last;
-    if (!Number.isSafeInteger(dx)) return undefined;
-    // A late absolute packet changes its neighbours, not the origin of
-    // the next live event. Relative deltas always contribute to the sum.
-    if (relative || timeUs >= this.latestAbsoluteUs) {
-      this.raw = relative ? next : x;
-      this.last = x;
-      if (!relative) this.latestAbsoluteUs = timeUs;
+    if (relative) {
+      const delta = event.movementX * this.sensitivity * bounds.fitScale * SKY_SCALE / 2_000;
+      const motion = relativeMotion(timeUs, deviceUs, this.raw, this.residue, delta);
+      if (!motion) return undefined;
+      this.raw = motion.rawX ?? motion.x;
+      this.last = motion.x;
+      this.residue = motion.endResidue ?? 0;
+      return motion;
     }
-    const motion: Motion = { kind: "move", timeUs, deviceUs, x, dx };
-    if (relative && rawX !== x) motion.rawX = rawX;
-    return motion;
+    const measured = Math.round((event.clientX - bounds.left) * SKY_SCALE / (bounds.right - bounds.left));
+    if (!Number.isSafeInteger(measured)) return undefined;
+    const x = Math.max(0, Math.min(SKY_SCALE, measured));
+    const dx = x - this.last;
+    // A late absolute packet changes its neighbours, not the origin of
+    // the next live event.
+    if (timeUs >= this.latestAbsoluteUs) {
+      this.raw = this.last = x;
+      this.residue = 0;
+      this.latestAbsoluteUs = timeUs;
+    }
+    return { kind: "move", timeUs, deviceUs, x, dx };
   }
 }
