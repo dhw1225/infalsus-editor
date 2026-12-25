@@ -151,13 +151,13 @@ export function Trace({ result, event, review }: { result: RoundResult; event: J
     }
   }
   const legend = <>
-    <p>青线为输入，紫带为{sky ? "含容差边界" : "目标宽度"}，白线为目标时刻。</p>
-    {sweep && <p>光标停在边缘时仍可有相对位移。金色虚线表示该笔位移参与判定的范围。点「划动」看具体数值。</p>}
-    {!!overlays.length && <p>绿带包含 Field 两侧容差，绿线为安全值，橙色为越界，红色为强制失误。</p>}
-    {sky && <p>绿线为安全值，橙色为越界，红色为强制失误。短暂越界可能小于一个像素，按 Enter 可回到判定点。</p>}
+    <p>青线是鼠标轨迹，紫带是{sky ? "空域（含容差）" : "目标范围"}，白线是判定时刻。</p>
+    {sweep && <p>贴边后继续划动仍然有效。金色虚线标出判定范围。</p>}
+    {!!overlays.length && <p>绿带是空域（含容差），绿线是安全值。橙色表示越界，红色表示断连。</p>}
+    {sky && <p>绿线是安全值。橙色表示越界，红色表示断连。按 Enter 回到判定点。</p>}
     {!sky && <p>目标方向 {target.family === "flick" && target.note.direction === "left" ? "向左 ←" : "向右 →"} ·
-      {event.evidenceUs !== undefined ? " 判档依据 " + timeError(event.evidenceUs - target.timeUs) : " 未获得有效划动"}
-      {contact > 0 && "。金圈标记有效划动的落点，扫过目标后可以停在区外。"}</p>}
+      {event.evidenceUs !== undefined ? " 判定偏差 " + timeError(event.evidenceUs - target.timeUs) : " 没有有效划动"}
+      {contact > 0 && "。金圈是划动落点，可以在目标外。"}</p>}
   </>;
   return <div className="pt-trace">
     <div className="pt-row"><span>鼠标轨迹</span><small>{overlays.length || sweep
@@ -217,7 +217,7 @@ function Trend({ data, result }: { data: Analysis; result: RoundResult }) {
   }
   const y = (value: number) => 65 - value / limit * 55;
   return <div className="pt-plot">
-    <div className="pt-row"><h3>偏差随谱时变化</h3><small>点为平均 · 线为范围</small></div>
+    <div className="pt-row"><h3>偏差走势</h3><small>圆点表示平均值，竖线表示范围</small></div>
     <svg viewBox="0 0 460 130" role="img" aria-label="时间偏差走势">
       <rect x="42" y="6" width="416" height="118" fill="#0c131e" />
       {[limit, 0, -limit].map((v) => <g key={v}>
@@ -257,7 +257,7 @@ export function TimingPanel({ data, result }: { data: Analysis; result: RoundRes
       </div>
       <Trend data={data} result={result} />
     </div>}
-    {!stats && <p>本轮没有可计算时差的手动命中。可在判定记录中查看自动、持续和失误事件。</p>}
+    {!stats && <p>本轮没有可统计的手动时差。</p>}
     <div className="pt-pair">
       <table><caption>音符类型 · 按计分点</caption>
         <thead><tr><th>类型</th><th>共计</th><th>Shiny</th><th>Perfect</th><th>NEAR</th><th>BREAK</th><th>中位偏差</th></tr></thead>
@@ -267,7 +267,7 @@ export function TimingPanel({ data, result }: { data: Analysis; result: RoundRes
             <td>{g.counts.exact}</td><td>{g.counts.near}</td><td>{g.counts.break}</td><td>{timeError(g.stats?.median)}</td></tr>;
         })}</tbody>
       </table>
-      <table><caption>实际按下的轨道 · 仅地面头部</caption>
+      <table><caption>按键轨道 · Tap 和 Hold 头部</caption>
         <thead><tr><th>轨道</th><th>输入</th><th>Early</th><th>Late</th><th>平均偏差</th><th>标准差</th></tr></thead>
         <tbody>{lanes.map((lane, index) => {
           const s = lane.stats;

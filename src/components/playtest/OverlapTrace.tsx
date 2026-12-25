@@ -42,10 +42,10 @@ function KeyStrip({ coverage, event, bindings }: {
       <strong>图内多轨同时按住 {duration(overlapsUs)} · 全松 {duration(uncoveredUs)}</strong>
       {!!instantGaps.length && <span className="pt-warning">同一时刻先全松再按下 {instantGaps.length} 次</span>}
       {event.interruptedUs !== undefined &&
-        <span className="pt-warning">引起本次降档的全松时刻 {clockLabel(event.interruptedUs, 6)}</span>}
+        <span className="pt-warning">全松时刻 {clockLabel(event.interruptedUs, 6)}</span>}
     </output>
-    <p>青色为按住，绿色为多轨重叠，红色为全松。{press === event.target.timeUs ? "金线处按下与目标重合" :
-      "白线是目标时刻" + (press !== undefined && press >= startUs && press <= endUs ? "，金线是按下时刻" : "")}。</p>
+    <p>青色按住，绿色同押，红色全松。{press === event.target.timeUs ? "金线处准时按下" :
+      "白线为目标" + (press !== undefined && press >= startUs && press <= endUs ? "，金线为按下时刻" : "")}。</p>
   </section>;
 }
 

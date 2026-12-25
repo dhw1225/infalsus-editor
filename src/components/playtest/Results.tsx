@@ -28,15 +28,15 @@ interface ResultProps {
 
 const gradeOrder: Grade[] = ["exactPlus", "exact", "near", "break"];
 const reasons: Record<Reason, string> = {
-  premature: "按下过早，落入提前 BREAK 窗口。",
-  unplayed: "窗口内没有分配到新的按下。检查提前按住或重叠候选。",
-  released: "采样窗口内没有覆盖该 Hold 的有效按住状态。",
-  interrupted: "持续段曾完全松开，本次采样降为 NEAR。",
-  "no-motion": "窗口内没有超过最小位移的同向划动。",
-  direction: "检测到反方向扫过目标，未检测到有效的正确方向。",
-  outside: "检测到移动，扫过范围未与目标相交。",
-  unlinked: "有效期内未接入空域。",
-  penalty: "安全值已耗尽，目标处于断连惩罚期。",
+  premature: "按得太早。",
+  unplayed: "判定期间没有新的按键落在这个音符上。",
+  released: "采样时没有按住这条 Hold。",
+  interrupted: "中途松开了所有覆盖键，这一拍判为 NEAR。",
+  "no-motion": "判定期间没有划动，或划动幅度太小。",
+  direction: "划过目标时方向相反。",
+  outside: "划动没有经过目标。",
+  unlinked: "没能及时进入空域。",
+  penalty: "安全值耗尽，仍在断连惩罚期。",
 };
 
 function lane(index: number) { return index === 0 ? "左侧" : index === 5 ? "右侧" : String(index); }
@@ -76,10 +76,10 @@ function Detail({ event, result, review, exit, practice }: DetailProps & { event
     </div>
     <div className="pt-entry-meta">
       {errorUs !== undefined && <p>输入偏差 {timeError(errorUs, 3)} · {errorUs < 0 ? "Early" : errorUs ? "Late" : "准时"}</p>}
-      <p className={reason ? "pt-warning" : ""}>{reason ? reasons[reason] : event.auto ? "本项由辅助操作完成。" :
+      <p className={reason ? "pt-warning" : ""}>{reason ? reasons[reason] : event.auto ? "自动命中" :
         target.family === "sky" && event.evidenceUs !== undefined && event.evidenceUs > target.timeUs
         ? "空域晚接 " + timeError(event.evidenceUs - target.timeUs, 3) + "，不计入手动时差。" :
-        target.part === "head" ? "手动命中" : "持续采样不记录敲击时差。"}</p>
+        target.part === "head" ? "手动命中" : "持续命中"}</p>
     </div>
     <div className="pt-pair">
       <Button compact icon="center" onClick={() => exit(target)}>定位到编辑器</Button>
@@ -143,7 +143,7 @@ function Records({ result, exit, practice, filter, setFilter }: DetailProps & {
               aria-label={"定位 " + clockLabel(e.target.timeUs)} onClick={() => exit(e.target)} /></td>
           </tr>)}</tbody>
         </table>
-        {!detail && <p>这个筛选条件下没有判定记录。</p>}
+        {!detail && <p>没有符合条件的判定。</p>}
       </div>
     </div>
     {detail && <Detail key={detail.target.index} event={detail} result={result} review={review} exit={exit} practice={practice} />}
@@ -164,19 +164,19 @@ function Rounds({ result }: { result: RoundResult }) {
             <td>{r.round}</td><td>{r.points}</td><td>{(r.accuracy * 100).toFixed(2)}%</td><td>{r.combo}</td><td>{r.breaks}</td>
           </tr>)}</tbody>
         </table>
-        <p>显示最近 200 轮的汇总，详细输入只保留最后一轮。</p>
+        {rounds.length > 1 && <p>{rounds.length > 200 && "仅列出最近 200 轮。"}只保留最后一轮的详细输入。</p>}
       </div>
       <div>
         <h3>{result.replaying ? "回放输入" : "本轮输入"}</h3>
         <p>时钟 {result.clockSource} · 指针 {result.pointerSource} · {result.recording.settings.pointerMode}</p>
-        <p>最大待处理 {result.maxPending} 条 · 补算 {result.session.revisions} 次</p>
-        <p>鼠标事件间隔 · {samples.size} 个活动间隔 · {samples.same} 个同时间戳</p>
+        <p>排队峰值 {result.maxPending} 条 · 补算 {result.session.revisions} 次</p>
+        <p>鼠标采样间隔 {samples.size} 次，其中 {samples.same} 次时间戳相同</p>
         {samples.size > 0 && <>
           <p>P50 {(samples.p50 / 1000).toFixed(2)} ms　P95 {(samples.p95 / 1000).toFixed(2)} ms　P99 {(samples.p99 / 1000).toFixed(2)} ms</p>
-          <p>活动最大 {((samples.activeMaxUs ?? 0) / 1000).toFixed(2)} ms · 超过 8 ms {(samples.over8 * 100).toFixed(2)}%</p>
+          <p>移动时最长 {((samples.activeMaxUs ?? 0) / 1000).toFixed(2)} ms · 超过 8 ms {(samples.over8 * 100).toFixed(2)}%</p>
         </>}
-        <p>总最大 {(samples.maxUs / 1000).toFixed(2)} ms · 排除 {samples.idle} 段超过 100 ms 的停顿</p>
-        <p>以上是页面收到的事件间隔，受移动速度、停顿和系统合并采样影响，不能直接换算为硬件回报率。</p>
+        <p>全程最长 {(samples.maxUs / 1000).toFixed(2)} ms · 排除 {samples.idle} 段超过 100 ms 的停顿</p>
+        <p>系统可能合并鼠标事件，不能据此推算鼠标回报率。</p>
       </div>
     </div>
   </div>;
