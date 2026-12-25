@@ -200,6 +200,18 @@
 .pt-key-hints kbd[data-side="right"] { transform: translate(-50%,-50%) rotate(-29deg) scale(1,.72); }
 .pt-key-hints kbd[data-long="true"] { font-size: 1cqw; }
 .pt-key-hints kbd[data-active="true"] { opacity: .06; }
+/* The luminous body spans every covered lane. Keep the actual finger
+   readable against that surface, even during a two-key handoff. */
+.pt-key-hints kbd[data-wide="true"] {
+  color: #efffff;
+  text-shadow: 0 0 .16cqw #052538, 0 .06cqw .27cqw #052538;
+}
+.pt-key-hints kbd[data-wide="true"][data-active="true"] {
+  opacity: 1;
+  color: #082238;
+  text-shadow: 0 0 .12cqw #efffff, 0 0 .32cqw #a4fffe;
+  font-weight: 780;
+}
 .pt-count:not([hidden]) {
   position: absolute;
   right: 3cqw;

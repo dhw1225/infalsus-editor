@@ -62,6 +62,7 @@ interface PerspectiveObjectRendererOptions {
     hiddenHeads?: ReadonlySet<string>;
     reduced: boolean;
     areas: ReadonlyMap<SkyAreaSegment, number>;
+    lockedUntil: ReadonlyMap<SkyAreaSegment, number>;
     previous: ReadonlyMap<SkyAreaSegment, SkyAreaSegment>;
     next: ReadonlyMap<SkyAreaSegment, SkyAreaSegment>;
     holds: ReadonlyMap<string, boolean>;
@@ -334,6 +335,22 @@ export function renderPerspectiveObjects(
     }
   };
 
+  const fieldPath = (segment: SkyAreaSegment, startUs: number, endUs: number) => {
+    const leftPoints: PerspectivePoint[] = [];
+    const rightPoints: PerspectivePoint[] = [];
+    const centerPoints: PerspectivePoint[] = [];
+    for (let index = 0; index <= 28; index += 1) {
+      const timeUs = startUs + (endUs - startUs) * index / 28;
+      const depth = depthFor(timeUs);
+      if (!inView(depth)) continue;
+      const bounds = skyAreaBoundsAt(segment, timeUs);
+      leftPoints.push(skyPoint(layout, bounds.left, depth));
+      rightPoints.push(skyPoint(layout, bounds.right, depth));
+      centerPoints.push(skyPoint(layout, (bounds.left + bounds.right) / 2, depth));
+    }
+    return { leftPoints, rightPoints, centerPoints };
+  };
+
   const drawSkyAreaEndpoint = (
     graphic: PaintTarget,
     left: PerspectivePoint,
@@ -468,18 +485,12 @@ export function renderPerspectiveObjects(
         const startUs = Math.max(clipStart, segment.startUs);
         const endUs = Math.min(visibleEndUs, visualEndUs);
         if (endUs <= startUs) continue;
-        const leftPoints: PerspectivePoint[] = [];
-        const rightPoints: PerspectivePoint[] = [];
-        const centerPoints: PerspectivePoint[] = [];
-        for (let index = 0; index <= 28; index += 1) {
-          const timeUs = startUs + (endUs - startUs) * index / 28;
-          const depth = depthFor(timeUs);
-          if (!inView(depth)) continue;
-          const bounds = skyAreaBoundsAt(segment, timeUs);
-          leftPoints.push(skyPoint(layout, bounds.left, depth));
-          rightPoints.push(skyPoint(layout, bounds.right, depth));
-          centerPoints.push(skyPoint(layout, (bounds.left + bounds.right) / 2, depth));
-        }
+        // A penalty may end partway through a very short horizontal turn.
+        // Sample that exact cross-section once on each side of the colour
+        // boundary. It is neither a new head nor a scorable sample.
+        const unlock = playtest?.lockedUntil.get(segment);
+        const split = unlock !== undefined && unlock > startUs && unlock < endUs ? unlock : endUs;
+        const { leftPoints, rightPoints, centerPoints } = fieldPath(segment, startUs, split);
         if (leftPoints.length < 2) continue;
         visibleSkyAreaSegments += 1;
         const fieldNode = () => acquire(
@@ -497,9 +508,18 @@ export function renderPerspectiveObjects(
           && (!!playtest || skyAreaTimesConnected(segment.endUs, next.startUs, timing));
         if (playtest) {
           const node = playtest.batch?.fields ?? fieldNode();
-          const edge = playAreaMaterial(node, leftPoints, rightPoints, centerPoints, playtest.areas.get(segment),
-            layout.gameplayScale, materialPulse, !connectedToPrevious && !clippedStart, !connectedToNext && !clippedEnd,
-            startUs, endUs);
+          const exit = !connectedToNext && !clippedEnd;
+          const danger = unlock === undefined ? playtest.areas.get(segment) : startUs < unlock ? 1 : undefined;
+          const edge = playAreaMaterial(node, leftPoints, rightPoints, centerPoints, danger,
+            layout.gameplayScale, materialPulse, !connectedToPrevious && !clippedStart, exit && split === endUs,
+            startUs, split);
+          if (split < endUs) {
+            const ready = fieldPath(segment, split, endUs);
+            if (ready.leftPoints.length >= 2) {
+              playAreaMaterial(node, ready.leftPoints, ready.rightPoints, ready.centerPoints, undefined,
+                layout.gameplayScale, materialPulse, false, exit, split, endUs);
+            }
+          }
           if (!clippedStart && connectedToPrevious) {
             drawSkyAreaJoin("detail" in node ? node.detail : node, previous, segment, segment.startUs, edge);
           }

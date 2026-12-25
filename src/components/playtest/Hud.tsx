@@ -32,6 +32,7 @@ function createPainter(host: HTMLDivElement, layout: PerspectiveLayout): HudPain
   const keys = Array.from(host.querySelectorAll<HTMLElement>("kbd"));
   const paintLabels = createJudgementPainter(host, layout);
   let lastHeld = -1;
+  let lastWide = -1;
   let lastCount = -1;
   let previous: PlayRunner["session"] | undefined;
   let lastScore = -1;
@@ -83,9 +84,14 @@ function createPainter(host: HTMLDivElement, layout: PerspectiveLayout): HudPain
     bar.style.transform = "scaleX(" + progress + ")";
     write(time, clockLabel(Math.min(endUs, positionUs), 1) + "  /  " + clockLabel(endUs, 1));
     const held = Number(run.controls.host.dataset.lanes);
-    if (lastHeld !== held) {
-      keys.forEach((key, lane) => { key.dataset.active = String(!!(held & 1 << lane)); });
+    const wide = Number(run.controls.host.dataset.wideLanes);
+    if (lastHeld !== held || lastWide !== wide) {
+      keys.forEach((key, lane) => {
+        key.dataset.active = String(!!(held & 1 << lane));
+        key.dataset.wide = String(!!(wide & 1 << lane));
+      });
       lastHeld = held;
+      lastWide = wide;
     }
     recordPerformance("playtest-hud-ms", performance.now() - begin);
   };

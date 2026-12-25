@@ -3,8 +3,8 @@ import {
   createPerspectiveLayout, groundMaterialBand, groundSpanPoints, initialSkyAreaSafetyState,
   skyAreaBoundsAt, skyPoint, updateSkyAreaSafety,
 } from "../src/core";
-import { compilePlayChart, type SkyStatus } from "../src/core/playtest";
-import { areaDanger } from "../src/components/playtest/feedbackState";
+import { compilePlayChart, type Flick, type SkyStatus } from "../src/core/playtest";
+import { areaDanger, FeedbackState } from "../src/components/playtest/feedbackState";
 import { contactPosition, labelHeight, timedHint } from "../src/components/playtest/judgementLabels";
 import { clockLabel, practiceChart, practiceRanges, selectedRange, timeError } from "../src/playtest/practice";
 import { chart, down, flick, hold, play, point, segment, sky, T, tap } from "./helpers/playtest";
@@ -20,6 +20,25 @@ describe("playtest presentation", () => {
       const expected = time <= 37_500 ? 0 : Math.min(1, (time / 150_000) ** 2);
       expect(areaDanger(status(time))).toBeCloseTo(expected, 10);
     });
+
+  it.each(["left", "right"] as const)("merges only superimposed %s lights, not verdicts or other gestures", (dir) => {
+    const target = (center: number, width = 200_000, direction = dir) =>
+      compilePlayChart(chart(flick("f", direction, T, center, width))).targets[0] as Flick;
+    const frame = new FeedbackState();
+    const first = target(500_000);
+    expect(frame.takeFlick(first, false)).toBe(true);
+    expect(frame.takeFlick(first, false)).toBe(false);
+    expect(frame.takeFlick(target(540_000), false)).toBe(false); // 80% shared
+    expect(frame.takeFlick(target(540_001), false)).toBe(true);
+    expect(frame.takeFlick(target(500_000, 50_000), false)).toBe(true);
+    expect(frame.takeFlick(target(850_000), false)).toBe(true);
+    expect(frame.takeFlick(target(500_000, 200_000, dir === "left" ? "right" : "left"), false)).toBe(true);
+    expect(frame.takeFlick(first, true)).toBe(true);
+    expect(frame.takeFlick(first, true)).toBe(false);
+    frame.sample();
+    expect(frame.takeFlick(first, true)).toBe(true);
+    expect(frame.takeFlick(first, false)).toBe(true);
+  });
 
   it("shows full danger before first entry and throughout lockout, even if re-entered", () => {
     expect(areaDanger({ ...status(0), linked: false })).toBe(1);

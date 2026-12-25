@@ -123,6 +123,7 @@ export function renderFeedback(
       const age = (now - event.decidedUs) / fadeUs;
       if (age >= 1) break;
       const { target } = event;
+      if (target.family === "flick" && !frame.takeFlick(target, event.grade === "break")) continue;
       if (target.family === "hold" || target.family === "tap") {
         // A burst of missed ticks must not stack into an opaque wall over the
         // incoming notes. Keep the newest flash per lane, including wide heads.
@@ -145,7 +146,19 @@ export function renderFeedback(
         wash.poly(flatten(groundRibbon(layout, lane, 1, 0.011 * strip, 0.011 * (strip + 1))))
           .fill({ color, alpha: 0.23 * (1 - strip / 10) ** 2 });
       }
-      paintLine(g, flatten(groundLaneEdges(layout, lane, 0)), WHITE, 1, 6 * scale);
+      const edges = groundLaneEdges(layout, lane, 0);
+      paintLine(g, flatten(edges), WHITE, 1, 6 * scale);
+      if (frame.wideLanes & (1 << lane)) {
+        // The whole Hold stays illuminated. A short mark below the rail
+        // identifies each real supporting finger even with key hints off.
+        const [a, b] = edges;
+        const y = 26 * scale;
+        const mark = [a.x * .80 + b.x * .20, a.y * .80 + b.y * .20 + y,
+          (a.x + b.x) * .5, (a.y + b.y) * .5 + y + 5 * scale,
+          a.x * .20 + b.x * .80, a.y * .20 + b.y * .80 + y];
+        paintLine(g, mark, 0x07132d, .92, 9 * scale);
+        paintLine(g, mark, 0x82fff5, 1, 4 * scale);
+      }
     }
 
     lights.sky();

@@ -37,6 +37,18 @@ export function labelHeight(layout: PerspectiveLayout, contact: { x: number; y: 
   return contact.y - adjust * Math.max(0, contact.y - marker.y + 77 * scale);
 }
 
+function differentActions(a: Judgement, b: Judgement) {
+  if (a.grade === b.grade) return false;
+  if (a.target.family !== b.target.family) return true;
+  return a.target.family === "flick" && b.target.family === "flick" &&
+    a.target.note.direction !== b.target.note.direction;
+}
+
+function actionName({ target }: Judgement) {
+  if (target.family === "flick") return target.note.direction === "right" ? "FLICK →" : "← FLICK";
+  return target.family === "sky" ? "FIELD" : target.family.toUpperCase();
+}
+
 export function createJudgementPainter(host: HTMLElement, layout: PerspectiveLayout) {
   const slots = Array.from(host.querySelectorAll<HTMLElement>(".pt-verdict"), (element) => ({
     element,
@@ -69,9 +81,13 @@ export function createJudgementPainter(host: HTMLElement, layout: PerspectiveLay
         const slot = slots[index];
         if (Math.abs(slot.x - x) > 145 * scale || Math.abs(slot.y - y) > 59 * scale) { index++; continue; }
         const family = slot.event!.target.family;
-        // Use a second row for the other layer when a chord shares its X with SKY.
-        if (y === row && sky !== (family === "sky" || family === "flick")) {
-          y -= 65 * scale;
+        // Two actions at one X can have independent outcomes. In
+        // particular a red Field does not prevent a successful Flick.
+        const otherLayer = sky !== (family === "sky" || family === "flick");
+        const conflict = slot.event!.decidedUs - event.decidedUs <= 100_000 * plan.rate &&
+          differentActions(event, slot.event!);
+        if (y === row && (otherLayer || conflict)) {
+          y = Math.min(row, slot.y) - 68 * scale;
           if (Math.abs(x - layout.width / 2) < 195 * scale) stacked = true;
           index = 0;
           continue;
@@ -107,7 +123,16 @@ export function createJudgementPainter(host: HTMLElement, layout: PerspectiveLay
       }
       const hint = plan.prefs.earlyLate && plan.prefs.earlyLatePosition === "default"
         ? timedHint(event, plan.prefs.exactEarlyLate) : "";
-      if (direction.textContent !== hint) direction.textContent = hint;
+      let caption = hint;
+      for (let j = 0; j < count; j++) {
+        if (j === i || Math.abs(slots[j].x - x) > 145 * scale) continue;
+        const other = slots[j].event!;
+        if (Math.abs(other.decidedUs - event.decidedUs) <= 100_000 * plan.rate && differentActions(event, other)) {
+          caption = hint ? actionName(event) + " · " + hint : actionName(event);
+          break;
+        }
+      }
+      if (direction.textContent !== caption) direction.textContent = caption;
       const lift = reduced ? 0 : (1 - (1 - age) ** 2) * scale * 12;
       const size = reduced ? 1 : 1 + Math.max(0, 0.13 - age * 0.72);
       if (!reduced) element.style.setProperty("--echo", String(Math.max(0, .53 - age * 1.09)));

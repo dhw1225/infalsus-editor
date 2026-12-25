@@ -134,6 +134,43 @@ describe("rapid Field motion on the output clock", () => {
     expect([...feedback.contacts.values()][0]).toMatchObject({ linked: true, inside: false });
   });
 
+  it.each([1, 1_000, 2_000])("bridges a %i µs visual seam and shows only the forced portion of later turns", async (gap) => {
+    const left = point(100_000, 120_000);
+    const a = segment("a", T, T + 200_000, left);
+    const b = segment("b", a.endUs + gap, T + 215_000, left, point());
+    const c = segment("c", b.endUs, T + 670_000);
+    const d = segment("d", c.endUs, T + 800_000);
+    const parallel = segment("safe", T, T + 750_000);
+    const next = new Map([[a, b], [b, c], [c, d]]);
+    const { run, frame } = device([sky(a, b, c, d), sky(parallel)]);
+    const feedback = new FeedbackState();
+    await run.start();
+    frame(6225);
+    feedback.sample(run, next);
+    expect([...feedback.lockedUntil]).toEqual([[a, T + 650_000], [b, T + 650_000], [c, T + 650_000]]);
+    expect(feedback.contacts.get(a)?.safety.remainingForcedMissUs).toBe(450_000);
+    expect(feedback.contacts.has(b)).toBe(false);
+    expect(feedback.areas.get(parallel)).toBe(0);
+    const count = run.session.state.events.length;
+    frame(6225 + (gap - 1) / 1_000);
+    feedback.sample(run, next, b.endUs);
+    expect([...feedback.lockedUntil.keys()]).toEqual([a, b]);
+    expect(run.session.state.events.length).toBe(count);
+    frame(6225 + gap / 1_000);
+    feedback.sample(run, next);
+    expect([...feedback.lockedUntil.keys()]).toEqual([b, c]);
+    expect(feedback.contacts.get(b)?.safety.remainingForcedMissUs).toBe(450_000 - gap);
+    frame(6674.999);
+    feedback.sample(run, next);
+    expect(feedback.lockedUntil.get(c)).toBe(T + 650_000);
+    expect(feedback.contacts.get(c)?.safety.remainingForcedMissUs).toBe(1);
+    frame(6675);
+    feedback.sample(run, next);
+    expect(feedback.lockedUntil.size).toBe(0);
+    expect(feedback.contacts.get(c)).toMatchObject({ inside: true, linked: true });
+    expect(feedback.areas.get(c)).toBe(0);
+  });
+
   it("applies explicit input and picture offsets independently, without a hidden frame delay", async () => {
     const { run, frame } = device([sky(sweep)], { inputOffsetUs: 3_000, visualOffsetUs: -2_000 });
     await run.start();

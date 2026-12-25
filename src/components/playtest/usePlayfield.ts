@@ -157,7 +157,7 @@ export function usePlayfield(
       const notes = scene.visibleNotes(Math.max(now, range.startUs), until);
       const reduced = !!runner?.plan.prefs.reducedMotion || layers.capabilities.reducedMotion;
       const actions = runner?.session.state;
-      frame.sample(runner);
+      frame.sample(runner, scene.next, until);
       batch.current?.begin();
       clearLayer(layers.grid);
       clearLayer(layers.overlay);
@@ -168,7 +168,7 @@ export function usePlayfield(
         visibleEndUs: until, nodePool: new PerspectiveNodePool(visualsRef.current),
         playtest: {
           startUs: range.startUs, hiddenHeads: actions?.hiddenHeads, reduced,
-          areas: frame.areas, holds: frame.holds, batch: batch.current,
+          areas: frame.areas, lockedUntil: frame.lockedUntil, holds: frame.holds, batch: batch.current,
           previous: scene.previous, next: scene.next,
         },
       });
@@ -180,6 +180,7 @@ export function usePlayfield(
       host.dataset.skyStatus = feedback.sky;
       host.dataset.holds = String(feedback.holds);
       host.dataset.lanes = String(feedback.held);
+      host.dataset.wideLanes = String(frame.wideLanes);
       host.dataset.cursor = feedback.x.toFixed(5);
       host.dataset.visibleNotes = String(notes.length);
       host.dataset.sceneNodeCount = String(visualsRef.current.size + (batch.current?.size ?? 0));
