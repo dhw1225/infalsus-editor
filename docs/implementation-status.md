@@ -83,7 +83,7 @@
 
 ## Milestone 2 verification — 2026-12-25 UTC+8
 
-- The frontend passed 1,101 tests in 53 files, the production build and all 124 single-worker Chromium cases. In addition to the first 32 playtest screenshots, the combination tests cover 19 new views and 14 reviewed changes to existing views. The practice timeline adds two views at 960×640 and 1440×900. Sixteen existing screenshots changed after individual review of the layout and copy. The suites include separate WebGL and Canvas paths and the editor regression suite.
+- The frontend passed 1,109 tests in 53 files, the production build and all 128 single-worker Chromium cases. The new tests check immediate SKY cursor movement, relative mouse settings and a single-frame update of the practice start marker and preview. In addition to the first 32 playtest screenshots, the combination tests cover 19 new views and 14 reviewed changes to existing views. The practice timeline adds two views at 960×640 and 1440×900. Sixteen existing screenshots changed after individual review of the layout and copy. The suites include separate WebGL and Canvas paths and the editor regression suite.
 - Both original performance scenarios, five playtest core stress cases, three browser stress cases and six production backend runs passed. Earlier WebView2 checks covered manual inputs and three 30k load samples. At 150% scaling, the isolated desktop timeline build also passed zoomed seeking, full-screen transitions, two practice loops and recovery checks.
 - All 14 Rust tests, the release configuration check, the unbundled Windows x64 build and whitespace checks passed. No installer was created.
 

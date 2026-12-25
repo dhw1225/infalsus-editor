@@ -73,7 +73,7 @@ The [practice timeline](playtest-architecture.md#选段与预览) edits a sessio
 
 The [desktop confirmation](../src/components/ProjectConfirmation.tsx) waits for an explicit answer, handles dismissal as cancellation and blocks shortcuts during project replacement. The caller checks the session and bundle again after waiting. A pending request to enter playtest is invalidated before the confirmation opens. No additional IPC permission is needed.
 
-The optional, independently versioned `playtest` record uses the same application preferences repository. Browser storage uses `infalsus-editor.playtest.v1`. Desktop storage retains the version 1 file. The current nested schema is version 3, with explicit migration from earlier audio offset conventions. See [device settings](playtest-devices.md). Input recordings and scores expire with the workspace.
+The optional, independently versioned `playtest` record uses the same application preferences repository. Browser storage uses `infalsus-editor.playtest.v1`. Desktop storage retains the version 1 file. The current nested schema is version 4. Migration preserves earlier audio offset conventions and enables a request for unaccelerated relative mouse movement by default. See [device settings](playtest-devices.md). Input recordings and scores expire with the workspace.
 
 ## Persistence
 
