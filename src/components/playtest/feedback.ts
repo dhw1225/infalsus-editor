@@ -1,8 +1,8 @@
 import { fillShape, paintLine, type PaintTarget } from "../perspective/playtestBatch";
 import type { Graphics } from "pixi.js";
 import {
-  groundLaneEdges, rationalToNumber, SKY_AREA_FORCED_MISS_US, SKY_AREA_SAFE_DURATION_US, skyAreaBoundsAt, skyPoint,
-  type FlickNote, type PerspectiveLayout,
+  groundLaneEdges, SKY_AREA_BOUNDARY_TOLERANCE, SKY_AREA_FORCED_MISS_US, SKY_AREA_SAFE_DURATION_US, skyAreaBoundsAt, skyPoint,
+  type PerspectiveLayout,
 } from "../../core";
 import { SKY_SCALE } from "../../core/playtest";
 import type { PlayRunner } from "../../playtest/runner";
@@ -10,20 +10,6 @@ import { acquireGraphics, flatten, groundRibbon, type EditorLayers } from "../pe
 import type { FeedbackState } from "./feedbackState";
 import type { LightPool } from "./lightPool";
 import { AMBER, AQUA, beam, clamp, contact, glint, LILAC, ROSE, strike, WHITE } from "./strikes";
-
-function demoPointer(timeUs: number, center: number, flicks: readonly FlickNote[]) {
-  let closest: FlickNote | undefined;
-  let distance = Infinity;
-  for (const note of flicks) {
-    const delta = Math.abs(note.timeUs - timeUs);
-    if (delta < distance) { closest = note; distance = delta; }
-  }
-  if (!closest || distance >= 180_000) return center;
-  const progress = clamp(0.5 + (timeUs - closest.timeUs) / 95_000);
-  const width = Math.max(rationalToNumber(closest.width) + 0.08, 0.15);
-  const x = rationalToNumber(closest.center) + (progress - 0.5) * width * (closest.direction === "left" ? -1 : 1);
-  return clamp(center + (x - center) * clamp((180_000 - distance) / 110_000));
-}
 
 function cursor(
   g: Graphics, lights: LightPool, layout: PerspectiveLayout, x: number, rawX: number,
@@ -94,7 +80,7 @@ function trail(g: PaintTarget, layout: PerspectiveLayout, runner: PlayRunner) {
 
 export function renderFeedback(
   layers: EditorLayers, layout: PerspectiveLayout, runner: PlayRunner | undefined,
-  demoFlicks: readonly FlickNote[], frame: FeedbackState, lights: LightPool, batch?: PaintTarget,
+  frame: FeedbackState, lights: LightPool, batch?: PaintTarget,
 ) {
   const { palette } = layers;
   const overlay = acquireGraphics(layers.overlay);
@@ -114,7 +100,7 @@ export function renderFeedback(
   let balance = 1;
   let forced = 0;
   const rawX = (warm ? runner.controls.rawX : (state?.rawX ?? SKY_SCALE / 2)) / SKY_SCALE;
-  let x = clamp(rawX);
+  const x = frame.guideX ?? clamp(rawX);
   lights.begin();
   if (state && runner && session) {
     const { ground, events } = state;
@@ -165,10 +151,11 @@ export function renderFeedback(
     lights.sky();
     for (const [segment, status] of frame.contacts) {
       const { left, right } = skyAreaBoundsAt(segment, skyTime);
-      const on = runner.automaticSky || status.inside;
+      const on = runner.automaticSky
+        ? x >= left - SKY_AREA_BOUNDARY_TOLERANCE && x <= right + SKY_AREA_BOUNDARY_TOLERANCE
+        : status.inside;
       const fail = !runner.automaticSky && status.safety.broken;
-      if (runner.automaticSky) x = (left + right) / 2;
-      else {
+      if (!runner.automaticSky) {
         balance = Math.min(balance, status.safety.remainingSafeUs / SKY_AREA_SAFE_DURATION_US);
         forced = Math.max(forced, status.safety.remainingForcedMissUs / SKY_AREA_FORCED_MISS_US);
       }
@@ -202,8 +189,7 @@ export function renderFeedback(
         }
       }
     }
-    if (runner.automaticSky) x = demoPointer(skyTime, x, demoFlicks);
-    else if (!reduced && !warm) trail(g, layout, runner);
+    if (!runner.automaticSky && !reduced && !warm) trail(g, layout, runner);
   }
   const activeArea = !!frame.contacts.size;
   const color = broken ? ROSE : activeArea && !inside ? AMBER : 0xda8bff;

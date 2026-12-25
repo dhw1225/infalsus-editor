@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import {
   createPerspectiveLayout, disabledLaneIntervals, isSkyAreaNote, noteEndUs, noteStartUs, skyPoint,
-  TimingMap, VisualTimingMap, type ChartV1, type DisabledLaneInterval, type FlickNote, type NoteV1, type SkyAreaSegment,
+  TimingMap, VisualTimingMap, type ChartV1, type DisabledLaneInterval, type NoteV1, type SkyAreaSegment,
 } from "../../core";
 import { connectSpans, SKY_JOIN_US, type PlayRange, type SkySpan } from "../../core/playtest";
 import { recordPerformance } from "../../performance/performanceProbe";
@@ -29,12 +29,10 @@ const passive = {
 
 function sceneIndex(chart: ChartV1) {
   const notes: NoteV1[] = [];
-  const flicks: FlickNote[] = [];
   const spans: SkySpan[] = [];
   // Index individual spans: a long multi-segment field must not scan every
   // segment in the song each frame. The renderer still gets both neighbours.
   for (const note of chart.notes) {
-    if (note.type === "flick") flicks.push(note);
     if (isSkyAreaNote(note)) {
       for (const segment of note.segments) {
         notes.push({ ...note, segments: [segment] });
@@ -52,7 +50,6 @@ function sceneIndex(chart: ChartV1) {
     next.set(before.segment, segment);
   }
   const index = createPerspectiveVisibilityIndex({ notes, events: [] });
-  const swipes = createPerspectiveVisibilityIndex({ notes: flicks, events: [] });
   const lanes = Array.from({ length: 6 }, () => [] as DisabledLaneInterval[]);
   for (const interval of disabledLaneIntervals(chart.events, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)) {
     lanes[interval.lane].push(interval);
@@ -85,7 +82,7 @@ function sceneIndex(chart: ChartV1) {
     }
     return visible;
   };
-  return { timing, visual, visibleNotes, swipes, shadows, notes, previous, next };
+  return { timing, visual, visibleNotes, shadows, notes, previous, next };
 }
 
 export function usePlayfield(
@@ -176,12 +173,8 @@ export function usePlayfield(
         },
       });
       renderJudgementLines(layers, layout, layout.width, reduced ? 0 : now, false);
-      const swipes = runner?.automaticSky && runner.positionUs + 180_000 >= range.startUs && runner.positionUs - 180_000 < range.endUs
-        ? scene.swipes.query(Math.max(range.startUs, runner.positionUs - 180_000),
-            Math.min(range.endUs - 1, runner.positionUs + 180_000)).notes as FlickNote[]
-        : [];
       batch.current?.feedback.attach(layers.overlay);
-      const feedback = renderFeedback(layers, layout, runner, swipes, frame, lights.current!, batch.current?.feedback);
+      const feedback = renderFeedback(layers, layout, runner, frame, lights.current!, batch.current?.feedback);
       batch.current?.upload();
       updatePerspectiveSurfaceTime(layers, reduced ? 0 : now);
       host.dataset.skyStatus = feedback.sky;
