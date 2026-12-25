@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { distribution, report } from "../tests/helpers/playtestStress";
-import { button, seedPreferences } from "./helpers/playtest";
+import { distribution, report, stressChart } from "../tests/helpers/playtestStress";
+import { button, imports, openSetup, seedPreferences } from "./helpers/playtest";
 import { FRAME_COUNT, PACKETS_PER_FRAME, openStressChart, sampleInputs, warm } from "./helpers/playtest-load";
 import { memoryProfile, resources, watchAutosaves, watchWebGL } from "./helpers/playtest-resources";
 
@@ -11,6 +11,42 @@ test.use({
   launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
 });
 test.setTimeout(90_000);
+
+test("scrubs a 30k mixed chart without reindexing the song or compiling a run on pointermove", async ({ page, browser }) => {
+  const autosave = await watchAutosaves(page);
+  await seedPreferences(page);
+  await imports(page, stressChart(30_000, "mixed"), "Scrub stress", "/?profile=1");
+  await openSetup(page);
+  await expect(page.locator(".pt-shell")).toHaveAttribute("data-backend", "webgl");
+  const before = await autosave();
+  const a = page.getByRole("slider", { name: "练习起点", exact: true });
+  const rail = (await page.locator(".pt-rail").boundingBox())!;
+  await a.hover();
+  await page.mouse.down();
+  await page.mouse.move(rail.x + 20, rail.y + 8, { steps: 4 });
+  const build = await page.evaluate(() => {
+    const metrics = window.__INFALSUS_PERFORMANCE__!;
+    window.__INFALSUS_PERFORMANCE__ = {};
+    return { map: metrics["playtest-map-ms"].durations, stops: metrics["playtest-stops-ms"].durations };
+  });
+  await page.mouse.move(rail.x + rail.width - 20, rail.y + 16, { steps: 75 });
+  await page.mouse.move(rail.x + rail.width * .35, rail.y + 20, { steps: 45 });
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const metrics = await page.evaluate(() => window.__INFALSUS_PERFORMANCE__!);
+  await page.mouse.up();
+  const time = await a.getAttribute("aria-valuenow");
+  await expect(page.locator(".pt-field")).toHaveAttribute("data-preview-us", time!);
+  expect(Number(time)).toBeGreaterThan(100_000_000);
+  expect(await autosave()).toEqual(before);
+  const summary = Object.fromEntries(Object.entries(metrics).map(([name, metric]) => [name, distribution(metric.durations)]));
+  report("Scrub 30k", { chromium: browser.version(), ...build, summary });
+  for (const key of ["map", "stops", "warnings", "compile"]) expect(metrics["playtest-" + key + "-ms"]).toBeUndefined();
+  const scene = summary["playtest-scene-ms"];
+  expect(scene.n).toBeGreaterThan(20);
+  expect(summary["playtest-render-ms"].n).toBe(scene.n);
+  expect(summary["playtest-visible-count"].max).toBeLessThanOrEqual(VISIBLE_BUDGET);
+  expect(scene.p95).toBeLessThan(8);
+});
 
 test("profiles 10k manual play with a real audio clock and synthetic DOM bursts", async ({ page, browser }) => {
   await seedPreferences(page, { prerollUs: 0 });
