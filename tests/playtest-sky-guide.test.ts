@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { compilePlayChart } from "../src/core/playtest";
+import { skyAreaBoundsAt } from "../src/core";
+import { visibleBand } from "../src/playtest/fieldBand";
+import { compilePlayChart, emptyFieldBand } from "../src/core/playtest";
 import type { FlickNote, SkyAreaSegment } from "../src/core/types";
 import { guideBand, SkyGuide } from "../src/playtest/skyGuide";
 import { chart, flick, move, play, point, segment, sky, T } from "./helpers/playtest";
@@ -22,6 +24,45 @@ function audition(segments: SkyAreaSegment[], notes: FlickNote[], fps: number, r
   const events = play(all, packets, { rate });
   return { packets, events };
 }
+
+describe("tight and crossed Field edges", () => {
+  it.each([39_999, 40_000, 40_001])("uses each parallel channel's tolerance once across a gap of %i ppm", gap => {
+    const a = segment("a", T, 2 * T, point(400_000, 100_000));
+    const b = segment("b", T, 2 * T, point(500_000 + gap, 100_000));
+    const guide = new SkyGuide(compilePlayChart(chart(sky(a), sky(b)), { mode: "auto" }));
+    const band = guideBand([a, b], T)!;
+    const x = guide.at(T, band);
+    if (gap <= 40_000) {
+      expect(x).toBeCloseTo(.45 + gap / (2 * T), 11);
+      expect(play([sky(a), sky(b)], [move(T, Math.round(x * T))]).every(e => e.grade === "exactPlus")).toBe(true);
+    } else expect(x).toBeCloseTo(.4, 11);
+  });
+
+  for (const direction of ["left", "right"]) {
+    it("follows the changing centre even when a fast " + direction + " sweep has no usable width", () => {
+      const right = direction === "right";
+      const start = point(right ? 100_000 : 900_000, 80_000);
+      const end = point(right ? 900_000 : 100_000, 80_000);
+      const s = segment("pinch", T, T + 12_000, start, end);
+      s.leftEasing = right ? "ease-out" : "ease-in";
+      s.rightEasing = right ? "ease-in" : "ease-out";
+      const guide = new SkyGuide(compilePlayChart(chart(sky(s)), { mode: "auto" }));
+      let previous = right ? 0 : 1;
+      for (let t = T; t <= s.endUs; t += 125) {
+        const raw = skyAreaBoundsAt(s, t);
+        const x = guide.at(t, guideBand([s], t));
+        expect(x).toBeCloseTo((raw.left + raw.right) / 2, 11);
+        expect((x - previous) * (right ? 1 : -1)).toBeGreaterThan(0);
+        previous = x;
+        if (raw.left > raw.right) {
+          expect(visibleBand(raw)).toEqual({ left: x, right: x });
+          expect(emptyFieldBand(raw, .02)).toBe(emptyFieldBand(skyAreaBoundsAt(s, t, true)));
+        } else expect(visibleBand(raw)).toEqual(raw);
+      }
+      expect(emptyFieldBand(skyAreaBoundsAt(s, T + 6_000, true))).toBe(true);
+    });
+  }
+});
 
 describe("automatic cursor through partially overlapping targets", () => {
   for (const direction of ["left", "right"] as const) {

@@ -2,7 +2,40 @@ import {
   initialSkyAreaSafetyState, SKY_AREA_SAFE_DURATION_US, skyAreaBoundsAt,
   updateSkyAreaSafety, type SkyAreaSafetyState,
 } from "../skyArea";
-import { intersectsSweep, SKY_SCALE, type SkySpan } from "./rules";
+import type { SkyAreaSegment } from "../types";
+import { intersectsSweep, SKY_SCALE, type PlayRange, type SkySpan } from "./rules";
+
+/** Equal edges are playable. Allow the same conversion noise on each
+ * side as the core's closed point-in-band comparison, in SKY units. */
+export function emptyFieldBand({ left, right }: { left: number; right: number }, tolerance = 0) {
+  return left - tolerance > right + tolerance + 2e-14;
+}
+
+/** Report a crossing only if there is an integer chart instant in this
+ * practice cut with no horizontal contact even after the allowance.
+ * On the open segment any ratio of two different easing derivatives
+ * (constant, sine, cosine) is monotone. Width has at most one interior
+ * extremum. Check both ends first, then search for an interior minimum. */
+export function hasEmptyCrossSection(segment: SkyAreaSegment, range?: PlayRange) {
+  if (segment.leftEasing === segment.rightEasing) return false;
+  let a = Math.max(range?.startUs ?? -Infinity, segment.startUs);
+  let b = Math.min(range ? range.endUs - 1 : Infinity, segment.endUs);
+  if (a > b || !Number.isSafeInteger(a) || !Number.isSafeInteger(b)) return false;
+  const at = (t: number) => skyAreaBoundsAt(segment, t, true);
+  const start = at(a);
+  const end = at(b);
+  if (emptyFieldBand(start) || emptyFieldBand(end)) return true;
+  if (Math.max(start.left, end.left) <= Math.min(start.right, end.right)) return false;
+  while (b - a > 3) {
+    const step = Math.floor((b - a) / 3);
+    const x = at(a + step), y = at(b - step);
+    if (emptyFieldBand(x) || emptyFieldBand(y)) return true;
+    if (x.right - x.left < y.right - y.left) b -= step;
+    else a += step;
+  }
+  for (let t = a; t <= b; t++) if (emptyFieldBand(at(t))) return true;
+  return false;
+}
 
 export interface SkyStatus {
   timeUs: number;

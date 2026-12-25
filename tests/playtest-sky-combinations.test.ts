@@ -16,6 +16,22 @@ describe("dense, non-consuming Flick sweeps", () => {
       expect(hit).toMatchObject({ grade: "exactPlus", errorUs: -35_000, evidenceUs: T, inputIndex: 1 });
     });
 
+    it("keeps the " + direction + " crossing in the trace after an output-clock correction", () => {
+      // Device gap 49 ms, mapped gap 70 ms. The contact precedes the
+      // usual display window even though it is in the live history.
+      const session = new PlaySession(compilePlayChart(chart(note)));
+      session.feed([move(T - 500_000, axis(100_000)),
+        { ...move(T - 270_000, axis(350_000), axis(100_000)), deviceUs: T - 249_000 },
+        { ...move(T - 200_000, axis(650_000), axis(350_000)), deviceUs: T - 200_000 }]);
+      const [event] = session.finish();
+      expect(event).toMatchObject({ grade: "near", inputIndex: 1, evidenceUs: T - 200_000, errorUs: -270_000 });
+      const trace = traceFor(session, event.target, event.evidenceUs, event.inputIndex);
+      const i = trace.findIndex(p => p.inputIndex === event.inputIndex);
+      expect(i).toBeGreaterThan(0);
+      expect(trace[i - 1]).toMatchObject({ timeUs: T - 270_000, x: axis(100_000) / T });
+      expect(trace[i]).toMatchObject({ timeUs: T - 270_000, x: axis(350_000) / T });
+    });
+
     it("uses the departing packet at the closed " + direction + " boundary, even with fractional widths", () => {
       for (const [width, expected] of [[99_999, 1], [100_000, 2], [100_001, 2]]) {
         const [hit] = play([{ ...note, ...point(axis(250_000), width) }], [

@@ -4,7 +4,8 @@ import {
   groundLaneEdges, SKY_AREA_BOUNDARY_TOLERANCE, SKY_AREA_FORCED_MISS_US, SKY_AREA_SAFE_DURATION_US, skyAreaBoundsAt, skyPoint,
   type PerspectiveLayout,
 } from "../../core";
-import { SKY_SCALE } from "../../core/playtest";
+import { visibleBand } from "../../playtest/fieldBand";
+import { SKY_SCALE, emptyFieldBand, intersectsSweep } from "../../core/playtest";
 import type { PlayRunner } from "../../playtest/runner";
 import { acquireGraphics, flatten, groundRibbon, type EditorLayers } from "../perspective/pixiScene";
 import type { FeedbackState } from "./feedbackState";
@@ -163,9 +164,11 @@ export function renderFeedback(
 
     lights.sky();
     for (const [segment, status] of frame.contacts) {
-      const { left, right } = skyAreaBoundsAt(segment, skyTime);
+      const raw = skyAreaBoundsAt(segment, skyTime);
+      const { left, right } = visibleBand(raw);
       const on = runner.automaticSky
-        ? x >= left - SKY_AREA_BOUNDARY_TOLERANCE && x <= right + SKY_AREA_BOUNDARY_TOLERANCE
+        ? intersectsSweep((raw.left - SKY_AREA_BOUNDARY_TOLERANCE) * SKY_SCALE,
+          (raw.right + SKY_AREA_BOUNDARY_TOLERANCE) * SKY_SCALE, x * SKY_SCALE, x * SKY_SCALE)
         : status.inside;
       const fail = !runner.automaticSky && status.safety.broken;
       if (!runner.automaticSky) {
@@ -179,6 +182,14 @@ export function renderFeedback(
       const b = skyPoint(layout, right, 0);
       const danger = frame.areas.get(segment)!;
       const tone = danger === 1 ? ROSE : on ? WHITE : AMBER;
+      if (emptyFieldBand(raw, SKY_AREA_BOUNDARY_TOLERANCE)) {
+        // No x can make contact here. Safety can still carry the player
+        // across the pinch, so reserve the red cue for an actual penalty.
+        const r = 8 * scale;
+        for (const d of [-r, r]) paintLine(g, [a.x - r, a.y - d, a.x + r, a.y + d],
+          fail ? ROSE : AMBER, 1, 4 * scale);
+        continue;
+      }
       lights.light((a.x + b.x) / 2, a.y, (b.x - a.x) * 1.62, scale * 100, danger === 1 ? ROSE : LILAC, 0.62);
       contact(g, a, b, tone, 1, scale * 1.4);
       for (const p of [a, b]) {

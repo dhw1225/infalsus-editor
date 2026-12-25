@@ -1,4 +1,5 @@
 import { FLICK_WINDOWS_US as F, GROUND_WINDOWS_US as G, sustainPlan, sustainTimes } from "../sampling";
+import { hasEmptyCrossSection } from "./sky";
 import { TimingMap } from "../timing";
 import { rationalToNumber } from "../rational";
 import { nativeFlickDirectionCode } from "../spc";
@@ -58,8 +59,13 @@ export function playWarnings(chart: ChartV1, range?: PlayRange, mirror = false):
   let side = 0;
   let crossing = 0;
   let flicks = 0;
+  let pinches = 0;
   for (const note of chart.notes) {
-    if (isSkyAreaNote(note) || (range && !intersectsRange(note, range))) continue;
+    if (isSkyAreaNote(note)) {
+      for (const s of note.segments) if (hasEmptyCrossSection(s, range)) pinches++;
+      continue;
+    }
+    if (range && !intersectsRange(note, range)) continue;
     if (note.type === "flick") {
       if (note.nativeCode !== undefined &&
         nativeFlickDirectionCode(note.direction, note.nativeCode) !== nativeFlickDirectionCode(note.direction)) flicks++;
@@ -72,6 +78,7 @@ export function playWarnings(chart: ChartV1, range?: PlayRange, mirror = false):
   if (side) warnings.push(`${side} 个侧轨音符的跨度无效，试玩仅使用对应侧键。`);
   if (crossing) warnings.push(`${crossing} 个中央宽键延伸到${mirror ? "左" : "右"}侧轨，试玩按标注范围判定。`);
   if (flicks) warnings.push(`${flicks} 个 Flick 的原生方向码未确认，试玩采用编辑器显示的方向。`);
+  if (pinches) warnings.push(`${pinches} 个 SkyArea 分段的边界交叉，部分时刻含容差也无可接范围。短暂越界可由安全时间覆盖。`);
   return warnings;
 }
 

@@ -1,8 +1,8 @@
 import { SKY_AREA_BOUNDARY_TOLERANCE, skyAreaBoundsAt } from "../core/skyArea";
 import type { SkyAreaSegment } from "../core/types";
-import { SKY_SCALE, type Flick, type PlayChart } from "../core/playtest";
+import { SKY_SCALE, emptyFieldBand, type Flick, type PlayChart } from "../core/playtest";
+import { visibleBand, type Band } from "./fieldBand";
 
-type Band = { left: number; right: number };
 type Stroke = { at: number; from: number; to: number; reach: boolean; half: number };
 
 function clamp(x: number, left = 0, right = 1) {
@@ -22,12 +22,14 @@ export function guideBand(segments: Iterable<SkyAreaSegment>, timeUs: number): B
   let right = 1;
   for (const segment of segments) {
     const b = skyAreaBoundsAt(segment, timeUs);
-    if (b.right < b.left) continue;
     first ??= b;
     left = Math.max(left, b.left);
     right = Math.min(right, b.right);
   }
-  return first && (left <= right ? { left, right } : first);
+  // Even disjoint art can share a usable strip after tolerance. Preserve
+  // the signed gap until margin() applies the allowance exactly once.
+  const common = { left, right };
+  return first && (emptyFieldBand(common, SKY_AREA_BOUNDARY_TOLERANCE) ? first : common);
 }
 
 function overlap(a: Band, b: Band) {
@@ -35,7 +37,9 @@ function overlap(a: Band, b: Band) {
 }
 
 function margin(band: Band): Band {
-  return { left: clamp(band.left - SKY_AREA_BOUNDARY_TOLERANCE), right: clamp(band.right + SKY_AREA_BOUNDARY_TOLERANCE) };
+  if (emptyFieldBand(band, SKY_AREA_BOUNDARY_TOLERANCE)) return visibleBand(band);
+  return visibleBand({ left: clamp(band.left - SKY_AREA_BOUNDARY_TOLERANCE),
+    right: clamp(band.right + SKY_AREA_BOUNDARY_TOLERANCE) });
 }
 
 function stroke(target: Flick, field: Band | undefined): Stroke {

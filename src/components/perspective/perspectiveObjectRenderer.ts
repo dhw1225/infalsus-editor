@@ -32,6 +32,7 @@ import {
   type SkyAreaSegment,
   type TimingMap,
 } from "../../core";
+import { visibleBand } from "../../playtest/fieldBand";
 import { PerspectiveNodePool } from "./perspectiveNodePool";
 import { playAreaMaterial } from "./playtestMaterial";
 import { fillShape, paintLine, type PaintTarget, type PlaytestBatch } from "./playtestBatch";
@@ -343,7 +344,8 @@ export function renderPerspectiveObjects(
       const timeUs = startUs + (endUs - startUs) * index / 28;
       const depth = depthFor(timeUs);
       if (!inView(depth)) continue;
-      const bounds = skyAreaBoundsAt(segment, timeUs);
+      const raw = skyAreaBoundsAt(segment, timeUs);
+      const bounds = playtest ? visibleBand(raw) : raw;
       leftPoints.push(skyPoint(layout, bounds.left, depth));
       rightPoints.push(skyPoint(layout, bounds.right, depth));
       centerPoints.push(skyPoint(layout, (bounds.left + bounds.right) / 2, depth));

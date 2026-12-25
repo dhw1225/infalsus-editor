@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compilePlayChart, PlaySession, replay, traceFor, type Motion } from "../src/core/playtest";
+import { skyAreaBoundsAt } from "../src/core";
+import { compilePlayChart, hasEmptyCrossSection, playWarnings, PlaySession, replay, traceFor, type Motion } from "../src/core/playtest";
 import { chart, flick, move, point, rng, segment, settings, sky, T } from "./helpers/playtest";
 
 // Original stress chart. At each turn a 12 ms linear segment crosses 80% of
@@ -55,6 +56,46 @@ function reference(samples: Motion[]) {
   }
   return tails;
 }
+
+describe("warnings for an actually empty contact band", () => {
+  it("checks the selected half-open interval at microsecond resolution without changing the source", () => {
+    const s = segment("pinch", T, T + 2, point(100_000, 80_000), point(900_000, 80_000));
+    s.leftEasing = "ease-out";
+    s.rightEasing = "ease-in";
+    const c = chart(sky(s));
+    const before = structuredClone(c);
+    const oneUs = (t: number) => ({ startUs: t, endUs: t + 1 });
+    expect(playWarnings(c, oneUs(T))).toEqual([]);
+    expect(compilePlayChart(c, { range: oneUs(T + 1) }).warnings).toEqual([expect.stringContaining("边界交叉")]);
+    expect(playWarnings(c, oneUs(T + 2))).toEqual([]);
+    expect(c).toEqual(before);
+    expect(hasEmptyCrossSection({ ...s, endUs: T + 1 })).toBe(false);
+    // Nominal edges invert here but the two 2% tolerances still intersect.
+    expect(hasEmptyCrossSection({ ...s, end: point(350_000, 80_000) })).toBe(false);
+  });
+
+  it("agrees with enumerating each playable instant for all nine easing pairs and clipped ranges", () => {
+    const random = rng(83022);
+    const curves = ["linear", "ease-in", "ease-out"] as const;
+    let empty = 0;
+    for (const leftEasing of curves) for (const rightEasing of curves) for (let k = 0; k < 180; k++) {
+      const width = () => Math.floor(random() * 190_000) + 5_000;
+      const x = () => Math.floor(random() * 800_000) + 100_000;
+      const s = { ...segment("s", T, T + 257, point(x(), width()), point(x(), width())), leftEasing, rightEasing };
+      const startUs = T + Math.floor(random() * 300) - 30;
+      const endUs = startUs + Math.floor(random() * 280) + 1;
+      let expected = false;
+      for (let t = Math.max(startUs, T); t <= Math.min(endUs - 1, s.endUs); t++) {
+        const { left, right } = skyAreaBoundsAt(s, t);
+        if (left - right > .04) { expected = true; break; }
+      }
+      if (expected) empty++;
+      expect(hasEmptyCrossSection(s, { startUs, endUs })).toBe(expected);
+    }
+    expect(empty).toBeGreaterThan(5);
+    expect(playWarnings(chart(zigzag))).toEqual([]);
+  });
+});
 
 describe("near-horizontal Field traversal", () => {
   it.each([125, 1_000, 1_200, 1_201, 2_000, 4_000, 8_000, 12_000, 32_000])(

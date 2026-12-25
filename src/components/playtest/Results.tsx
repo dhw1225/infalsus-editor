@@ -42,6 +42,7 @@ function lane(index: number) { return index === 0 ? "左侧" : index === 5 ? "�
 function place(target: Target): string {
   if (target.family === "sky") {
     const { left, right } = skyAreaBoundsAt(target.span.segment, target.timeUs);
+    if (left > right) return "边界交叉";
     return Math.round(left * 100) + "–" + Math.round(right * 100) + "%";
   }
   if (target.family === "flick") return (target.note.direction === "left" ? "← " : "→ ") +

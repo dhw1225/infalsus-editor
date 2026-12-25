@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { SKY_AREA_SAFE_DURATION_US } from "../../core";
 import {
-  ERROR_BIN_US, ERROR_RADIUS, analyze, traceFor, type Family, type Judgement, type TracePoint,
+  ERROR_BIN_US, ERROR_RADIUS, emptyFieldBand, analyze, traceFor, type Family, type Judgement, type TracePoint,
 } from "../../core/playtest";
+import { visibleBand } from "../../playtest/fieldBand";
 import { clockLabel, timeError } from "../../playtest/practice";
 import type { RoundResult } from "../../playtest/runner";
 
@@ -74,7 +75,7 @@ function TraceProbe({ points, event, children }: { points: TracePoint[]; event: 
     </div>}
     <output className="pt-sample">
       <strong>{label}</strong>
-      <span>范围 {percent(p.left)} – {percent(p.right)}
+      <span>{emptyFieldBand(p) ? "边界交叉，当前无可接范围" : "范围 " + percent(p.left) + " – " + percent(p.right)}
         {p.safeUs !== undefined && <> · 安全 {(p.safeUs / 1000).toFixed(1)} ms · 强制 {((p.forcedUs ?? 0) / 1000).toFixed(1)} ms</>}
       </span>
     </output>
@@ -83,7 +84,8 @@ function TraceProbe({ points, event, children }: { points: TracePoint[]; event: 
 
 export function Trace({ result, event }: { result: RoundResult; event: Judgement }) {
   const { target } = event;
-  const points = useMemo(() => traceFor(result.session, target, event.evidenceUs), [result, target, event.evidenceUs]);
+  const points = useMemo(() => traceFor(result.session, target, event.evidenceUs, event.inputIndex),
+    [result, target, event.evidenceUs, event.inputIndex]);
   if (!points.length || event.auto) return null;
   const first = points[0].timeUs;
   const last = points.at(-1)!.timeUs;
@@ -93,7 +95,8 @@ export function Trace({ result, event }: { result: RoundResult; event: Judgement
   const sky = target.family === "sky";
   const contact = event.inputIndex === undefined || event.errorUs === undefined ? -1 :
     traceIndex(points, target.timeUs + event.errorUs, event.inputIndex);
-  const band = [...points.map((p) => xy(p, p.left)), ...points.slice().reverse().map((p) => xy(p, p.right))].join(" ");
+  const band = [...points.map((p) => xy(p, visibleBand(p).left)),
+    ...points.slice().reverse().map((p) => xy(p, visibleBand(p).right))].join(" ");
   const outside: { a: number; b: number; broken: boolean }[] = [];
   if (sky) for (let i = 0; i < points.length - 1; i++) {
     const p = points[i];
