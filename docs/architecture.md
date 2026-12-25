@@ -65,7 +65,11 @@ The UI primitives include `Button`, `Field`, `Panel`, `Dialog`, `Popover` and a 
 
 ### Playtest boundary
 
+The [playtest engine](playtest-architecture.md) keeps physical inputs, scoring decisions and presentation separate. A late motion batch repairs one affected suffix in capture-stable order before evaluation. The input window closes before the delivery margin expires. Field safety follows the compiled segment connections, also used for sustained audio and the red penalty overlay. The assisted key and cursor guides generate display positions only.
+
 `App` mounts either `EditorWorkspace` or `PlaytestWorkspace`. F10 still changes the authoring layout. F9 captures the active difficulty, range, panel scroll and transport position, flushes any outstanding recovery snapshot and unmounts editing controls. The [playtest runtime](playtest-architecture.md) reuses decoded creator audio and camera geometry. It owns input and audio nodes, mapped timestamps, the projected HUD, calibration, practice, analysis and return to the source object. The [core](playtest-mechanics.md) compiles a disposable chart view and receives integer timestamps from its caller. No judgement state is attached to a document or stored in history.
+
+The [desktop confirmation](../src/components/ProjectConfirmation.tsx) waits for an explicit answer, handles dismissal as cancellation and blocks shortcuts during project replacement. The caller checks the session and bundle again after waiting. A pending request to enter playtest is invalidated before the confirmation opens. No additional IPC permission is needed.
 
 The optional, independently versioned `playtest` record uses the same application preferences repository. Browser storage uses `infalsus-editor.playtest.v1`. Desktop storage retains the version 1 file. The current nested schema is version 3, with explicit migration from earlier audio offset conventions. See [device settings](playtest-devices.md). Input recordings and scores expire with the workspace.
 

@@ -6,6 +6,8 @@
 
 打开或导入自己的谱面，按 **F9**，选择「从头」后再按 F9。六轨从左到右是 **左 Shift、A、S、D、F、空格**。鼠标左右移动跟随 SKY，按箭头方向划过 Flick，无需点击。按 Esc 暂停或继续，F9 重试，F8 在本轮后停止循环，F11 切换全屏。未保存的修改也能直接试玩。
 
+想先试键鼠手感，可以从「导入原生谱面」打开 [9.525 秒无音乐练习谱](tests/fixtures/edge-drills.spc)。它包含 S / D 宽长条换手、带内短划、12 ms 急转和密集同向、反向 Flick。详见[分段打法与逐键复盘](docs/playtest-user-guide.md#用一张短谱试换手短划和急转)。
+
 ![试玩中的地面同押](e2e/playtest-visual.spec.ts-snapshots/webgl-chord-chromium-win32.png)
 
 - 支持全手动、地面手动、SKY 手动和自动演示。辅助部分有单独标识。预滚、键位、镜像、音频偏移、输入补偿和显示设置只保存在设备上。

@@ -23,6 +23,8 @@ Implemented in the [playtest workspace](playtest-architecture.md). F9 opens a ch
 
 [Rule evidence](playtest-mechanics.md), [visual checks](playtest-feedback.md), [regression coverage](playtest-testing.md) and [performance measurements](playtest-performance.md) are separate so a future version change can be traced to the relevant implementation and test.
 
+The [66-target input drill](../tests/fixtures/edge-drills.spc) exercises alternating S/D handoffs, Flicks that extend beyond a narrow Field, fast traversals, discontinuous joins and dense directional changes. Both assisted guides are sampled back through the manual engine in tests. Live input repair includes high-rate batches, individual rounding residues and a final delivery margin.
+
 ### Remaining verification
 
 - Recheck conventions where the retail Wiki is silent, especially simultaneous overlapping notes, interruptible holds, moving Field boundaries, control sensitivity and ambiguous clear conditions.

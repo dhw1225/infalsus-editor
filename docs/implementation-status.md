@@ -72,6 +72,8 @@
 - The [device layer](playtest-devices.md) maps event timestamps to the Web Audio output clock and handles primary and alternate keys, relative and absolute pointer input, three offsets, sound controls and calibration. The independent input check measures keyboard rollover and pointer event intervals. Playback rate and chart speed are independent.
 - [Projected feedback](playtest-feedback.md) includes keyboard, side and sustain responses, a SKY cursor, swept Flick feedback, Field safety and lockout, per-position judgements, an optional HUD, reduced motion and desktop fullscreen. WebGL batches geometry and Canvas uses the same projections.
 - [Play and practice](playtest-user-guide.md) cover manual, two assisted and automatic modes, mirror, pre-roll, interruption recovery, current position, selection, custom range and loops. A single whole-chart run opens the overview. Practice returns to standby with analysis on demand. Results include signed timing distributions, motion evidence, score comparisons within a manual session, replay and local retry.
+- The [playable combination drill](../tests/fixtures/edge-drills.spc) covers S/D transfers, partial Flick overlaps with a Field, rapid changes in Field position and dense directional runs. Both the keyboard and pointer guides can be sampled and submitted as ordinary manual inputs. Analysis identifies the exact movement packet responsible for each Flick, and simultaneous reactions distinguish the two affected note types. A per-lane timeline marks full releases and coverage overlaps. A dual trace shows the swept Flick and the underlying Field's safety at the same instant.
+- The desktop workspace waits for explicit answers before restoring or replacing a project. It cancels pending workspace switches when the confirmation opens.
 
 ## Remaining checks
 
@@ -80,8 +82,8 @@
 
 ## Milestone 2 verification — 2026-12-25 UTC+8
 
-- The frontend passed 888 tests in 44 files, the production build and all 102 single-worker Chromium cases. This includes 32 new visual baselines, separate WebGL and Canvas paths, and the editor regression suite.
-- Both original performance scenarios, four playtest core stress cases, two browser stress cases and six production backend runs passed. An isolated desktop build also ran synthetic keyboard and pointer events in manual mode and three 30k load samples on WebView2 at 150% display scaling.
+- The frontend passed 1,087 tests in 52 files, the production build and all 116 single-worker Chromium cases. In addition to the first 32 playtest screenshots, the combination tests cover 19 new views and 14 reviewed changes to existing views. The suites include separate WebGL and Canvas paths and the editor regression suite.
+- Both original performance scenarios, five playtest core stress cases, two browser stress cases and six production backend runs passed. An isolated desktop build also ran synthetic keyboard and pointer events in manual mode and three 30k load samples on WebView2 at 150% display scaling.
 - All 14 Rust tests, the release configuration check, the unbundled Windows x64 build and whitespace checks passed. No installer was created.
 
 See the [acceptance log](playtest-testing.md) and [measurement conditions and results](playtest-performance.md) for this build.
