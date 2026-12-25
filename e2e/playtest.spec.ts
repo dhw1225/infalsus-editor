@@ -163,7 +163,8 @@ test("uses all six DOM keys, a hand-off and two-way mouse swipes while tracking 
   await fixture(page);
   const before = await editorState(page);
   await openSetup(page);
-  await expect(page.locator(".pt-note")).toContainText("静默时钟");
+  await expect(page.locator(".pt-note")).toHaveText("未添加音乐，仍可试玩。");
+  await expect(page.locator(".pt-note")).toHaveAttribute("data-tip", "静默时钟");
   await launch(page);
   const field = page.locator(".pt-field");
   const hud = page.locator(".pt-hud");
@@ -390,7 +391,8 @@ test("starts from cursor, time selection or loop, cuts sustains and clears each 
   await advance(page, 0);
   const before = await editorState(page);
   await openSetup(page);
-  await button(page, "当前位置").click();
+  await button(page, "编辑光标").click();
+  await expect(page.locator(".pt-field")).toHaveAttribute("data-preview-us", "1220000");
   await expect(page.locator(".pt-range")).toContainText("00:01.220");
   await button(page, "选区").click();
   await expect(page.locator(".pt-range")).toContainText("00:00.970 — 00:01.900");
@@ -593,7 +595,7 @@ test("applies release device settings and mirrors a full-screen session without 
   await offset.fill("-100");
   await button(page, "试玩设置").click();
   await button(page, "音量与节拍器").click();
-  await expect(page.getByRole("dialog")).toContainText("触发音符反馈静音");
+  await expect(page.getByRole("dialog")).toContainText("偏移达到 ±100 ms，命中音和持续音已静音。");
   await page.getByLabel("总音量").fill("0.31");
   await page.getByLabel("Tap音量").fill("0.45");
   await page.getByLabel("Field音量").fill("0.15");

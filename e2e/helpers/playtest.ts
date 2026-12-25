@@ -106,7 +106,7 @@ export async function stopInputPanel(page: Page) {
   await expect(panel).toHaveAttribute("data-running", "false");
   await expect(panel).toContainText("最多同时 6 轨");
   await expect(panel.locator("dd")).toHaveText(["5.00", "13.00", "13.00", "13.00", "105.00", "40.00%"]);
-  await expect(panel).toContainText("含 1 次同戳");
+  await expect(panel).toContainText("其中 1 次时间戳相同");
 }
 
 export async function launch(page: Page) {

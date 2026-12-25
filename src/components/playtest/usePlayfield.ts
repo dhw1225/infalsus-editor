@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import {
-  createPerspectiveLayout, disabledLaneIntervals, isSkyAreaNote, noteEndUs, noteStartUs, skyPoint,
+  createPerspectiveLayout, disabledLaneIntervals, isSkyAreaNote, skyPoint,
   TimingMap, VisualTimingMap, type ChartV1, type DisabledLaneInterval, type NoteV1, type SkyAreaSegment,
 } from "../../core";
 import { connectSpans, SKY_JOIN_US, type PlayRange, type SkySpan } from "../../core/playtest";
@@ -82,7 +82,7 @@ function sceneIndex(chart: ChartV1) {
     }
     return visible;
   };
-  return { timing, visual, visibleNotes, shadows, notes, previous, next };
+  return { timing, visual, visibleNotes, shadows, previous, next };
 }
 
 export function usePlayfield(
@@ -98,14 +98,6 @@ export function usePlayfield(
   const draw = useRef<(runner?: PlayRunner) => void>(noop);
   const bounds = useRef<PointerBounds>({ left: 0, right: 1, fitScale: 1 });
   const { startUs, endUs } = range;
-  const first = useMemo(() => {
-    let time = Infinity;
-    for (const note of scene.notes) {
-      const at = noteStartUs(note);
-      if (at < endUs && noteEndUs(note) >= startUs) time = Math.min(time, Math.max(startUs, at));
-    }
-    return Number.isFinite(time) ? time : startUs;
-  }, [scene, startUs, endUs]);
 
   useLayoutEffect(() => {
     const layers = layersRef.current;
@@ -150,7 +142,9 @@ export function usePlayfield(
       const begin = performance.now();
       const speed = runner?.plan.chartSpeed ?? chartSpeed;
       const range = runner?.chart.range ?? { startUs, endUs };
-      const now = runner?.displayUs ?? visual.timeAtDepth(first, -0.08, speed);
+      const now = runner?.displayUs ?? range.startUs;
+      if (!runner) host.dataset.previewUs = String(now);
+      else if (host.dataset.previewUs !== undefined) delete host.dataset.previewUs;
       const far = visual.timeAtDepth(now, 1, speed);
       const until = Math.min(range.endUs - 1, far);
       const depthFor = (timeUs: number) => visual.depthAt(timeUs, now, speed);
@@ -192,13 +186,17 @@ export function usePlayfield(
       host.dataset.sceneReady = "true";
     };
     draw.current(current.current?.phase === "practice" ? undefined : current.current);
+    return () => { draw.current = noop; };
+  }, [rendererReady, scene, chart, layout, startUs, endUs, chartSpeed, current]);
+
+  useLayoutEffect(() => {
+    const app = appRef.current;
+    if (!rendererReady || !app) return;
     const lost = () => current.current?.pause("图形设备连接中断");
     app.canvas.addEventListener("webglcontextlost", lost);
-    return () => {
-      app.canvas.removeEventListener("webglcontextlost", lost);
-      draw.current = noop;
-    };
-  }, [rendererReady, scene, chart, layout, startUs, endUs, first, chartSpeed, current]);
+    const canvas = app.canvas;
+    return () => { canvas.removeEventListener("webglcontextlost", lost); };
+  }, [rendererReady, current]);
 
   return { ...pixi, layout, draw, bounds };
 }

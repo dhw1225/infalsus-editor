@@ -4,7 +4,7 @@ import type { PlayAudio } from "../../playtest/audio";
 import { OutputClock } from "../../playtest/clock";
 import { timeError } from "../../playtest/practice";
 import {
-  assignKey, DEFAULT_PLAYTEST, hitSoundsMuted, keyName, MAX_OFFSET_US, playtestPreferencesSchema, type PlaytestPreferences,
+  assignKey, DEFAULT_PLAYTEST, HIT_SOUND_MUTE_US, hitSoundsMuted, keyName, MAX_OFFSET_US, playtestPreferencesSchema, type PlaytestPreferences,
 } from "../../playtest/preferences";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -66,7 +66,7 @@ function Bindings({ prefs, update }: { prefs: PlaytestPreferences; update: Updat
       </div>)}
     </div>
     <p className={problem ? "pt-warning" : ""} role="status">
-      {problem || "点击后按下新键。Esc 取消，Backspace 移除备用键。判定依据物理键位。"}
+      {problem || "点选键位后按新键。Esc 取消，Backspace 清除备用键。"}
     </p>
     <h3>鼠标控制</h3>
     <div className="pt-choice" role="group" aria-label="鼠标模式">
@@ -81,8 +81,8 @@ function Bindings({ prefs, update }: { prefs: PlaytestPreferences; update: Updat
           onChange={(e) => update({ sensitivity: e.target.valueAsNumber })} />
         <output>{prefs.sensitivity.toFixed(2)}×</output>
       </label>
-      <p>从轨道中央开始移动。Esc 释放并暂停。锁定不可用时自动改为绝对位置。</p>
-    </> : <p>按 SKY 音符在判定线上的左右范围直接映射鼠标横坐标。无需点击，灵敏度由系统控制。</p>}
+      <p>按 Esc 暂停并释放鼠标。无法锁定时，光标会跟随指针。</p>
+    </> : <p>左右移动鼠标就能控制 SKY 光标，无需点击。</p>}
   </>;
 }
 
@@ -136,7 +136,7 @@ function Calibration({ audio, update, volume }: { audio: PlayAudio; update: Upda
       stop();
     });
     const interrupt = () => {
-      setMessage("校准已中止。回到当前窗口并确认音频输出设备后可重新采样。");
+      setMessage("校准中断。请检查音频输出后重试。");
       stop();
     };
     const suspend = () => { if (audio.resources.context.state !== "running") interrupt(); };
@@ -165,7 +165,7 @@ function Calibration({ audio, update, volume }: { audio: PlayAudio; update: Upda
         else { setSamples([]); setMessage(""); setBeats(0); setActive(true); }
       }}>{active ? "停止" : "开始校准"}</Button>
     </div>
-    <p>跟拍按空格至少 5 次。按最近一拍（±250 ms）配对，剔除离群值后取中位数。应用时另一项归零。</p>
+    <p>跟着节拍按空格，至少 5 次。应用建议值会将另一项偏移归零。</p>
     <div className="pt-samples" aria-label="校准进度">
       {Array.from({ length: beatCount }, (_, i) => <i key={i} data-done={i < beats} />)}
     </div>
@@ -175,12 +175,12 @@ function Calibration({ audio, update, volume }: { audio: PlayAudio; update: Upda
       <Button compact disabled={active || stats.recommendedUs === undefined} onClick={() => {
         if (stats.recommendedUs === undefined) return;
         update({ audioOffsetUs: Math.round(stats.recommendedUs / 1000) * 1000, inputOffsetUs: 0 });
-        setMessage("已填入音频偏移并清零输入补偿，保存后生效。");
+        setMessage("已填入音频偏移，输入补偿已归零。保存后生效。");
       }}>用于音频</Button>
       <Button compact disabled={active || stats.recommendedUs === undefined} onClick={() => {
         if (stats.recommendedUs === undefined) return;
         update({ audioOffsetUs: 0, inputOffsetUs: stats.recommendedUs });
-        setMessage("已填入输入补偿并清零音频偏移，保存后生效。");
+        setMessage("已填入输入补偿，音频偏移已归零。保存后生效。");
       }}>用于判定</Button>
     </div>}
     {message && <p role="status">{message}</p>}
@@ -188,8 +188,8 @@ function Calibration({ audio, update, volume }: { audio: PlayAudio; update: Upda
 }
 
 const offsets = [
-  ["inputOffsetUs", "输入补偿", "正值将键鼠输入判得更早，适合经常 Late 的设备。"],
-  ["visualOffsetUs", "画面提前", "正值让音符更早抵线，只改画面。"],
+  ["inputOffsetUs", "输入补偿", "正值让按键和划动判得更早。"],
+  ["visualOffsetUs", "画面提前", "正值让音符提前到达判定线。"],
 ] as const;
 
 function OffsetField({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
@@ -222,7 +222,6 @@ export function PlaytestSettings({ preferences, audio, onClose, save }: Settings
       {tab === 0 && <Bindings prefs={prefs} update={update} />}
       {tab === 1 && <>
         <AudioOffset value={prefs.audioOffsetUs} commit={(audioOffsetUs) => update({ audioOffsetUs })} />
-        <p>音频偏移 ±1000 ms，每次 1 ms。下列微调 ±300 ms。均为实际毫秒，工程首拍与 BPM 保持不变。</p>
         {offsets.map(([key, label, hint]) => <label className="pt-offset" key={key}>
           <span>{label}</span><OffsetField label={label} value={prefs[key]} onChange={(v) => update({ [key]: v })} />
           <span>ms</span><small>{hint}</small>
@@ -230,7 +229,7 @@ export function PlaytestSettings({ preferences, audio, onClose, save }: Settings
         <Calibration audio={audio} update={update} volume={prefs.masterVolume} />
       </>}
       {tab === 2 && <>
-        <h3>信息层级</h3>
+        <h3>游玩信息</h3>
         <div className="pt-choice" role="group" aria-label="HUD">
           {(["full", "compact", "off"] as const).map((mode, i) =>
             <button key={mode} type="button" aria-pressed={prefs.hud === mode}
@@ -257,10 +256,10 @@ export function PlaytestSettings({ preferences, audio, onClose, save }: Settings
           <label><input type="checkbox" checked={prefs.mirror}
             onChange={(e) => update({ mirror: e.target.checked })} />镜像练习</label>
         </div>
-        <p>镜像将反转轨道、空域和划动方向。原谱及键位保持不变。</p>
+        <p>镜像只翻转谱面和划动方向，键位不变。</p>
       </>}
       {tab === 3 && <>
-        <h3>播放混音</h3>
+        <h3>音量</h3>
         <div className="pt-mix">
           {mix.map(([key, name]) => <label key={key} className="pt-slider">
             {name}<input type="range" aria-label={key === "masterVolume" ? name : name + "音量"} min="0" max="1" step="0.01" value={prefs[key]}
@@ -270,8 +269,8 @@ export function PlaytestSettings({ preferences, audio, onClose, save }: Settings
         </div>
         <label><input type="checkbox" checked={prefs.metronome}
           onChange={(e) => update({ metronome: e.target.checked })} />练习节拍器</label>
-        <p>命中反馈控制四类音符及节拍器。各类音量在此基础上独立调整，Field 对应 SkyArea。</p>
-        {hitSoundsMuted(prefs.audioOffsetUs) && <p className="pt-warning">当前音频偏移已触发音符反馈静音。</p>}
+        <p>“命中反馈”一起调节按键音和节拍器。</p>
+        {hitSoundsMuted(prefs.audioOffsetUs) && <p className="pt-warning">音频偏移达到 ±{HIT_SOUND_MUTE_US / 1000} ms，命中音和持续音已静音。</p>}
       </>}
       {tab === 4 && <InputCheck prefs={prefs} />}
     </div>

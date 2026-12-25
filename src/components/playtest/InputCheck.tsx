@@ -114,7 +114,7 @@ export function InputCheck({ prefs }: { prefs: PlaytestPreferences }) {
   const mode = data?.mode ?? (prefs.pointerMode === "relative" ? "相对移动" : "绝对位置");
   const cells = [
     ["P50", ms(stats?.p50)], ["P95", ms(stats?.p95)], ["P99", ms(stats?.p99)],
-    ["活动最大", ms(stats?.activeMaxUs)], ["总最大", ms(stats && (stats.size || stats.idle) ? stats.maxUs : undefined)],
+    ["移动时最长", ms(stats?.activeMaxUs)], ["全程最长", ms(stats && (stats.size || stats.idle) ? stats.maxUs : undefined)],
     ["超过 8 ms", stats?.size ? (stats.over8 * 100).toFixed(2) + "%" : "—"],
   ];
   return <div tabIndex={-1} className="pt-input-check" ref={host} data-running={!!data?.running}>
@@ -142,11 +142,10 @@ export function InputCheck({ prefs }: { prefs: PlaytestPreferences }) {
       {cells.map(([title, value]) => <div key={title}><dt>{title}</dt><dd>{value}</dd></div>)}
     </dl>
     {stats ? <>
-      <p>单位 ms · {stats.size} 个活动间隔，含 {stats.same} 次同戳。排除 {stats.idle} 段超过 100 ms 的停顿。</p>
-      <p>仅反映页面收到的事件间隔，受移动、设备和系统采样合并影响，无法直接推算硬件回报率。</p>
+      <p>共 {stats.size} 个采样间隔（ms），其中 {stats.same} 次时间戳相同。已排除 {stats.idle} 段超过 100 ms 的停顿。</p>
+      <p>系统可能合并鼠标事件，不能据此推算鼠标回报率。</p>
     </> : <>
-      <p>试按主键、备用键或同押，并连续左右移动鼠标。按 Esc 提前结束，最长 30 秒。</p>
-      <p>结束后显示事件间隔（ms）。此页使用当前键鼠设置，无需播放谱面，数据不会保存。</p>
+      <p>试试同时按下多个键，再左右移动鼠标。按 Esc 结束检查。</p>
     </>}
   </div>;
 }

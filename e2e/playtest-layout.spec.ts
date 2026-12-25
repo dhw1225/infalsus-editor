@@ -6,7 +6,7 @@ const displays = [[960, 640], [1024, 768], [1280, 720], [1366, 768], [1440, 900]
   [1920, 1080], [2560, 1440], [2560, 1080]] as const;
 type Stage = "setup" | "settings" | "input" | "play" | "pause" | "overall" | "details";
 const boxes: Record<Stage, string> = {
-  setup: ".pt-config, .pt-start, .pt-top, .pt-song, .pt-camera, .pt-guide",
+  setup: ".pt-config, .pt-start, .pt-top, .pt-song, .pt-camera, .pt-guide, .pt-practice, .pt-range, .pt-ruler, .pt-presets, .pt-jumps, .pt-repeat",
   settings: "[role=dialog], [role=dialog] footer",
   input: "[role=dialog], [role=dialog] footer, .pt-input-check, .pt-check-stats, .pt-check-rail",
   play: ".pt-hud, .pt-key-hints kbd, .pt-now, .pt-pace, .pt-total, .pt-run-badge, .pt-hud-actions",

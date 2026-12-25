@@ -2,7 +2,7 @@ import { Component, useEffect, useLayoutEffect, useMemo, useReducer, useRef, use
 import { audioTransport } from "../../audio/AudioTransport";
 import { DIFFICULTY_LABELS } from "../../core";
 import { playWarnings, type InputRecording, type Target } from "../../core/playtest";
-import { ProfileBoundary } from "../../performance/performanceProbe";
+import { measurePerformance, ProfileBoundary } from "../../performance/performanceProbe";
 import { PlayAudio } from "../../playtest/audio";
 import { clockLabel, modeNames, practiceChart, type PracticePlan, type PracticeSource } from "../../playtest/practice";
 import type { PlaytestPreferences } from "../../playtest/preferences";
@@ -13,7 +13,8 @@ import { Dialog } from "../../ui/Dialog";
 import { Hud, type HudPainter } from "./Hud";
 import { PracticeRest, Results } from "./Results";
 import { PlaytestSettings } from "./Settings";
-import { InstrumentGuide, SetupPanel, usePracticePlan } from "./Setup";
+import { PracticeTimeline } from "./PracticeTimeline";
+import { SetupPanel, usePracticePlan } from "./Setup";
 import { usePlayfield } from "./usePlayfield";
 import { usePlaytestFullscreen } from "./usePlaytestFullscreen";
 
@@ -57,8 +58,9 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
   const draft = usePracticePlan(source, preferences);
   const { plan, ranges } = draft;
   const { chart } = source;
-  const warnings = useMemo(() => playWarnings(original.chart, plan.range), [original, plan.range.startUs, plan.range.endUs]);
-  const field = usePlayfield(chart, plan.range, plan.chartSpeed, current);
+  const warnings = useMemo(() => measurePerformance("playtest-warnings-ms", () => playWarnings(original.chart, plan.range)),
+    [original, plan.range.startUs, plan.range.endUs]);
+  const field = usePlayfield(chart, draft.preview ?? plan.range, plan.chartSpeed, current);
   const run = current.current;
   const phase = run?.phase ?? "setup";
   const result = phase === "results" || phase === "practice" ? run?.result : undefined;
@@ -155,7 +157,7 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && ["KeyS", "KeyO"].includes(e.code)) e.preventDefault();
-      if (interrupted || e.defaultPrevented || e.isComposing || settingsOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (interrupted || draft.preview || e.defaultPrevented || e.isComposing || settingsOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (current.current && !["results", "practice", "paused"].includes(current.current.phase)) return;
       if (e.code === "F9") {
         e.preventDefault();
@@ -191,8 +193,9 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
       {phase === "setup" && <header className="pt-song">
         <div className="pt-row"><span className="pt-difficulty">{difficulty}</span>
           <span>{chart.notes.length} 个音符</span>
-          <span>{clockLabel(ranges.whole.endUs - ranges.whole.startUs, 0)}</span></div>
-        {preferences.mirror && <span className="pt-mirror-tag">镜像练习 · 返回后定位原谱</span>}
+          <span>{clockLabel(ranges.whole.endUs - ranges.whole.startUs, 0)}</span>
+          {preferences.mirror && <span className="pt-mirror-tag">镜像练习</span>}
+        </div>
         <h1 className="truncate" title={title}>{title}</h1>
       </header>}
       <div className="pt-camera">
@@ -200,14 +203,14 @@ function Workspace({ source: original, interrupted, preferences, onPreferences, 
         {run && !result && <Hud runner={run} painter={painter} title={title} artist={source.artist} jacket={source.jacket} layout={field.layout}
           stopAfterRound={run.stopAfterRound} />}
       </div>
-      {phase === "setup" && <InstrumentGuide prefs={preferences} />}
+      {phase === "setup" && <PracticeTimeline chart={chart} data={draft} />}
     </div>
 
     {phase === "setup" && <>
       <SetupPanel data={draft} preferences={onPreferences} openSettings={() => setSettingsOpen(true)}
         error={error || field.rendererError} ready={ready} start={() => launch(plan)}>
-        {!source.durationUs && <p className="pt-note">{source.missingAudio
-          ? "工程音频缺失，使用静默时钟。可返回编辑器重新关联。" : "当前没有音乐，使用静默时钟。命中反馈仍可播放。"}</p>}
+        {!source.durationUs && <p className="pt-note" data-tip="静默时钟" data-detail="未载入音乐时，试玩仍会按谱面时间播放命中音。">{source.missingAudio
+          ? "工程音频缺失，可回编辑器重新关联。" : "未添加音乐，仍可试玩。"}</p>}
         {warnings.map((warning) => <p className="pt-warning" key={warning}>{warning}</p>)}
         {fullscreen.problem && <p role="alert" className="pt-warning">{fullscreen.problem}</p>}
         {!!audio.missing.length && <p className="pt-warning">未载入反馈音 · {audio.missing.join("、")}</p>}
