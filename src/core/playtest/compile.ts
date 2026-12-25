@@ -134,7 +134,7 @@ function joinGroups(spans: readonly SkySpan[], from: number, mid: number, to: nu
   }
   if (!next) return;
   next.previous = previous;
-  if (next.startUs > previous.endUs) previous.bridgeGap = true;
+  if (next.startUs > previous.endUs) previous.bridgeGapUs = next.startUs - previous.endUs;
   used.add(previous);
 }
 
@@ -150,7 +150,7 @@ function joinAdjacent(spans: readonly SkySpan[], used: Set<SkySpan>): void {
 }
 
 /** Build the transient join index once, from fresh SkySpan wrappers with no
- * previous or bridgeGap. Sort stably by segment.startUs (the original time,
+ * previous or bridgeGapUs. Sort stably by segment.startUs (the original time,
  * before clipping) in chart order. Only the wrappers are modified.
  * Reserve each unambiguous same-note join before considering adjacent groups
  * from different editing objects, so parallel chains retain their own safety. */

@@ -36,7 +36,7 @@ function assistedLoops(chart: PlayChart): Record<LoopKind, Span[]> {
     if (ground && step.kind === "holdStart") {
       add("hold", step.at - chart.assistShiftUs, Math.min(chart.range.endUs, step.note.timeUs + step.note.durationUs));
     } else if (sky && step.kind === "skyStart") {
-      add("sky-area", step.span.startUs, step.span.endUs);
+      add("sky-area", step.span.startUs, step.span.endUs + (step.span.bridgeGapUs ?? 0));
     }
   }
   return loops;
@@ -299,6 +299,11 @@ export class PlayAudio {
         linked = true;
         break;
       }
+    }
+    // A render inside a connected gap should neither stop a live loop nor
+    // invent an attack for a segment that never had a link.
+    if (!linked && this.skyLinked) for (const last of session.state.bridgedFields.values()) {
+      if (last.linked) { linked = true; break; }
     }
     this.sustain("hold", holding);
     this.sustain("sky-area", linked);

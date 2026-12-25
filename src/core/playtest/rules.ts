@@ -118,7 +118,7 @@ export interface SkySpan {
   segment: SkyAreaSegment;
   previous?: SkySpan;
   /** A connected successor starts after this segment has left the active set. */
-  bridgeGap?: true;
+  bridgeGapUs?: number;
   startUs: number;
   endUs: number;
 }

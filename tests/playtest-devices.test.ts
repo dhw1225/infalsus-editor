@@ -461,6 +461,28 @@ describe("playtest audio ownership", () => {
     audio.syncSustains(run);
     expect(voices[0].stop).toHaveBeenCalledOnce();
   });
+  for (const mode of ["manual", "ground", "sky", "auto"] as const) {
+    it.each([1, 1_000, 2_000, 2_001])("keeps a single " + mode + " loop across a connected %i µs Field gap", async (gap) => {
+      const { voices, context, audio, clock } = instruments();
+      await audio.prepare();
+      const run = new PlaySession(compilePlayChart(chart(sky(segment("a", T, T + 200_000),
+        segment("b", T + 200_000 + gap, T + 500_000))), { mode }));
+      audio.start(clock, run.chart, DEFAULT_PLAYTEST);
+      for (const dt of [0, 100_000, 200_000, 200_000 + gap, 250_000, 500_000]) {
+        context.currentTime = 10 + dt / T;
+        run.advance(T + dt);
+        audio.schedule(run.chart);
+        audio.syncSustains(run);
+      }
+      const loops = voices.filter((v) => v.buffer?.kind === "sky-area");
+      const attacks = voices.filter((v) => v.buffer?.kind === "sky");
+      expect(loops).toHaveLength(gap <= 2_000 ? 1 : 2);
+      expect(attacks).toHaveLength(loops.length);
+      for (const voice of loops) expect(voice.stop).toHaveBeenCalledOnce();
+      expect(run.finish().map((e) => e.grade)).toEqual(Array(3).fill("exactPlus"));
+    });
+  }
+
   it("merges assisted sustains and seeks into a loop without retriggering its head", async () => {
     const { voices, context, audio, clock } = instruments();
     await audio.prepare();

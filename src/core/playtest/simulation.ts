@@ -72,6 +72,9 @@ class Evaluation {
   readonly skySeeds = new Map<SkySpan, { status: SkyStatus; x: number; linkedBy?: number }>();
   readonly motion: SwipeHistory;
   private readonly bridges = new Map<SkySpan, SkyStatus>();
+  /** Active contact is suspended during the short, connected gap. A visual
+   * continuation may inspect the old endpoint without adding any samples. */
+  get bridgedFields(): ReadonlyMap<SkySpan, SkyStatus> { return this.bridges; }
   private readonly waiting = new Map<SkySpan, FieldTarget[]>();
   private readonly done: Uint8Array;
   private readonly flicks = new Map<Flick, FlickCandidate>();
@@ -284,7 +287,7 @@ class Evaluation {
     if (this.bridges.size || automatic(this.chart.mode, "sky")) return;
     let last = this.lastSky;
     for (const track of this.sky.values()) {
-      if (track.span.endUs > startUs || track.span.bridgeGap) return;
+      if (track.span.endUs > startUs || track.span.bridgeGapUs) return;
       // Tails are removed after new starts at this same timestamp.
       last = latestEnd(last, track);
     }
@@ -305,7 +308,7 @@ class Evaluation {
       case "skyStart": {
         const { span } = step;
         const previous = span.previous && (this.sky.get(span.previous)?.state ?? this.bridges.get(span.previous));
-        if (span.previous?.bridgeGap) this.bridges.delete(span.previous);
+        if (span.previous?.bridgeGapUs) this.bridges.delete(span.previous);
         const track = new SkyTrack(span, this.x, previous ?? serialCarry);
         if (!previous) track.move(this.x, this.motion.origin(this.at, this.x));
         this.skySeeds.set(span, { status: { ...track.state }, x: this.x });
@@ -315,7 +318,7 @@ class Evaluation {
       case "skyEnd": {
         const ended = this.sky.get(step.span)!;
         this.lastSky = latestEnd(this.lastSky, ended);
-        if (step.span.bridgeGap) this.bridges.set(step.span, ended.state);
+        if (step.span.bridgeGapUs) this.bridges.set(step.span, ended.state);
         this.sky.delete(step.span);
         break;
       }
