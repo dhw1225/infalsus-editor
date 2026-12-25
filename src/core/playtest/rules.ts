@@ -152,6 +152,8 @@ export interface Judgement {
   /** Index into this session's stable, time-ordered log. Identifies the
    * actual Flick packet even when several reversals share a timestamp. */
   inputIndex?: number;
+  /** First full release that actually downgraded this Hold sample. */
+  interruptedUs?: number;
   lane?: number;
   code?: string;
   reason?: Reason;

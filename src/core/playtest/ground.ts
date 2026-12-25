@@ -14,7 +14,9 @@ export class GroundState {
   private readonly cursor = new Uint32Array(6);
   private readonly keys = new Map<string, number>();
   private readonly released = new Float64Array(6).fill(-Infinity);
-  private readonly interrupted = new Set<HoldNote>();
+  // Keep the first full release until the next eligible nonterminal sample.
+  // This lets the review show the actual gap even on very slow charts.
+  private readonly interrupted = new Map<HoldNote, number>();
   /** Signed distance of the best known covered time, or -Infinity if absent. */
   private readonly open = new Map<GroundTarget, number>();
   readonly held = new Uint16Array(6);
@@ -56,7 +58,7 @@ export class GroundState {
     this.open.clear();
     this.active.clear();
     for (const [code, lane] of snapshot.keys) this.keys.set(code, lane);
-    for (const note of snapshot.interrupted) this.interrupted.add(note);
+    for (const [note, at] of snapshot.interrupted) this.interrupted.set(note, at);
     for (const [tick, best] of snapshot.open) this.open.set(tick, best);
     for (const note of snapshot.active) this.active.add(note);
   }
@@ -91,7 +93,9 @@ export class GroundState {
         if (lastInterruptibleIndex === undefined || this.done[lastInterruptibleIndex]) continue;
         // The observed threshold compares the offset of the final scoring
         // sample with the signed time remaining to the head, not time to tail.
-        if (timeUs - hold.timeUs > 50_000 - lastOffsetUs) this.interrupted.add(hold);
+        if (timeUs - hold.timeUs > 50_000 - lastOffsetUs && !this.interrupted.has(hold)) {
+          this.interrupted.set(hold, timeUs);
+        }
       }
       return;
     }
@@ -147,11 +151,13 @@ export class GroundState {
     if ((grade === "near" || grade === "break") && elapsed <= G.exact) return;
     if (grade === "break" && elapsed <= G.near) return;
     this.open.delete(tick);
-    const drop = !tick.terminal && this.interrupted.delete(note);
+    const interruptedUs = !tick.terminal ? this.interrupted.get(note) : undefined;
+    this.interrupted.delete(note);
     if (grade === "break") this.record(tick, { grade, reason: "released" });
-    else if (drop && grade !== "near") this.record(tick, { grade: "near", reason: "interrupted" });
+    else if (interruptedUs !== undefined && grade !== "near") {
+      this.record(tick, { grade: "near", reason: "interrupted", interruptedUs });
+    }
     else if (grade === "exactPlus") this.record(tick, { grade });
     else this.record(tick, { grade, evidenceUs: tick.timeUs + error });
-    if (tick.terminal) this.interrupted.delete(note);
   }
 }
