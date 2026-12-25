@@ -364,12 +364,11 @@ export class PlayRunner {
         this.remaining = Math.min(Math.ceil((range.startUs - this.startUs) / (rate * 1_000_000)),
           Math.max(0, Math.ceil((range.startUs - this.positionUs) / (rate * 1_000_000))));
         this.setPhase(this.remaining > 0 ? "countdown" : "playing");
-        // Leave 4 ms for coalesced samples in manual mode. In mixed mode
-        // the assisted channel must reach its target on the audio clock.
-        // Delayed older batches still trigger correction in either mode.
-        const wait = this.chart.mode === "manual" ? 0.004 : 0;
+        // Match the Field contact to the same output instant as the body.
+        // Even 4 ms of buffering displaces a 12 ms traverse by a third.
+        // Delayed packets use normal rollback and the final delivery margin.
         const judgeUs = this.chart.mode === "auto" ? this.positionUs :
-          Math.max(this.latestPointerUs, clock.judgeAt(output - wait));
+          Math.max(this.latestPointerUs, clock.judgeAt(output));
         this.evaluate(judgeUs);
         this.audio.syncSustains(this.session);
         if (this.session.timeUs >= this.chart.finishUs && this.positionUs >= this.endUs) {

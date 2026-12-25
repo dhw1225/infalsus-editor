@@ -5,7 +5,9 @@ import { PlayAudio } from "../src/playtest/audio";
 import { practiceChart, type PracticePlan, type PracticeSource } from "../src/playtest/practice";
 import { DEFAULT_PLAYTEST, type PlaytestPreferences } from "../src/playtest/preferences";
 import { PlayRunner } from "../src/playtest/runner";
-import { chart, flick, hold, rng, segment, sky, T, tap } from "./helpers/playtest";
+import { FeedbackState } from "../src/components/playtest/feedbackState";
+import { skyAreaBoundsAt } from "../src/core/skyArea";
+import { chart, flick, hold, point, rng, segment, sky, T, tap } from "./helpers/playtest";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -106,6 +108,41 @@ function lockAPI() {
 }
 
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe("rapid Field motion on the output clock", () => {
+  const sweep = segment("cross", T, T + 12_000, point(100_000, 40_000), point(900_000, 40_000));
+  const after = segment("stop", sweep.endUs, sweep.endUs + 100_000, sweep.end);
+
+  it.each([0.5, 1, 1.25, 2])("keeps the live contact at the rendered cross-section at %f×", async (rate) => {
+    const { run, frame } = device([sky(sweep, after)], {}, { rate });
+    await run.start();
+    const feedback = new FeedbackState();
+    frame(5025 + 1006 / rate);
+    feedback.sample(run);
+    const [active, status] = [...feedback.contacts][0];
+    expect(active.id).toBe("cross");
+    const centerAt = (t: number) => {
+      const { left, right } = skyAreaBoundsAt(active, t);
+      return (left + right) / 2;
+    };
+    expect(centerAt(run.displayUs)).toBeCloseTo(0.5, 9);
+    expect(centerAt(status.timeUs)).toBeCloseTo(0.5, 9);
+    expect(status).toMatchObject({ inside: true, linked: true });
+    frame(5025 + 1012 / rate);
+    feedback.sample(run);
+    expect([...feedback.contacts.keys()].map((s) => s.id)).toEqual(["stop"]);
+    expect([...feedback.contacts.values()][0]).toMatchObject({ linked: true, inside: false });
+  });
+
+  it("applies explicit input and picture offsets independently, without a hidden frame delay", async () => {
+    const { run, frame } = device([sky(sweep)], { inputOffsetUs: 3_000, visualOffsetUs: -2_000 });
+    await run.start();
+    frame(6034);
+    expect(run.positionUs).toBe(T + 9_000);
+    expect(run.displayUs).toBe(T + 7_000);
+    expect(run.session.timeUs).toBe(T + 6_000);
+  });
+});
 
 describe("DOM input to the audio-clock playtest", () => {
   it("uses all six physical lanes and permits an alternate key while rejecting shortcuts, IME and repeats", async () => {
