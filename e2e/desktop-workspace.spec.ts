@@ -212,7 +212,7 @@ test("keeps desktop project commands and device preferences separate through sav
   await expect(page.getByText(/桌面版 · v/)).toBeVisible();
   await expect(button(page, "打开工程 JSON")).toBeVisible();
   await button(page, "新建工程").click();
-  await expect(page.getByRole("dialog")).toContainText("父目录");
+  await expect(page.getByRole("dialog")).toContainText("下一步选择保存位置。");
   const title = page.getByRole("textbox", { name: "工程名", exact: true });
   const folder = page.getByRole("textbox", { name: "文件夹名", exact: true });
   await expect(folder).toHaveValue("");
@@ -234,6 +234,7 @@ test("keeps desktop project commands and device preferences separate through sav
   await dialog.getByRole("combobox").selectOption("forbidden");
   await button(page, "导入并创建工程").click();
   await expect(page.getByRole("alertdialog")).toContainText("同名文件夹");
+  expect(dialogs).toEqual(["导入原生谱面文本", "选择工程父目录"]);
   await button(page, "知道了").click();
   await folder.fill("Take 2");
   await button(page, "导入并创建工程").click();
