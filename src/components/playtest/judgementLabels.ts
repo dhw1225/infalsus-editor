@@ -57,7 +57,6 @@ export function createJudgementPainter(host: HTMLElement, layout: PerspectiveLay
     x: 0, y: 0, event: undefined as Judgement | undefined,
   }));
   const { viewport, gameplayScale: scale } = layout;
-  const delta = host.querySelector<HTMLElement>(".pt-delta")!;
   const reduceSystem = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return (run: PlayRunner) => {
     const { session, plan } = run;
@@ -106,7 +105,7 @@ export function createJudgementPainter(host: HTMLElement, layout: PerspectiveLay
       slot.x = x;
       slot.y = y;
     }
-    if (delta.dataset.stacked !== String(stacked)) delta.dataset.stacked = String(stacked);
+    if (host.dataset.stacked !== String(stacked)) host.dataset.stacked = String(stacked);
     for (let i = 0; i < slots.length; i++) {
       const { element, text, direction, event, x, y } = slots[i];
       if (i >= count || !event) {

@@ -174,13 +174,21 @@
   text-shadow: -1px 0 3px #090715, 1px 0 3px #080812, 0 0 .5cqw #c3a8fe;
   text-align: center;
 }
-.pt-verdict small { position: absolute; bottom: 112%; left: 0; right: 0; letter-spacing: .09em; }
+.pt-verdict small {
+  position: absolute;
+  bottom: 112%;
+  left: 50%;
+  width: max-content;
+  transform: translateX(-50%);
+  letter-spacing: .09em;
+}
 .pt-delta { position: absolute; top: 13cqh; left: 2cqw; font-size: max(12px,1.04cqw); }
 .pt-delta[data-hint="EARLY"] { color: #9cfcff; }
 .pt-delta[data-hint="LATE"] { color: #ffc3c6; }
 .pt-delta:not([data-position="default"]) { left: 50%; transform: translateX(-50%); top: 31cqh; font-size: max(13px, 1.34cqw); }
 .pt-delta[data-position="center"] { top: 48cqh; }
-.pt-delta[data-position="center"][data-stacked="true"] { top: 38cqh; }
+.pt-hud[data-stacked="true"] .pt-combo { top: 40.25cqh; }
+.pt-hud[data-stacked="true"] .pt-delta[data-position="center"] { top: 34.7cqh; }
 .pt-key-hints kbd {
   position: absolute;
   transform: translate(-50%,-50%) skewX(-9deg) scale(1.16,.77);
