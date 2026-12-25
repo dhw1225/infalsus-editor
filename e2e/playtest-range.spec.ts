@@ -106,6 +106,39 @@ for (const renderer of ["canvas", "webgl"]) {
   });
 }
 
+test("shows the last drag position on the first frame, including fast reversals", async ({ page }) => {
+  await setup(page);
+  const hit = await at(page, .04);
+  const track = rail(page);
+  await track.evaluate(el => el.addEventListener("pointerdown", event => {
+    el.dataset.pointer = String((event as PointerEvent).pointerId);
+  }, { once: true }));
+  await page.mouse.move(hit.x, hit.y);
+  await page.mouse.down();
+  const samples = await track.evaluate(async el => {
+    const box = el.getBoundingClientRect();
+    const camera = document.querySelector<HTMLElement>(".pt-field")!;
+    const start = el.querySelector('[data-handle="startUs"]')!;
+    const readings = [];
+    for (const ratio of [.05, .09, .18, .34, .58, .92, .44, .17, .06]) {
+      for (const x of [.3, .4, ratio]) {
+        el.dispatchEvent(new PointerEvent("pointermove", {
+          bubbles: true, pointerType: "mouse", pointerId: Number(el.dataset.pointer),
+          clientX: box.left + box.width * x, clientY: box.top + 8,
+        }));
+      }
+      await new Promise(requestAnimationFrame);
+      readings.push([ratio, Number(start.getAttribute("aria-valuenow")), Number(camera.dataset.previewUs)]);
+    }
+    return readings;
+  });
+  await page.mouse.up();
+  for (const [ratio, handle, camera] of samples) {
+    expect(camera).toBe(handle);
+    expect(Math.abs(camera - ratio * 12_000_001)).toBeLessThan(2);
+  }
+});
+
 test("zooms a passage in place for a finer drag and keeps the edited range when zooming out", async ({ page }) => {
   await setup(page);
   await expect(button(page, "放大选段")).toBeDisabled();

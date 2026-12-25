@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 import type { ChartV1 } from "../../core/types";
 import type { PlayRange } from "../../core/playtest";
 import { measurePerformance } from "../../performance/performanceProbe";
@@ -32,6 +33,7 @@ interface Drag {
   left: number;
   width: number;
   grabOffset?: number;
+  x: number;
   frame?: number;
 }
 
@@ -95,7 +97,7 @@ function RangeRail({ chart, data, commit, stops, bounds }: {
     host.querySelector<HTMLElement>("[data-handle=" + side + "]")?.focus({ preventScroll: true });
     host.setPointerCapture(event.pointerId);
     const offset = event.clientX - left - positionIn(bounds, range[side]) * width;
-    const action: Drag = { pointer: event.pointerId, side, left, width, from: range, bounds,
+    const action: Drag = { pointer: event.pointerId, side, left, width, from: range, bounds, x: event.clientX,
       limits: handle ? bounds : timelineBounds(data.ranges.whole, range),
       grabOffset: handle ? offset : undefined };
     drag.current = action;
@@ -114,9 +116,14 @@ function RangeRail({ chart, data, commit, stops, bounds }: {
       return;
     }
     if (event.pointerId !== action.pointer) return;
-    const next = dragRange(action, event.clientX);
-    if (action.frame !== undefined) cancelAnimationFrame(action.frame);
-    action.frame = requestAnimationFrame(() => setPreview(next));
+    action.x = event.clientX;
+    if (action.frame !== undefined) return;
+    action.frame = requestAnimationFrame(() => {
+      action.frame = undefined;
+      // Commit the latest pointer and the camera layout effect before this
+      // paint. A normal React update here can miss it by another full frame.
+      flushSync(() => setPreview(dragRange(action, action.x)));
+    });
   };
   const finish = (event: PointerEvent<HTMLDivElement>) => {
     const action = drag.current;
