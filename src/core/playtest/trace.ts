@@ -80,6 +80,7 @@ export function traceFor(session: PlaySession, target: Target, evidenceUs?: numb
       sample(input.timeUs);
       if (input.kind === "prime") track?.position(input.x);
       else track?.move(input.x, x);
+      if (track && seed?.linkedBy === index - 1) track.state.linked = true;
       x = input.x;
       sample(input.timeUs, input.kind === "move" ? index - 1 : undefined);
     }

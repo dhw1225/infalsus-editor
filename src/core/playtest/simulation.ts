@@ -69,7 +69,7 @@ class Evaluation {
   readonly score: Score;
   readonly ground: GroundState;
   readonly sky = new Map<SkySpan, SkyTrack>();
-  readonly skySeeds = new Map<SkySpan, { status: SkyStatus; x: number }>();
+  readonly skySeeds = new Map<SkySpan, { status: SkyStatus; x: number; linkedBy?: number }>();
   readonly motion: SwipeHistory;
   private readonly bridges = new Map<SkySpan, SkyStatus>();
   private readonly waiting = new Map<SkySpan, FieldTarget[]>();
@@ -239,6 +239,21 @@ class Evaluation {
     }
   }
 
+  private positionSky(x: number, prime: boolean): void {
+    // The map is in start order. At a seam the old segment can first
+    // acquire contact from this very packet, after the successor opened.
+    // Propagate only forward, only at that opening, never across branches.
+    for (const [span, track] of this.sky) {
+      if (prime) track.position(x);
+      else track.move(x, this.x);
+      if (this.at === span.startUs && span.previous && !track.state.linked && !track.state.safety.broken &&
+        this.sky.get(span.previous)?.state.linked) {
+        track.state.linked = true;
+        this.skySeeds.get(span)!.linkedBy = this.input;
+      }
+    }
+  }
+
   private apply(input: PlayInput): void {
     if (input.kind === "reset") {
       this.motion.clear();
@@ -248,12 +263,12 @@ class Evaluation {
       if (!automatic(this.chart.mode, "tap")) this.ground.prime(input);
       if (!automatic(this.chart.mode, "sky")) {
         this.rawX = this.x = input.x;
-        for (const track of this.sky.values()) track.position(input.x);
+        this.positionSky(input.x, true);
       }
     } else if (input.kind === "move") {
       if (automatic(this.chart.mode, "sky")) return;
       this.motion.push(input, this.input);
-      for (const track of this.sky.values()) track.move(input.x, this.x);
+      this.positionSky(input.x, false);
       this.x = input.x;
       this.rawX = input.rawX ?? input.x;
       for (const flick of this.flicks.keys()) this.evaluateFlick(flick);

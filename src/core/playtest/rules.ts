@@ -3,8 +3,8 @@ import type { Difficulty, FlickNote, HoldNote, SkyAreaSegment, TapNote } from ".
 
 /** Community rules for the retail build documented by Chinese wiki revision
  * 2124. Keep the earlier Demo interpretation explicitly selectable for tests. */
-export const PLAYTEST_RULES = "studio-wiki-26151514.1";
-export const DEMO_RULES = "studio-demo-23040702.2";
+export const PLAYTEST_RULES = "studio-wiki-26151514.2";
+export const DEMO_RULES = "studio-demo-23040702.3";
 export type RuleVersion = typeof PLAYTEST_RULES | typeof DEMO_RULES;
 export const GROUND_BAD_US = 150_000;
 export const FLICK_MIN_PPM = 1_000;
